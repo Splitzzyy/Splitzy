@@ -60,10 +60,9 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 
 | Pipeline | Trigger | Purpose |
 |----------|---------|---------|
-| **PR Build** (`pr-build.yml`) | Pull requests to `main` | Build and test validation |
-| **Backend Build** (`backend.yml`) | Manual/workflow call | Docker image build and push |
-| **Full Deploy** (`build_and_deploy.yml`) | Push to `main` | Orchestrated production deployment |
-| **Dev Deploy** (`ui-dev-deploy.yml`) | Push to `dev` branch | Development environment deployment |
+| **PR Build** (`pr-build.yml`) | Pull requests to `main` / `beta` | Build and test validation |
+| **Build and Deploy** (`build_and_deploy.yml`) | Push to `main`, manual | Builds changed images with podman on the server and restarts them |
+| **Dev Deploy** (`ui-dev-deploy.yml`) | Push to `dev` / `grv/dev`, manual | Builds and restarts the dev web UI |
 
 ## Security
 
@@ -74,16 +73,12 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 
 ## Deployment
 
-### Production Environment
-- Containerized deployment via Docker
-- Self-hosted runner with GitHub Actions
-- Automatic version tagging and image cleanup
-- Zero-downtime deployments
+Rootless podman on a self-hosted server, reached through a Cloudflare Tunnel. A self-hosted GitHub Actions runner builds images locally and restarts the containers with [`deploy/deploy.sh`](deploy/deploy.sh). Server setup, configuration and the domain migration are documented in [`deploy/README.md`](deploy/README.md).
 
-### Development Environment
-- Automated deployment on `dev` branch push
-- MinIO object storage integration
-- Continuous integration testing
+- `splitzy-ui`: nginx serving the Angular app and forwarding `/api/*` to the API
+- `splitzy-api`: ASP.NET Core API
+- `splitzy-ui-dev`: dev build of the web UI, deployed from the `dev` branch
+- PostgreSQL and RabbitMQ containers on the same podman network
 
 ## Roadmap
 
