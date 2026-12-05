@@ -46,6 +46,8 @@
       ]
     ],
     "extra": {
+      "apiBaseUrl": "https://splitzy.aarshiv.in",
+      "webBaseUrl": "https://splitzy.aarshiv.in",
       "router": {},
       "eas": {
         "projectId": "5c69f0f3-152a-4894-b433-1f2570a9aec7"

@@ -65,6 +65,18 @@ namespace splitzy_dotnet.Application
             services.Configure<OtpJwtSettings>(_config.GetSection("OtpJwt"));
             services.Configure<EmailSettings>(_config.GetSection("Email"));
             services.Configure<MessagingSettings>(_config.GetSection("MessagingService"));
+            services.Configure<AppSettings>(_config.GetSection("App"));
+
+            var appSettings = _config.GetSection("App").Get<AppSettings>();
+            if (string.IsNullOrWhiteSpace(appSettings?.FrontendBaseUrl))
+                throw new InvalidOperationException("Configuration value 'App:FrontendBaseUrl' is required.");
+            var allowedOrigins = appSettings.AllowedOrigins
+                .Where(o => !string.IsNullOrWhiteSpace(o))
+                .Select(o => o.TrimEnd('/'))
+                .ToArray();
+
+            // Email templates are created with `new` throughout the code base, so give them the site URL once here.
+            splitzy_dotnet.Templates.EmailTemplateBase.SiteUrl = appSettings.FrontendUrl("");
 
             // ============================
             // MW Instrumentation
@@ -185,10 +197,7 @@ namespace splitzy_dotnet.Application
             {
                 options.AddPolicy("AllowFrontend", policy =>
                 {
-                    policy.WithOrigins(
-                            "http://localhost:4200",
-                            "https://splitzy.aarshiv.xyz",
-                            "https://splitzy-dev.aarshiv.xyz")
+                    policy.WithOrigins(allowedOrigins)
                         .AllowAnyMethod()
                         .AllowAnyHeader()
                         .AllowCredentials();

@@ -228,7 +228,7 @@ namespace splitzy_dotnet.Controllers
                     {
                         UserName = user.Name,
                         VerificationLink =
-                            $"https://splitzy.aarshiv.xyz/verify-email?token={verification.Token}"
+                            _config.App.FrontendUrl($"verify-email?token={verification.Token}")
                     }
                 };
 
@@ -501,7 +501,7 @@ namespace splitzy_dotnet.Controllers
             var token = _jWTService.GeneratePasswordResetToken(user.UserId);
 
             var resetLink =
-                $"https://splitzy.aarshiv.xyz/setup-password?token={token}";
+                _config.App.FrontendUrl($"setup-password?token={token}");
 
             var emailEvent = new EmailMessage
             {
@@ -768,7 +768,7 @@ namespace splitzy_dotnet.Controllers
                 {
                     UserName = user.Name,
                     VerificationLink =
-                            $"https://splitzy.aarshiv.xyz/verify-email?token={token}"
+                            _config.App.FrontendUrl($"verify-email?token={token}")
                 }
             };
 

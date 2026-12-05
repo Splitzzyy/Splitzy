@@ -42,6 +42,7 @@ cd splitzy-dotnet
 
 2. **Configure the database**
    - Update `appsettings.json` or `appsettings.Development.json` with your PostgreSQL connection string under `DefaultConnection`.
+   - Set the frontend URLs under `App`: `FrontendBaseUrl` (used for links in emails) and `AllowedOrigins` (CORS). They can also be set with environment variables, e.g. `App__FrontendBaseUrl=https://splitzy.example.com` and `App__AllowedOrigins__0=https://splitzy.example.com`. Note that arrays merge by index across config files, so an override file should list every origin.
    - Set JWT settings (`Jwt:Key`, `Jwt:Issuer`, `Jwt:Audience`, `Jwt:ExpiryInMinutes`).
 
 3. **Apply migrations**

@@ -79,7 +79,6 @@
             }
           },
           "options": {
-            "allowedHosts": ["splitzy.aarshiv.xyz"],
             "poll": 2000,
             "liveReload": true
           },
