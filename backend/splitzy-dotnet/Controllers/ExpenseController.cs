@@ -28,6 +28,7 @@ namespace splitzy_dotnet.Controllers
         /// <param name="dto"></param>
         /// <returns></returns>
         [HttpPost("AddExpense")]
+        [Idempotent]
         public async Task<IActionResult> AddExpense([FromBody] CreateExpenseDto dto)
         {
             if (dto == null)
@@ -36,17 +37,25 @@ namespace splitzy_dotnet.Controllers
             if (!await _context.Groups.AnyAsync(g => g.GroupId == dto.GroupId))
                 return BadRequest("Invalid group");
 
-            if (!await _context.GroupMembers.AnyAsync(gm =>
-                gm.GroupId == dto.GroupId && gm.UserId == dto.PaidByUserId))
+            var memberIds = await GetMemberIdsAsync(dto.GroupId);
+
+            if (!memberIds.Contains(HttpContext.GetCurrentUserId()))
+                return Forbid();
+
+            if (!memberIds.Contains(dto.PaidByUserId))
                 return BadRequest("Payer must be a member");
 
             if (dto.SplitDetails == null || dto.SplitDetails.Count == 0)
                 return BadRequest("Split details required");
 
+            if (dto.SplitDetails.Any(s => !memberIds.Contains(s.UserId)))
+                return BadRequest("All split users must be group members");
+
             if (Math.Abs(dto.SplitDetails.Sum(s => s.Amount) - dto.Amount) > 0.01m)
                 return BadRequest("Split total mismatch");
 
             using var tx = await _context.Database.BeginTransactionAsync();
+            await _context.LockGroupAsync(dto.GroupId);
 
             var expense = new Expense
             {
@@ -117,18 +126,20 @@ namespace splitzy_dotnet.Controllers
         /// <param name="expenseId"></param>
         /// <returns></returns>
         [HttpDelete("DeleteExpense/{expenseId}")]
+        [Idempotent]
         public async Task<IActionResult> DeleteExpense(int expenseId)
         {
             using var tx = await _context.Database.BeginTransactionAsync();
 
             int userId = HttpContext.GetCurrentUserId();
 
-            var expense = await _context.Expenses
-                .Include(e => e.ExpenseSplits)
-                .FirstOrDefaultAsync(e => e.ExpenseId == expenseId);
+            var expense = await LoadExpenseForWriteAsync(expenseId);
 
             if (expense == null)
                 return NotFound("Expense not found");
+
+            if (!(await GetMemberIdsAsync(expense.GroupId)).Contains(userId))
+                return Forbid();
 
             var affectedUserIds = expense.ExpenseSplits
                 .Select(s => s.UserId)
@@ -179,16 +190,26 @@ namespace splitzy_dotnet.Controllers
         /// 404 Not Found if the expense does not exist, or 400 Bad Request if the split amounts do not match the total
         /// amount.</returns>
         [HttpPut("UpdateExpense")]
+        [Idempotent]
         public async Task<IActionResult> UpdateExpense([FromBody] UpdateExpenseDto dto)
         {
             using var tx = await _context.Database.BeginTransactionAsync();
             int userId = HttpContext.GetCurrentUserId();
-            var expense = await _context.Expenses
-                .Include(e => e.ExpenseSplits)
-                .FirstOrDefaultAsync(e => e.ExpenseId == dto.ExpenseId);
+            var expense = await LoadExpenseForWriteAsync(dto.ExpenseId);
 
             if (expense == null)
                 return NotFound("Expense not found");
+
+            if (dto.GroupId != expense.GroupId)
+                return BadRequest("Expense does not belong to this group");
+
+            var memberIds = await GetMemberIdsAsync(expense.GroupId);
+
+            if (!memberIds.Contains(userId))
+                return Forbid();
+
+            if (!memberIds.Contains(dto.PaidByUserId) || dto.SplitDetails.Any(s => !memberIds.Contains(s.UserId)))
+                return BadRequest("Payer and all split users must be group members");
 
             if (Math.Abs(dto.SplitDetails.Sum(s => s.Amount) - dto.Amount) > 0.01m)
                 return BadRequest("Split mismatch");
@@ -280,6 +301,9 @@ namespace splitzy_dotnet.Controllers
                 });
             }
 
+            if (!(await GetMemberIdsAsync(expense.GroupId)).Contains(HttpContext.GetCurrentUserId()))
+                return Forbid();
+
             var userIds = expense.ExpenseSplits
                                 .Select(s => s.UserId)
                                 .Append(expense.PaidByUserId)
@@ -316,6 +340,36 @@ namespace splitzy_dotnet.Controllers
                 Message = "Expense details fetched successfully",
                 Data = response
             });
+        }
+
+        /// <summary>
+        /// Locks the expense's group, then loads the expense with its splits, so concurrent updates and
+        /// deletes of the same group's expenses apply one after another to fresh balances.
+        /// </summary>
+        private async Task<Expense?> LoadExpenseForWriteAsync(int expenseId)
+        {
+            var groupId = await _context.Expenses
+                .Where(e => e.ExpenseId == expenseId)
+                .Select(e => (int?)e.GroupId)
+                .FirstOrDefaultAsync();
+
+            if (groupId == null)
+                return null;
+
+            await _context.LockGroupAsync(groupId.Value);
+
+            return await _context.Expenses
+                .Include(e => e.ExpenseSplits)
+                .FirstOrDefaultAsync(e => e.ExpenseId == expenseId);
+        }
+
+        private async Task<HashSet<int>> GetMemberIdsAsync(int groupId)
+        {
+            return (await _context.GroupMembers
+                .Where(gm => gm.GroupId == groupId)
+                .Select(gm => gm.UserId)
+                .ToListAsync())
+                .ToHashSet();
         }
 
         /// <summary>

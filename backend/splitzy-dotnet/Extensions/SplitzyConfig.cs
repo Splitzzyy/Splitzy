@@ -45,6 +45,22 @@ namespace splitzy_dotnet.Extensions
         public string Password { get; set; } = default!;
     }
 
+    /// <summary>
+    /// Public URLs of the web frontend. Bound from the "App" configuration section
+    /// (environment variables: App__FrontendBaseUrl, App__AllowedOrigins__0, ...).
+    /// </summary>
+    public class AppSettings
+    {
+        /// <summary>Base URL of the web app, used for links in emails (e.g. https://splitzy.example.com).</summary>
+        public string FrontendBaseUrl { get; set; } = null!;
+
+        /// <summary>Origins allowed to call the API from a browser (CORS).</summary>
+        public string[] AllowedOrigins { get; set; } = [];
+
+        /// <summary>Builds an absolute frontend URL, e.g. FrontendUrl("verify-email?token=...").</summary>
+        public string FrontendUrl(string path) => $"{FrontendBaseUrl.TrimEnd('/')}/{path.TrimStart('/')}";
+    }
+
     public class MWSettings
     {
         public string ApiKey { get; set; } = null!;
@@ -60,6 +76,7 @@ namespace splitzy_dotnet.Extensions
         EmailSettings Email { get; }
         MessagingSettings Messaging { get; }
         MWSettings MW { get; }
+        AppSettings App { get; }
     }
 
     public class SplitzyConfig : ISplitzyConfig
@@ -70,6 +87,7 @@ namespace splitzy_dotnet.Extensions
         public EmailSettings Email { get; }
         public MessagingSettings Messaging { get; }
         public MWSettings MW { get; }
+        public AppSettings App { get; }
 
         public SplitzyConfig(
             IOptionsMonitor<GoogleSettings> google,
@@ -77,7 +95,8 @@ namespace splitzy_dotnet.Extensions
             IOptionsMonitor<OtpJwtSettings> otpJwt,
             IOptionsMonitor<EmailSettings> email,
             IOptionsMonitor<MessagingSettings> messaging,
-            IOptionsMonitor<MWSettings> mw)
+            IOptionsMonitor<MWSettings> mw,
+            IOptionsMonitor<AppSettings> app)
         {
             Google = google.CurrentValue;
             Jwt = jwt.CurrentValue;
@@ -85,6 +104,7 @@ namespace splitzy_dotnet.Extensions
             Email = email.CurrentValue;
             Messaging = messaging.CurrentValue;
             MW = mw.CurrentValue;
+            App = app.CurrentValue;
         }
     }
 }

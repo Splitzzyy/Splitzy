@@ -1,7 +1,7 @@
 # Splitzy Mobile App - Development Guidelines
 
 ## Overview
-React Native (Expo SDK 55) mobile app for the Splitzy expense sharing platform. Cross-platform (Android + iOS) connecting to the existing .NET 8 backend API.
+React Native (Expo SDK 55) mobile app for the Splitzy expense sharing platform. Cross-platform (Android + iOS) connecting to the existing .NET 10 backend API.
 
 ## Tech Stack
 - **Runtime**: Expo SDK 55, React Native 0.83, React 19
@@ -71,7 +71,7 @@ src/
 - **iOS**: Apple glass design with expo-blur BlurView, SF Pro font, native swipe-back
 
 ## API
-- Base URL: `https://splitzy.aarshiv.xyz`
+- Base URLs: `expo.extra.apiBaseUrl` / `expo.extra.webBaseUrl` in `app.json`, read in `src/constants/endpoints.ts`; override at build time with `SPLITZY_API_BASE_URL` / `SPLITZY_WEB_BASE_URL` (see `app.config.js`). Never hard-code a domain.
 - All endpoints defined in `src/constants/endpoints.ts`
 - Auth: JWT Bearer token + refresh token (mobile gets refresh token in response body via `X-Platform: mobile` header)
 - Types mirror backend DTOs in `src/types/api.types.ts`

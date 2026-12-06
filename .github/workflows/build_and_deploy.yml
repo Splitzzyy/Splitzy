@@ -1,17 +1,33 @@
-name: Full Build, Push and Deploy
+name: Build and Deploy (production)
+
+# Builds images with rootless podman on the self-hosted server and restarts their Quadlet (systemd) units.
+# See deploy/README.md for the server setup this expects.
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      target:
+        description: What to deploy
+        type: choice
+        options: [all, api, ui]
+        default: all
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   changes:
-    runs-on: [self-hosted, splitzy]
+    runs-on: ubuntu-latest
     outputs:
-      frontend: ${{ steps.filter.outputs.frontend }}
       backend: ${{ steps.filter.outputs.backend }}
+      frontend: ${{ steps.filter.outputs.frontend }}
     steps:
       - uses: actions/checkout@v6
 
@@ -20,31 +36,38 @@ jobs:
         id: filter
         with:
           filters: |
-            frontend:
-              - 'UI/**'
             backend:
               - 'backend/**'
+              - 'deploy/**'
+            frontend:
+              - 'UI/**'
+              - 'deploy/**'
 
-  build_api:
+  deploy:
     needs: changes
-    if: |
-      github.event_name == 'workflow_dispatch' ||
-      needs.changes.outputs.backend == 'true'
-    uses: ./.github/workflows/backend.yml
-    secrets:
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    runs-on: [self-hosted, splitzy]
+    env:
+      DEPLOY_API: ${{ (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'api')) || (github.event_name == 'push' && needs.changes.outputs.backend == 'true') }}
+      DEPLOY_UI: ${{ (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'ui')) || (github.event_name == 'push' && needs.changes.outputs.frontend == 'true') }}
+    steps:
+      - uses: actions/checkout@v6
 
-  deploy_final:
-    needs: [build_api]
-    if: |
-      always() &&
-      (
-        github.event_name == 'workflow_dispatch' ||
-        needs.build_api.result != 'skipped' ||
-        needs.build_ui.result != 'skipped'
-      )
-    uses: ./.github/workflows/deploy.yml
-    secrets:
-      APP_SETTINGS: ${{ secrets.APP_SETTINGS }}
-      FRONTEND_ENV: ${{ secrets.FRONTEND_ENV }}
+      # The API configuration is the podman secret "splitzy-appsettings" on the server (deploy/README.md);
+      # only the UI build needs a file from GitHub.
+      - name: Write UI environment file from secrets
+        env:
+          FRONTEND_ENV: ${{ secrets.FRONTEND_ENV }}
+        run: |
+          [ -n "$FRONTEND_ENV" ] || { echo "::error::Secret FRONTEND_ENV is empty"; exit 1; }
+          dir="${SPLITZY_CONFIG_DIR:-$HOME/.config/splitzy}"
+          install -d -m 700 "$dir"
+          umask 077
+          printf '%s\n' "$FRONTEND_ENV" > "$dir/environment.prod.ts"
+
+      - name: Deploy API
+        if: env.DEPLOY_API == 'true'
+        run: deploy/deploy.sh api
+
+      - name: Deploy web UI
+        if: env.DEPLOY_UI == 'true'
+        run: deploy/deploy.sh ui

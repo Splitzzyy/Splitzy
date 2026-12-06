@@ -13,11 +13,11 @@
   <meta name="keywords" content="expense sharing, bill splitting, split bills, group expenses, shared expenses, expense tracker, splitwise alternative, roommate expenses, travel expenses, group payments">
   <meta name="author" content="Splitz">
   <meta name="robots" content="index, follow">
-  <link rel="canonical" href="https://splitzy.aarshiv.xyz/">
+  <link rel="canonical" href="/">
 
   <!-- Open Graph / Facebook / WhatsApp Meta Tags -->
   <meta property="og:type" content="website">
-  <meta property="og:url" content="https://splitzy.aarshiv.xyz/">
+  <meta property="og:url" content="/">
   <meta property="og:title" content="Splitz: Expense Manager">
   <meta property="og:description" content="Simplify group expenses with Splitz. Track shared bills, split costs fairly, and settle debts effortlessly. Perfect for roommates, trips, and friends.">
   <meta property="og:image" content="https://i.ibb.co/BHpRJWdn/Chat-GPT-Image-Dec-26-2025-01-49-14-PM.png">
@@ -28,7 +28,7 @@
 
   <!-- Twitter Card Meta Tags -->
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:url" content="https://splitzy.aarshiv.xyz/">
+  <meta name="twitter:url" content="/">
   <meta name="twitter:title" content="Splitz: Expense Manager">
   <meta name="twitter:description" content="Simplify group expenses with Splitz. Track shared bills, split costs fairly, and settle debts effortlessly. Perfect for roommates, trips, and friends.">
   <meta name="twitter:image" content="https://i.ibb.co/BHpRJWdn/Chat-GPT-Image-Dec-26-2025-01-49-14-PM.png">
@@ -61,7 +61,7 @@
     "@type": "WebApplication",
     "name": "Splitz",
     "description": "Smart expense sharing and bill splitting platform for groups, roommates, and travelers",
-    "url": "https://splitzy.aarshiv.xyz/",
+    "url": "/",
     "applicationCategory": "FinanceApplication",
     "operatingSystem": "Web",
     "offers": {
@@ -75,6 +75,19 @@
       "ratingCount": "1250"
     }
   }
+  </script>
+
+  <!-- Site URL tags: filled in from the domain serving the page, so no domain is hard-coded here. -->
+  <script>
+    (function () {
+      var siteUrl = location.origin + '/';
+      document.querySelector('meta[property="og:url"]').setAttribute('content', siteUrl);
+      document.querySelector('meta[name="twitter:url"]').setAttribute('content', siteUrl);
+      var ld = document.querySelector('script[type="application/ld+json"]');
+      var data = JSON.parse(ld.textContent);
+      data.url = siteUrl;
+      ld.textContent = JSON.stringify(data);
+    })();
   </script>
 
   <!-- Microsoft Clarity Integraion -->

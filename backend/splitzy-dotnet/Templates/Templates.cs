@@ -170,7 +170,7 @@ namespace splitzy_dotnet.Templates
     // --- Group Invitation (New User) Template ---
     public class GroupInvitationTemplate : EmailTemplateBase
     {
-        private const string SignupUrl = "https://splitzy.aarshiv.xyz";
+        private static string SignupUrl => SiteUrl;
 
         public string Build(string inviterName, string groupName)
         {

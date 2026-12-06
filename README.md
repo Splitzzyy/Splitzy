@@ -8,6 +8,7 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 ## Features
 
 - **👥 Group Management**: Create and manage expense groups with multiple participants
+- **✉️ Invite by Email**: Add friends who haven't signed up yet; they can be part of expenses right away and keep everything when they join
 - **💸 Easy Expense Tracking**: Add expenses with customizable splitting options
 - **📊 Smart Calculations**: Automatic calculation of who owes whom and how much
 - **🔄 Multiple Split Types**:
@@ -28,7 +29,7 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 
 | Component | Version | Details |
 |-----------|---------|---------|
-| **Backend** | .NET 8.0 (SDK 8.0.416) | ASP.NET Core Web API |
+| **Backend** | .NET 10 (SDK 10.0.100+) | ASP.NET Core Web API |
 | **Frontend** | Angular 20.1.3 | Standalone Components |
 | **Database** | PostgreSQL | Relational DBMS |
 | **TypeScript** | 5.8.3 | Type Safety |
@@ -40,8 +41,9 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 ## Architecture
 
 ### Backend Services
-- RESTful API built on ASP.NET Core 8.0
-- Entity Framework Core for data persistence
+- RESTful API built on ASP.NET Core 10
+- Entity Framework Core for data persistence (migrations applied at startup)
+- RabbitMQ queue for email notifications
 - JWT-based authentication with refresh token support
 - Comprehensive logging and error handling
 
@@ -56,14 +58,21 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 - Normalized schema for financial data integrity
 - Audit logging for compliance
 
+## Branching
+
+All work merges into `beta` first. Only `beta` can be merged into `main`: the PR Build check fails for any other source branch. `main` deploys to production, so `beta` is tested in the [beta environment](BETA.md) before it is promoted.
+
+```
+feature/fix branch ──PR──▶ beta ──PR (after testing)──▶ main ──▶ production
+```
+
 ## CI/CD Pipelines
 
 | Pipeline | Trigger | Purpose |
 |----------|---------|---------|
-| **PR Build** (`pr-build.yml`) | Pull requests to `main` | Build and test validation |
-| **Backend Build** (`backend.yml`) | Manual/workflow call | Docker image build and push |
-| **Full Deploy** (`build_and_deploy.yml`) | Push to `main` | Orchestrated production deployment |
-| **Dev Deploy** (`ui-dev-deploy.yml`) | Push to `dev` branch | Development environment deployment |
+| **PR Build** (`pr-build.yml`) | Pull requests to `main` and `beta` | Branch policy (only `beta` → `main`), backend build and tests, UI build |
+| **Build and Deploy** (`build_and_deploy.yml`) | Push to `main`, manual | Builds changed images with podman on the server and restarts their Quadlet units |
+| **Dev Deploy** (`ui-dev-deploy.yml`) | Push to `dev` / `grv/dev`, manual | Builds and restarts the dev web UI |
 
 ## Security
 
@@ -74,16 +83,17 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 
 ## Deployment
 
-### Production Environment
-- Containerized deployment via Docker
-- Self-hosted runner with GitHub Actions
-- Automatic version tagging and image cleanup
-- Zero-downtime deployments
+Rootless podman on a self-hosted server, with every container a systemd service defined as a Quadlet unit, reached through a Cloudflare Tunnel. A self-hosted GitHub Actions runner builds images locally and restarts the units with [`deploy/deploy.sh`](deploy/deploy.sh); the app units live in [`deploy/quadlet/`](deploy/quadlet/). Server setup, configuration and the domain migration are documented in [`deploy/README.md`](deploy/README.md).
 
-### Development Environment
-- Automated deployment on `dev` branch push
-- MinIO object storage integration
-- Continuous integration testing
+- `splitzy-ui`: nginx serving the Angular app and forwarding `/api/*` to the API
+- `splitzy-api`: ASP.NET Core API
+- `splitzy-ui-dev`: dev build of the web UI, deployed from the `dev` branch
+- PostgreSQL and RabbitMQ on an internal podman network shared only with the API
+
+### Beta Environment
+- `beta` branch, served at https://splitzy-beta.aarshiv.in next to production
+- Own database (`splitzy_beta`, a copy of production) and RabbitMQ queues on the shared servers
+- Setup, testing checklist and promotion steps: [BETA.md](BETA.md)
 
 ## Roadmap
 

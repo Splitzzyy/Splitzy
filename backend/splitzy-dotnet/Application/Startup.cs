@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 using Middleware.APM;
 using Serilog;
 using Serilog.Context;
@@ -47,7 +47,7 @@ namespace splitzy_dotnet.Application
             {
                 options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
                 // Clear default networks to trust all proxies, or restrict to specific IPs:
-                options.KnownNetworks.Clear();
+                options.KnownIPNetworks.Clear();
                 options.KnownProxies.Clear();
             });
 
@@ -65,6 +65,18 @@ namespace splitzy_dotnet.Application
             services.Configure<OtpJwtSettings>(_config.GetSection("OtpJwt"));
             services.Configure<EmailSettings>(_config.GetSection("Email"));
             services.Configure<MessagingSettings>(_config.GetSection("MessagingService"));
+            services.Configure<AppSettings>(_config.GetSection("App"));
+
+            var appSettings = _config.GetSection("App").Get<AppSettings>();
+            if (string.IsNullOrWhiteSpace(appSettings?.FrontendBaseUrl))
+                throw new InvalidOperationException("Configuration value 'App:FrontendBaseUrl' is required.");
+            var allowedOrigins = appSettings.AllowedOrigins
+                .Where(o => !string.IsNullOrWhiteSpace(o))
+                .Select(o => o.TrimEnd('/'))
+                .ToArray();
+
+            // Email templates are created with `new` throughout the code base, so give them the site URL once here.
+            splitzy_dotnet.Templates.EmailTemplateBase.SiteUrl = appSettings.FrontendUrl("");
 
             // ============================
             // MW Instrumentation
@@ -164,19 +176,9 @@ namespace splitzy_dotnet.Application
                     Description = "Bearer {your JWT token}"
                 });
 
-                c.AddSecurityRequirement(new OpenApiSecurityRequirement
+                c.AddSecurityRequirement(document => new OpenApiSecurityRequirement
                 {
-                    {
-                        new OpenApiSecurityScheme
-                        {
-                            Reference = new OpenApiReference
-                            {
-                                Type = ReferenceType.SecurityScheme,
-                                Id = "Bearer"
-                            }
-                        },
-                        Array.Empty<string>()
-                    }
+                    [new OpenApiSecuritySchemeReference("Bearer", document)] = []
                 });
             });
 
@@ -185,10 +187,7 @@ namespace splitzy_dotnet.Application
             {
                 options.AddPolicy("AllowFrontend", policy =>
                 {
-                    policy.WithOrigins(
-                            "http://localhost:4200",
-                            "https://splitzy.aarshiv.xyz",
-                            "https://splitzy-dev.aarshiv.xyz")
+                    policy.WithOrigins(allowedOrigins)
                         .AllowAnyMethod()
                         .AllowAnyHeader()
                         .AllowCredentials();
