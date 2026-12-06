@@ -73,7 +73,7 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 
 ## Deployment
 
-Rootless podman on a self-hosted server, reached through a Cloudflare Tunnel. A self-hosted GitHub Actions runner builds images locally and restarts the containers with [`deploy/deploy.sh`](deploy/deploy.sh). Server setup, configuration and the domain migration are documented in [`deploy/README.md`](deploy/README.md).
+Rootless podman on a self-hosted server, with every container a systemd service defined as a Quadlet unit, reached through a Cloudflare Tunnel. A self-hosted GitHub Actions runner builds images locally and restarts the units with [`deploy/deploy.sh`](deploy/deploy.sh); the app units live in [`deploy/quadlet/`](deploy/quadlet/). Server setup, configuration and the domain migration are documented in [`deploy/README.md`](deploy/README.md).
 
 - `splitzy-ui`: nginx serving the Angular app and forwarding `/api/*` to the API
 - `splitzy-api`: ASP.NET Core API

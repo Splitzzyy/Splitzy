@@ -1,6 +1,6 @@
 name: Build and Deploy (production)
 
-# Builds images with rootless podman on the self-hosted server and restarts the containers.
+# Builds images with rootless podman on the self-hosted server and restarts their Quadlet (systemd) units.
 # See deploy/README.md for the server setup this expects.
 
 on:
@@ -52,17 +52,16 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Write server configuration from secrets
+      # The API configuration is the podman secret "splitzy-appsettings" on the server (deploy/README.md);
+      # only the UI build needs a file from GitHub.
+      - name: Write UI environment file from secrets
         env:
-          APP_SETTINGS: ${{ secrets.APP_SETTINGS }}
           FRONTEND_ENV: ${{ secrets.FRONTEND_ENV }}
         run: |
-          [ -n "$APP_SETTINGS" ] || { echo "::error::Secret APP_SETTINGS is empty"; exit 1; }
           [ -n "$FRONTEND_ENV" ] || { echo "::error::Secret FRONTEND_ENV is empty"; exit 1; }
           dir="${SPLITZY_CONFIG_DIR:-$HOME/.config/splitzy}"
           install -d -m 700 "$dir"
           umask 077
-          printf '%s\n' "$APP_SETTINGS" > "$dir/appsettings.Production.json"
           printf '%s\n' "$FRONTEND_ENV" > "$dir/environment.prod.ts"
 
       - name: Deploy API
