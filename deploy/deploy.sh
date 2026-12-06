@@ -34,6 +34,9 @@ unset RUNNER_TRACKING_ID
 log() { printf '\n==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
+# Set by install_unit when this run replaced (or created) a unit, so a failed deploy can put it back.
+UNIT_REPLACED=""
+
 # Copies deploy/quadlet/<name>.container to the Quadlet directory when it differs, and reloads systemd.
 install_unit() {
   local name="$1" src="$REPO_ROOT/deploy/quadlet/$1.container" dst="$UNIT_DIR/$1.container"
@@ -42,12 +45,26 @@ install_unit() {
     return 0
   fi
   log "Installing $dst"
+  rm -f "$dst.bak"
   if [[ -f "$dst" ]]; then
     diff -u "$dst" "$src" || true
     cp "$dst" "$dst.bak"
   fi
   mkdir -p "$UNIT_DIR"
   cp "$src" "$dst"
+  UNIT_REPLACED="$dst"
+  systemctl --user daemon-reload
+}
+
+# Undoes install_unit of this run: restores the previous unit file (or removes a newly created one).
+restore_unit() {
+  [[ -n "$UNIT_REPLACED" ]] || return 0
+  log "Restoring the previous $UNIT_REPLACED"
+  if [[ -f "$UNIT_REPLACED.bak" ]]; then
+    mv "$UNIT_REPLACED.bak" "$UNIT_REPLACED"
+  else
+    rm -f "$UNIT_REPLACED"
+  fi
   systemctl --user daemon-reload
 }
 
@@ -89,10 +106,15 @@ restart_or_rollback() {
   if systemctl --user restart "$name.service" && wait_for "$name" "$(health_url "$name")"; then
     return 0
   fi
+  log "New container is unhealthy, rolling back"
+  restore_unit
   if podman image exists "$image:previous"; then
-    log "New image is unhealthy, rolling back to $image:previous"
     podman tag "$image:previous" "$image:latest"
+  fi
+  if [[ -f "$UNIT_DIR/$name.container" ]]; then
     systemctl --user restart "$name.service" && wait_for "$name" "$(health_url "$name")" || true
+  else
+    systemctl --user stop "$name.service" 2>/dev/null || true
   fi
   die "deploy of $name failed"
 }
