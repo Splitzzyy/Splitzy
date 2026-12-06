@@ -1,4 +1,18 @@
-export const API_BASE_URL = "https://splitzy.aarshiv.xyz";
+import Constants from "expo-constants";
+
+// Server URLs come from app.json "extra" (overridable at build time, see app.config.js).
+function configuredUrl(key: "apiBaseUrl" | "webBaseUrl"): string {
+  const value = Constants.expoConfig?.extra?.[key];
+  if (typeof value !== "string" || value.length === 0) {
+    throw new Error(`Missing expo.extra.${key} in app.json`);
+  }
+  return value.replace(/\/+$/, "");
+}
+
+/** Backend API origin, e.g. https://splitzy.example.com */
+export const API_BASE_URL = configuredUrl("apiBaseUrl");
+/** Public website origin, used for links such as the privacy policy. */
+export const WEB_BASE_URL = configuredUrl("webBaseUrl");
 
 export const ENDPOINTS = {
   // Auth

@@ -48,6 +48,7 @@ cd Splitzy/backend/splitzy-dotnet
    - `OtpJwt:Key`
    - `MessagingService:*` (RabbitMQ host, port, credentials and queue names)
    - `Email:*` (SMTP sender) and `Google:ClientId`
+   - Set the frontend URLs under `App`: `FrontendBaseUrl` (used for links in emails) and `AllowedOrigins` (CORS). They can also be set with environment variables, e.g. `App__FrontendBaseUrl=https://splitzy.example.com` and `App__AllowedOrigins__0=https://splitzy.example.com`. Note that arrays merge by index across config files, so an override file should list every origin.
 
    Environment variables use `__` as the separator, e.g. `Postgres__ConnectionString`.
 

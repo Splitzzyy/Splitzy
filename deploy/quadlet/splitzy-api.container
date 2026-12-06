@@ -1,0 +1,20 @@
+# Installed to ~/.config/containers/systemd/ by deploy/deploy.sh. Edit here, not on the server.
+[Unit]
+Description=Splitzy API
+Requires=postgres.service rabbit-mq.service
+After=postgres.service rabbit-mq.service
+
+[Container]
+Image=localhost/splitzy-api:latest
+ContainerName=splitzy-api
+# splitzy: internal network with postgres and rabbit-mq. cloudflare: reachable from splitzy-ui and outbound internet.
+Network=backend.network
+Network=cloudflare.network
+# appsettings.Production.json lives in a podman secret, see deploy/README.md
+Secret=splitzy-appsettings,target=/app/appsettings.Production.json
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

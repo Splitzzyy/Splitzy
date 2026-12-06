@@ -2,6 +2,11 @@ namespace splitzy_dotnet.Templates
 {
     public abstract class EmailTemplateBase
     {
+        /// <summary>
+        /// Public web app URL (with trailing slash) linked from emails. Set at startup from App:FrontendBaseUrl.
+        /// </summary>
+        public static string SiteUrl { get; set; } = "/";
+
         protected string Layout(string title, string body)
         {
             return $"""
@@ -44,7 +49,7 @@ namespace splitzy_dotnet.Templates
                                 text-align: center;
                             ">
                                 by <a 
-                                    href="https://splitzy.aarshiv.xyz/" 
+                                    href="{SiteUrl}"
                                     target="_blank" 
                                     style="color:#6b7280; text-decoration:none; font-weight:600;"
                                 >

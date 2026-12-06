@@ -5,12 +5,12 @@ Beta runs the `beta` branch on the homelab server next to production, so changes
 | | Production | Beta |
 |---|---|---|
 | Branch | `main` | `beta` |
-| URL | https://splitzy.aarshiv.xyz | https://splitzy-beta.aarshiv.xyz |
+| URL | https://splitzy.aarshiv.in | https://splitzy-beta.aarshiv.in |
 | API container | `splitzy-api` (networks `splitzy` + `cloudflare`) | `splitzy-api-beta` (same networks) |
 | UI container | `splitzy-ui` (network `cloudflare`) | `splitzy-ui-beta` (network `cloudflare`) |
 | Database | `splitzy` on the `postgres` container | `splitzy_beta` on the same server, login `splitzy_beta` |
 | RabbitMQ | `splitzy-main-queue`, `splitzy-retry-queue`, `splitzy-dead-letter-queue` on `rabbit-mq` | `splitzy-beta.main-queue`, `splitzy-beta.retry-queue`, `splitzy-beta.dead-letter-queue`, user `splitzy_beta` |
-| Images | `rghvgrv/splitzy-api:latest` (Docker Hub) | `localhost/splitzy-api:beta`, `localhost/splitzy-ui:beta` (built on the server, never pushed) |
+| Images | `localhost/splitzy-api:latest`, `localhost/splitzy-ui:latest` (built on the server by `deploy/deploy.sh`) | `localhost/splitzy-api:beta`, `localhost/splitzy-ui:beta` (built on the server, never pushed) |
 | Email | sent | **disabled** (beta holds a copy of real users) |
 
 All commands run on the server as `splitzy@homelab` with rootless Podman.
@@ -18,7 +18,7 @@ All commands run on the server as `splitzy@homelab` with rootless Podman.
 ## ⚠️ Rules that keep production safe
 
 1. `~/splitzy-beta.env` must only ever contain `Database=splitzy_beta` and queue names starting with `splitzy-beta.`. The API applies migrations at startup, so a wrong database name would migrate production.
-2. Never tag beta images `latest` or push them to Docker Hub. Production runs `latest`.
+2. Never tag beta images `latest` or `previous`. Production runs `latest`, and `deploy/deploy.sh` rolls back to `previous`.
 3. Keep email disabled in beta. With real SMTP settings, beta would email real users.
 4. The `splitzy_beta` database login has no rights on production tables, and the `splitzy_beta` RabbitMQ user can only use `splitzy-beta.*` queues. Don't widen either.
 
@@ -71,7 +71,7 @@ cd ~/splitzy-beta
 podman build -t localhost/splitzy-api:beta backend/splitzy-dotnet
 
 sed -e 's#production: false#production: true#' \
-    -e "s#apiBaseUrl: '[^']*'#apiBaseUrl: 'https://splitzy-beta.aarshiv.xyz'#" \
+    -e "s#apiBaseUrl: '[^']*'#apiBaseUrl: 'https://splitzy-beta.aarshiv.in'#" \
     UI/src/environments/environment.ts > UI/src/environments/environment.prod.ts
 podman build -t localhost/splitzy-ui:beta UI
 ```
@@ -99,6 +99,7 @@ MessagingService__RetryDelayTimeoutSeconds=30
 Email__Host=smtp.invalid
 Email__Address=beta@invalid
 Email__Token=disabled
+App__FrontendBaseUrl=https://splitzy-beta.aarshiv.in
 EOF
 chmod 600 ~/splitzy-beta.env
 grep -E 'Database=|Queue=' ~/splitzy-beta.env    # only splitzy_beta and splitzy-beta.* allowed
@@ -129,12 +130,12 @@ systemctl --user enable --now podman-restart.service
 
    | Subdomain | Domain | Path | Type | URL |
    |---|---|---|---|---|
-   | `splitzy-beta` | `aarshiv.xyz` | `^/(api\|health\|swagger)` | HTTP | `splitzy-api-beta:8080` |
-   | `splitzy-beta` | `aarshiv.xyz` | *(empty)* | HTTP | `splitzy-ui-beta:80` |
+   | `splitzy-beta` | `aarshiv.in` | `^/(api\|health\|swagger)` | HTTP | `splitzy-api-beta:8080` |
+   | `splitzy-beta` | `aarshiv.in` | *(empty)* | HTTP | `splitzy-ui-beta:80` |
 
-   UI and API share one hostname, so no CORS change is needed. Use `splitzy-beta.aarshiv.xyz`, not `beta.splitzy.aarshiv.xyz`: Cloudflare's free certificate only covers one subdomain level.
-2. **Access policy** (recommended): Access → Applications → Add → Self-hosted → `splitzy-beta.aarshiv.xyz` → allow only testers' emails.
-3. **Google sign-in**: Google Cloud Console → the OAuth client → add `https://splitzy-beta.aarshiv.xyz` to Authorized JavaScript origins.
+   UI and API share one hostname, so no CORS change is needed. Use `splitzy-beta.aarshiv.in`, not `beta.splitzy.aarshiv.in`: Cloudflare's free certificate only covers one subdomain level.
+2. **Access policy** (recommended): Access → Applications → Add → Self-hosted → `splitzy-beta.aarshiv.in` → allow only testers' emails.
+3. **Google sign-in**: Google Cloud Console → the OAuth client → add `https://splitzy-beta.aarshiv.in` to Authorized JavaScript origins.
 
 ---
 
@@ -176,12 +177,12 @@ SELECT id, email FROM group_invites WHERE accepted = false;
 SQL
 ```
 
-### C. Functional checklist (in the browser at https://splitzy-beta.aarshiv.xyz)
+### C. Functional checklist (in the browser at https://splitzy-beta.aarshiv.in)
 
 Use a second browser or a private window for the "other user". Since email is off, verification links come from the database:
 
 ```bash
-echo "SELECT u.email, 'https://splitzy-beta.aarshiv.xyz/verify-email?token=' || v.token FROM email_verifications v JOIN users u USING (user_id) WHERE NOT v.is_used ORDER BY v.id DESC LIMIT 5;" | sqlbeta
+echo "SELECT u.email, 'https://splitzy-beta.aarshiv.in/verify-email?token=' || v.token FROM email_verifications v JOIN users u USING (user_id) WHERE NOT v.is_used ORDER BY v.id DESC LIMIT 5;" | sqlbeta
 ```
 
 | # | Do | Expect |
@@ -194,7 +195,7 @@ echo "SELECT u.email, 'https://splitzy-beta.aarshiv.xyz/verify-email?token=' || 
 | 6 | Sign up with the invited email from step 3, then try to log in | "Please verify your email before logging in" |
 | 7 | Open the verification link (query above), log in | Same account: the group and the expense from step 4 are there, with the right amount owed |
 | 8 | Sign up again with that email | "Email already exists" |
-| 9 | As a user who is not in the group, open `https://splitzy-beta.aarshiv.xyz/swagger`, authorize, call `GET /api/Group/GetGroupOverview/{groupId}` | `403` |
+| 9 | As a user who is not in the group, open `https://splitzy-beta.aarshiv.in/swagger`, authorize, call `GET /api/Group/GetGroupOverview/{groupId}` | `403` |
 | 10 | Settle up and double-click the button | Only one settlement recorded; a payment larger than the debt is rejected |
 | 11 | Edit an expense, then delete it | Balances follow the edit and return to before when deleted |
 | 12 | Delete a group with unsettled balances, then a settled one | First is refused, second is deleted |
@@ -208,7 +209,7 @@ echo "SELECT u.email, 'https://splitzy-beta.aarshiv.xyz/verify-email?token=' || 
 ```bash
 cd ~/splitzy-beta && git fetch && git reset --hard origin/beta
 sed -e 's#production: false#production: true#' \
-    -e "s#apiBaseUrl: '[^']*'#apiBaseUrl: 'https://splitzy-beta.aarshiv.xyz'#" \
+    -e "s#apiBaseUrl: '[^']*'#apiBaseUrl: 'https://splitzy-beta.aarshiv.in'#" \
     UI/src/environments/environment.ts > UI/src/environments/environment.prod.ts
 podman build -t localhost/splitzy-api:beta backend/splitzy-dotnet && podman build -t localhost/splitzy-ui:beta UI
 podman rm -f splitzy-api-beta splitzy-ui-beta
@@ -236,7 +237,7 @@ podman start splitzy-api-beta            # re-applies beta's migrations to the f
 | Log shows `ACCESS_REFUSED` on a queue | A queue name in `~/splitzy-beta.env` doesn't start with `splitzy-beta.` |
 | Log shows a migration error | Production is unaffected. Send the log; after a fix, refresh beta data and redeploy. |
 | Cloudflare `502 Bad Gateway` | Container not running, or not on the `cloudflare` network, or a typo in the tunnel URL |
-| Logged out after a few minutes | Open beta over `https://splitzy-beta.aarshiv.xyz` (the refresh cookie needs HTTPS) |
+| Logged out after a few minutes | Open beta over `https://splitzy-beta.aarshiv.in` (the refresh cookie needs HTTPS) |
 | Google sign-in `origin_mismatch` | Add the beta URL to the OAuth client (step 7.3) |
 | Beta images vanished | A production `image prune` removed them while beta containers were stopped: rebuild (step 4) |
 

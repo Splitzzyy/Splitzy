@@ -1,0 +1,14 @@
+# Installed to ~/.config/containers/systemd/ by deploy/deploy.sh. Edit here, not on the server.
+[Unit]
+Description=Splitzy UI (nginx)
+
+[Container]
+Image=localhost/splitzy-ui:latest
+ContainerName=splitzy-ui
+Network=cloudflare.network
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

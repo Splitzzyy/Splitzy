@@ -189,7 +189,13 @@ Android/
 
 ### API
 
-The app connects to the Splitzy backend at `https://splitzy.aarshiv.xyz`. API base URL is configured in `src/services/api/client.ts`.
+The backend and website URLs are set in `app.json` under `expo.extra.apiBaseUrl` and `expo.extra.webBaseUrl` (read in `src/constants/endpoints.ts`). Override them for a build without editing `app.json`:
+
+```bash
+SPLITZY_API_BASE_URL=https://splitzy-dev.example.com SPLITZY_WEB_BASE_URL=https://splitzy-dev.example.com npx expo start
+```
+
+For EAS builds, set the same variables under `env` in an `eas.json` build profile.
 
 ### App Identity
 

@@ -19,6 +19,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { LoadingSpinner } from "@/components/ui/LoadingSpinner";
 import { useAuthStore } from "@/stores/auth.store";
 import { useDashboardStore } from "@/stores/dashboard.store";
+import { WEB_BASE_URL } from "@/constants/endpoints";
 import { usersApi } from "@/services/api/users.api";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { colors } from "@/theme";
@@ -245,7 +246,7 @@ export default function ProfileScreen() {
               icon="shield-check-outline"
               label="Privacy Policy"
               onPress={() =>
-                Linking.openURL("https://splitzy.aarshiv.xyz/privacy")
+                Linking.openURL(`${WEB_BASE_URL}/privacy`)
               }
             />
             <View style={styles.rowDivider} />
@@ -253,7 +254,7 @@ export default function ProfileScreen() {
               icon="file-document-outline"
               label="Terms of Service"
               onPress={() =>
-                Linking.openURL("https://splitzy.aarshiv.xyz/terms")
+                Linking.openURL(`${WEB_BASE_URL}/terms`)
               }
             />
           </View>

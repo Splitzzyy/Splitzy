@@ -1,4 +1,5 @@
-<img width="1536" height="1024" alt="Splitzy Enterprise" src="https://github.com/user-attachments/assets/3fc5f000-7918-4bc9-b418-8dd3a2a20fe8" />
+<img width="3584" height="1184" alt="splitzy_github_banner_exact_logo" src="https://github.com/user-attachments/assets/9840e40d-797b-4d51-9924-34f2fcc803ee" />
+
 
 ## Overview
 
@@ -70,9 +71,8 @@ feature/fix branch ──PR──▶ beta ──PR (after testing)──▶ main
 | Pipeline | Trigger | Purpose |
 |----------|---------|---------|
 | **PR Build** (`pr-build.yml`) | Pull requests to `main` and `beta` | Branch policy (only `beta` → `main`), backend build and tests, UI build |
-| **Backend Build** (`backend.yml`) | Manual/workflow call | Docker image build and push |
-| **Full Deploy** (`build_and_deploy.yml`) | Push to `main` | Orchestrated production deployment |
-| **Dev Deploy** (`ui-dev-deploy.yml`) | Push to `dev` branch | Development environment deployment |
+| **Build and Deploy** (`build_and_deploy.yml`) | Push to `main`, manual | Builds changed images with podman on the server and restarts their Quadlet units |
+| **Dev Deploy** (`ui-dev-deploy.yml`) | Push to `dev` / `grv/dev`, manual | Builds and restarts the dev web UI |
 
 ## Security
 
@@ -83,21 +83,17 @@ feature/fix branch ──PR──▶ beta ──PR (after testing)──▶ main
 
 ## Deployment
 
-### Production Environment
-- Containerized deployment via Docker
-- Self-hosted runner with GitHub Actions
-- Automatic version tagging and image cleanup
-- Zero-downtime deployments
+Rootless podman on a self-hosted server, with every container a systemd service defined as a Quadlet unit, reached through a Cloudflare Tunnel. A self-hosted GitHub Actions runner builds images locally and restarts the units with [`deploy/deploy.sh`](deploy/deploy.sh); the app units live in [`deploy/quadlet/`](deploy/quadlet/). Server setup, configuration and the domain migration are documented in [`deploy/README.md`](deploy/README.md).
+
+- `splitzy-ui`: nginx serving the Angular app and forwarding `/api/*` to the API
+- `splitzy-api`: ASP.NET Core API
+- `splitzy-ui-dev`: dev build of the web UI, deployed from the `dev` branch
+- PostgreSQL and RabbitMQ on an internal podman network shared only with the API
 
 ### Beta Environment
-- `beta` branch, served at https://splitzy-beta.aarshiv.xyz next to production
+- `beta` branch, served at https://splitzy-beta.aarshiv.in next to production
 - Own database (`splitzy_beta`, a copy of production) and RabbitMQ queues on the shared servers
 - Setup, testing checklist and promotion steps: [BETA.md](BETA.md)
-
-### Development Environment
-- Automated deployment on `dev` branch push
-- MinIO object storage integration
-- Continuous integration testing
 
 ## Roadmap
 

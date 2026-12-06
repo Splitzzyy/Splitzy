@@ -24,12 +24,16 @@ namespace spllitzy_dotnet_tests
             _mockMessageProducer = new Mock<IMessageProducer>();
             _mockMessageProducer.Setup(x => x.SendMessageAsync(It.IsAny<EmailMessage>())).Returns(Task.CompletedTask);
 
+            // Email links are built from App:FrontendBaseUrl.
+            var config = new Mock<ISplitzyConfig>();
+            config.Setup(c => c.App).Returns(new AppSettings { FrontendBaseUrl = "https://splitzy.test" });
+
             _controller = new AuthController(
                 _context,
                 new Mock<IJWTService>().Object,
                 new Mock<ILogger<AuthController>>().Object,
                 _mockMessageProducer.Object,
-                new Mock<ISplitzyConfig>().Object)
+                config.Object)
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };
