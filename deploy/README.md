@@ -48,8 +48,11 @@ Both run on a self-hosted runner on the homelab as `splitzy`. `deploy/deploy.sh 
 1. tags the image of the running container as `localhost/splitzy-<x>:previous`
 2. `podman build` → `localhost/splitzy-<x>:latest` (no registry)
 3. installs `deploy/quadlet/splitzy-<x>.container` if it changed (shows the diff, keeps a `.bak`), `daemon-reload`
-4. `systemctl --user restart splitzy-<x>.service`, then checks it (API: `/health`, which also checks Postgres)
-5. if unhealthy: tags `:previous` as `:latest` again, restarts, and fails the job
+4. `systemctl --user restart splitzy-<x>.service`, then checks it (API: `/health`, which also checks Postgres) for up
+   to 3 minutes: the API applies database migrations before it starts listening. Set `SPLITZY_HEALTH_TIMEOUT`
+   (seconds) in `~/actions-runner/.env` if migrations ever take longer.
+5. if unhealthy: puts back the previous unit file (if this deploy changed it) and `:previous` as `:latest`,
+   restarts, and fails the job
 
 ## API configuration
 

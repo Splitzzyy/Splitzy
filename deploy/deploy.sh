@@ -16,10 +16,13 @@
 # Environment variables:
 #   SPLITZY_CONFIG_DIR   holds environment.prod.ts / environment.dev.ts for UI builds (default: ~/.config/splitzy)
 #   SPLITZY_EDGE_NETWORK network used for health checks, shared by cloudflared, the UIs and the API (default: cloudflare)
+#   SPLITZY_HEALTH_TIMEOUT seconds to wait for a new container to become healthy (default: 180). The API applies
+#                        database migrations before it starts listening, so this must cover the slowest migration.
 set -euo pipefail
 
 CONFIG_DIR="${SPLITZY_CONFIG_DIR:-$HOME/.config/splitzy}"
 EDGE_NETWORK="${SPLITZY_EDGE_NETWORK:-cloudflare}"
+HEALTH_TIMEOUT="${SPLITZY_HEALTH_TIMEOUT:-180}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd"
 
@@ -79,8 +82,9 @@ remember_current() {
 # Polls an HTTP URL from inside the edge network until it answers 2xx. $1 container name, $2 URL
 wait_for() {
   local name="$1" url="$2"
-  log "Waiting for $name ($url)"
-  for _ in $(seq 1 30); do
+  local deadline=$((SECONDS + HEALTH_TIMEOUT))
+  log "Waiting up to ${HEALTH_TIMEOUT}s for $name ($url)"
+  while (( SECONDS < deadline )); do
     if podman run --rm --network "$EDGE_NETWORK" docker.io/library/busybox:stable \
         wget -q -T 3 -O /dev/null "$url" 2>/dev/null; then
       echo "$name is healthy"
