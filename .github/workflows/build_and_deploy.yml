@@ -1,7 +1,12 @@
 name: Build and Deploy (production)
 
-# Builds images with rootless podman on the self-hosted server and restarts their Quadlet (systemd) units.
-# See deploy/README.md for the server setup this expects.
+# Builds images on the self-hosted runner "splitzy-build" (Docker-in-Docker on the k3s cluster),
+# pushes them to Docker Hub and rolls them out with the runner "splitzy-deploy", whose Kubernetes
+# access is limited to updating splitzy-api / splitzy-ui in namespace splitzy.
+#
+# The runner group of splitzy-deploy only accepts this file on refs/heads/main.
+# Never add pull_request / pull_request_target triggers: these jobs run on the cluster,
+# and the build runner is privileged.
 
 on:
   push:
@@ -22,52 +27,120 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  REGISTRY: docker.io/rghvgrv
+
 jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      backend: ${{ steps.filter.outputs.backend }}
-      frontend: ${{ steps.filter.outputs.frontend }}
+      api: ${{ (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'api')) || (github.event_name == 'push' && steps.filter.outputs.backend == 'true') }}
+      ui: ${{ (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'ui')) || (github.event_name == 'push' && steps.filter.outputs.frontend == 'true') }}
     steps:
       - uses: actions/checkout@v6
-
-      - name: Detect changes
-        uses: dorny/paths-filter@v4
-        id: filter
         with:
-          filters: |
-            backend:
-              - 'backend/**'
-              - 'deploy/**'
-            frontend:
-              - 'UI/**'
-              - 'deploy/**'
+          fetch-depth: 0
 
-  deploy:
+      # Files changed by this push: github.event.before..HEAD. Without a usable "before" commit
+      # (first push of a branch, force push, manual run) everything counts as changed.
+      - name: Detect changes
+        id: filter
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
+             && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$BEFORE" HEAD)
+          else
+            files=$(git ls-files)
+          fi
+          if grep -q '^backend/' <<<"$files"; then echo "backend=true" >> "$GITHUB_OUTPUT"; else echo "backend=false" >> "$GITHUB_OUTPUT"; fi
+          if grep -q '^UI/' <<<"$files"; then echo "frontend=true" >> "$GITHUB_OUTPUT"; else echo "frontend=false" >> "$GITHUB_OUTPUT"; fi
+
+  build-api:
     needs: changes
-    runs-on: [self-hosted, splitzy]
-    env:
-      DEPLOY_API: ${{ (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'api')) || (github.event_name == 'push' && needs.changes.outputs.backend == 'true') }}
-      DEPLOY_UI: ${{ (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'ui')) || (github.event_name == 'push' && needs.changes.outputs.frontend == 'true') }}
+    if: needs.changes.outputs.api == 'true'
+    runs-on: splitzy-build
     steps:
       - uses: actions/checkout@v6
 
-      # The API configuration is the podman secret "splitzy-appsettings" on the server (deploy/README.md);
-      # only the UI build needs a file from GitHub.
+      - name: Log in to Docker Hub
+        env:
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login -u rghvgrv --password-stdin
+
+      - name: Build and push
+        run: |
+          image="$REGISTRY/splitzy-api:${GITHUB_SHA::12}"
+          docker build -t "$image" backend/splitzy-dotnet
+          docker push "$image"
+
+  build-ui:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: splitzy-build
+    steps:
+      - uses: actions/checkout@v6
+
+      # The Angular production build reads environment.prod.ts (empty in git)
       - name: Write UI environment file from secrets
         env:
           FRONTEND_ENV: ${{ secrets.FRONTEND_ENV }}
         run: |
           [ -n "$FRONTEND_ENV" ] || { echo "::error::Secret FRONTEND_ENV is empty"; exit 1; }
-          dir="${SPLITZY_CONFIG_DIR:-$HOME/.config/splitzy}"
-          install -d -m 700 "$dir"
-          umask 077
-          printf '%s\n' "$FRONTEND_ENV" > "$dir/environment.prod.ts"
+          printf '%s\n' "$FRONTEND_ENV" > UI/src/environments/environment.prod.ts
 
-      - name: Deploy API
-        if: env.DEPLOY_API == 'true'
-        run: deploy/deploy.sh api
+      - name: Log in to Docker Hub
+        env:
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: echo "$TOKEN" | docker login -u rghvgrv --password-stdin
 
-      - name: Deploy web UI
-        if: env.DEPLOY_UI == 'true'
-        run: deploy/deploy.sh ui
+      - name: Build and push
+        run: |
+          image="$REGISTRY/splitzy-ui:${GITHUB_SHA::12}"
+          docker build -t "$image" UI
+          docker push "$image"
+
+  deploy:
+    needs: [changes, build-api, build-ui]
+    # Runs when at least one image was built and no build failed (a skipped build is fine)
+    if: >-
+      always() && !failure() && !cancelled() &&
+      (needs.changes.outputs.api == 'true' || needs.changes.outputs.ui == 'true')
+    runs-on: splitzy-deploy
+    environment: production
+    env:
+      DEPLOY_API: ${{ needs.changes.outputs.api }}
+      DEPLOY_UI: ${{ needs.changes.outputs.ui }}
+    steps:
+      - name: Install kubectl
+        run: |
+          v=v1.37.3
+          curl -fsSLo kubectl "https://dl.k8s.io/release/$v/bin/linux/amd64/kubectl"
+          curl -fsSLo kubectl.sha256 "https://dl.k8s.io/release/$v/bin/linux/amd64/kubectl.sha256"
+          echo "$(cat kubectl.sha256)  kubectl" | sha256sum -c -
+          install -m 755 kubectl "$HOME/kubectl"
+
+      # kubectl uses the pod's ServiceAccount (splitzy-deployer) automatically
+      - name: Roll out
+        run: |
+          tag="${GITHUB_SHA::12}"
+          if [ "$DEPLOY_API" = "true" ]; then
+            ~/kubectl -n splitzy set image deploy/splitzy-api api="$REGISTRY/splitzy-api:$tag"
+          fi
+          if [ "$DEPLOY_UI" = "true" ]; then
+            ~/kubectl -n splitzy set image deploy/splitzy-ui nginx="$REGISTRY/splitzy-ui:$tag"
+          fi
+          # The API applies database migrations before it reports healthy
+          if [ "$DEPLOY_API" = "true" ]; then
+            ~/kubectl -n splitzy rollout status deploy/splitzy-api --timeout=5m
+          fi
+          if [ "$DEPLOY_UI" = "true" ]; then
+            ~/kubectl -n splitzy rollout status deploy/splitzy-ui --timeout=2m
+          fi
+
+      - name: Roll back on failure
+        if: failure()
+        run: |
+          if [ "$DEPLOY_API" = "true" ]; then ~/kubectl -n splitzy rollout undo deploy/splitzy-api; fi
+          if [ "$DEPLOY_UI" = "true" ]; then ~/kubectl -n splitzy rollout undo deploy/splitzy-ui; fi
