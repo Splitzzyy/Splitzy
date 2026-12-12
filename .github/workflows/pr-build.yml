@@ -39,18 +39,19 @@ jobs:
       ui: ${{ steps.filter.outputs.ui }}
 
     steps:
+      # A pull_request checkout is the merge commit: its first parent is the base branch,
+      # so HEAD^1..HEAD is exactly what the pull request changes.
       - name: Checkout code
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
 
       - name: Detect changed paths
         id: filter
-        uses: dorny/paths-filter@v4
-        with:
-          filters: |
-            backend:
-              - 'backend/**'
-            ui:
-              - 'UI/**'
+        run: |
+          files=$(git diff --name-only HEAD^1 HEAD)
+          if grep -q '^backend/' <<<"$files"; then echo "backend=true" >> "$GITHUB_OUTPUT"; else echo "backend=false" >> "$GITHUB_OUTPUT"; fi
+          if grep -q '^UI/' <<<"$files"; then echo "ui=true" >> "$GITHUB_OUTPUT"; else echo "ui=false" >> "$GITHUB_OUTPUT"; fi
 
   backend-build:
     name: Backend - .NET Build
