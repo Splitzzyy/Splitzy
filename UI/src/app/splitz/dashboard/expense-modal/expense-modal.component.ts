@@ -5,7 +5,7 @@ import { SplitzService } from '../../services/splitz.service';
 import { OcrService } from '../../services/ocr.service';
 import { ExpenseCategory, SplitMember } from '../../splitz.model';
 import { categorizeExpense } from '../../utils/expense-categorizer.util';
-import { roundToPaise, splitEqually, toPaise } from '../../utils/split-amounts.util';
+import { isSplitTotalAccepted, roundToPaise, splitEqually, toPaise } from '../../utils/split-amounts.util';
 
 @Component({
   selector: 'app-expense-modal',
@@ -214,7 +214,7 @@ export class ExpenseModalComponent implements OnInit {
 
   isSplitValid(): boolean {
     if (!this.isUnequalSplit) return true;
-    return this.getRemainingAmount() === 0;
+    return isSplitTotalAccepted(this.amount, this.splitMembers.filter(m => m.isSelected).map(m => m.customAmount || 0));
   }
 
   isValid(): boolean {

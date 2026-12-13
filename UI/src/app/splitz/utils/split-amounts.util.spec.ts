@@ -1,4 +1,4 @@
-import { roundToPaise, splitEqually, toPaise } from './split-amounts.util';
+import { isSplitTotalAccepted, roundToPaise, splitEqually, toPaise } from './split-amounts.util';
 
 const sumPaise = (shares: number[]) => shares.reduce((sum, s) => sum + toPaise(s), 0);
 
@@ -46,6 +46,24 @@ describe('split-amounts.util', () => {
 
     it('splits a total with more than 2 decimals as its rounded value', () => {
       expect(sumPaise(splitEqually(100.005, 2))).toBe(10001);
+    });
+  });
+
+  describe('isSplitTotalAccepted', () => {
+    it('accepts shares that add up exactly', () => {
+      expect(isSplitTotalAccepted(100, [33.34, 33.33, 33.33])).toBeTrue();
+      expect(isSplitTotalAccepted(0.3, [0.1, 0.2])).toBeTrue();
+    });
+
+    it('accepts shares 1 paisa off, like older expenses (66.67 x 3 for 200)', () => {
+      expect(isSplitTotalAccepted(200, [66.67, 66.67, 66.67])).toBeTrue();
+      expect(isSplitTotalAccepted(100, [33.33, 33.33, 33.33])).toBeTrue();
+    });
+
+    it('rejects shares 2 paise or more off', () => {
+      expect(isSplitTotalAccepted(100, [50, 49.98])).toBeFalse();
+      expect(isSplitTotalAccepted(100, [50, 50.02])).toBeFalse();
+      expect(isSplitTotalAccepted(100, [])).toBeFalse();
     });
   });
 });

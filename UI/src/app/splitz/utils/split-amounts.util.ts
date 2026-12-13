@@ -19,3 +19,12 @@ export function splitEqually(total: number, count: number): number[] {
   const extra = paise - base * count;
   return Array.from({ length: count }, (_, i) => (base + (i < extra ? 1 : 0)) / 100);
 }
+
+/**
+ * Custom shares may be up to 1 paisa off the total, as before: the API gives that paisa to a share, so
+ * older expenses saved that way stay editable.
+ */
+export function isSplitTotalAccepted(total: number, shares: number[]): boolean {
+  const sharesPaise = shares.reduce((sum, share) => sum + toPaise(share), 0);
+  return Math.abs(toPaise(total) - sharesPaise) <= 1;
+}
