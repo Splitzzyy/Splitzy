@@ -51,8 +51,10 @@ namespace splitzy_dotnet.Controllers
             if (dto.SplitDetails.Any(s => !memberIds.Contains(s.UserId)))
                 return BadRequest("All split users must be group members");
 
-            if (Math.Abs(dto.SplitDetails.Sum(s => s.Amount) - dto.Amount) > 0.01m)
-                return BadRequest("Split total mismatch");
+            var amount = Helper.Normalize(dto.Amount);
+            var (splits, error) = ValidateSplits(amount, dto.SplitDetails);
+            if (error != null)
+                return BadRequest(error);
 
             using var tx = await _context.Database.BeginTransactionAsync();
             await _context.LockGroupAsync(dto.GroupId);
@@ -60,11 +62,11 @@ namespace splitzy_dotnet.Controllers
             var expense = new Expense
             {
                 Name = dto.Name,
-                Amount = Helper.Normalize(dto.Amount),
+                Amount = amount,
                 GroupId = dto.GroupId,
                 PaidByUserId = dto.PaidByUserId,
                 UpdatedByUserId = dto.PaidByUserId,
-                SplitPer = JsonSerializer.Serialize(dto.SplitDetails),
+                SplitPer = JsonSerializer.Serialize(splits),
                 CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified),
                 Category = dto.Category
             };
@@ -73,15 +75,15 @@ namespace splitzy_dotnet.Controllers
             await _context.SaveChangesAsync();
 
             _context.ExpenseSplits.AddRange(
-                dto.SplitDetails.Select(s => new ExpenseSplit
+                splits.Select(s => new ExpenseSplit
                 {
                     ExpenseId = expense.ExpenseId,
                     UserId = s.UserId,
-                    OwedAmount = Helper.Normalize(s.Amount)
+                    OwedAmount = s.Amount
                 })
             );
 
-            var affectedUserIds = dto.SplitDetails
+            var affectedUserIds = splits
                 .Select(s => s.UserId)
                 .Append(dto.PaidByUserId)
                 .Distinct()
@@ -89,14 +91,14 @@ namespace splitzy_dotnet.Controllers
 
             var balances = await EnsureBalances(dto.GroupId, affectedUserIds);
 
-            foreach (var split in dto.SplitDetails)
+            foreach (var split in splits)
             {
                 var balance = balances.Single(b => b.UserId == split.UserId);
                 balance.NetBalance = Helper.Normalize(balance.NetBalance - split.Amount);
             }
 
             var payer = balances.Single(b => b.UserId == dto.PaidByUserId);
-            payer.NetBalance = Helper.Normalize(payer.NetBalance + dto.Amount);
+            payer.NetBalance = Helper.Normalize(payer.NetBalance + amount);
 
             _context.ActivityLogs.Add(new ActivityLog
             {
@@ -208,16 +210,21 @@ namespace splitzy_dotnet.Controllers
             if (!memberIds.Contains(userId))
                 return Forbid();
 
+            if (dto.SplitDetails == null || dto.SplitDetails.Count == 0)
+                return BadRequest("Split details required");
+
             if (!memberIds.Contains(dto.PaidByUserId) || dto.SplitDetails.Any(s => !memberIds.Contains(s.UserId)))
                 return BadRequest("Payer and all split users must be group members");
 
-            if (Math.Abs(dto.SplitDetails.Sum(s => s.Amount) - dto.Amount) > 0.01m)
-                return BadRequest("Split mismatch");
+            var amount = Helper.Normalize(dto.Amount);
+            var (splits, error) = ValidateSplits(amount, dto.SplitDetails);
+            if (error != null)
+                return BadRequest(error);
 
             var affectedUserIds =
                 expense.ExpenseSplits.Select(s => s.UserId)
                 .Append(expense.PaidByUserId)
-                .Concat(dto.SplitDetails.Select(s => s.UserId))
+                .Concat(splits.Select(s => s.UserId))
                 .Append(dto.PaidByUserId)
                 .Distinct()
                 .ToList();
@@ -234,28 +241,28 @@ namespace splitzy_dotnet.Controllers
             }
 
             var newPayer = balances.Single(b => b.UserId == dto.PaidByUserId);
-            newPayer.NetBalance = Helper.Normalize(newPayer.NetBalance + dto.Amount);
+            newPayer.NetBalance = Helper.Normalize(newPayer.NetBalance + amount);
 
-            foreach (var split in dto.SplitDetails)
+            foreach (var split in splits)
             {
                 var balance = balances.Single(b => b.UserId == split.UserId);
                 balance.NetBalance = Helper.Normalize(balance.NetBalance - split.Amount);
             }
 
             expense.Name = dto.Name;
-            expense.Amount = Helper.Normalize(dto.Amount);
+            expense.Amount = amount;
             expense.PaidByUserId = dto.PaidByUserId;
-            expense.SplitPer = JsonSerializer.Serialize(dto.SplitDetails);
+            expense.SplitPer = JsonSerializer.Serialize(splits);
             expense.Category = dto.Category;
             expense.UpdatedByUserId = userId;
 
             _context.ExpenseSplits.RemoveRange(expense.ExpenseSplits);
             _context.ExpenseSplits.AddRange(
-                dto.SplitDetails.Select(s => new ExpenseSplit
+                splits.Select(s => new ExpenseSplit
                 {
                     ExpenseId = expense.ExpenseId,
                     UserId = s.UserId,
-                    OwedAmount = Helper.Normalize(s.Amount)
+                    OwedAmount = s.Amount
                 })
             );
 
@@ -266,7 +273,7 @@ namespace splitzy_dotnet.Controllers
                 ActionType = "UpdateExpense",
                 Description = dto.Name,
                 ExpenseId = expense.ExpenseId,
-                Amount = dto.Amount,
+                Amount = amount,
                 CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
             });
 
@@ -361,6 +368,25 @@ namespace splitzy_dotnet.Controllers
             return await _context.Expenses
                 .Include(e => e.ExpenseSplits)
                 .FirstOrDefaultAsync(e => e.ExpenseId == expenseId);
+        }
+
+        /// <summary>
+        /// Checks the amount and shares and returns the shares rounded to paise so they add up to exactly
+        /// the amount (see <see cref="Helper.AllocateSplits"/>), or the reason they are rejected.
+        /// </summary>
+        private static (List<SplitDetailDto> Splits, string? Error) ValidateSplits(decimal amount, List<SplitDetailDto> requested)
+        {
+            if (amount <= 0)
+                return ([], "Amount must be greater than 0");
+
+            if (requested.Any(s => s.Amount < 0))
+                return ([], "Split amounts cannot be negative");
+
+            if (requested.Select(s => s.UserId).Distinct().Count() != requested.Count)
+                return ([], "Each member can appear only once in the split");
+
+            var splits = Helper.AllocateSplits(amount, requested);
+            return splits == null ? ([], "Split total mismatch") : (splits, null);
         }
 
         private async Task<HashSet<int>> GetMemberIdsAsync(int groupId)
