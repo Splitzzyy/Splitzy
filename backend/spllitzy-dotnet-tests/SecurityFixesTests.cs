@@ -274,5 +274,161 @@ namespace spllitzy_dotnet_tests
             Assert.That(result, Is.TypeOf<BadRequestObjectResult>());
             _producer.Verify(p => p.SendMessageAsync(It.IsAny<EmailMessage>()), Times.Never);
         }
+
+        [Test]
+        public async Task SendReminder_ToSelf_Returns400AndSendsNothing()
+        {
+            var (controller, user1, _, _) = await ReminderSetupAsync(1);
+
+            var result = await controller.SendReminder(new ReminderRequestForPayment
+            {
+                OwedUserId = user1,
+                OwedToUserId = user1,
+                Amount = 10
+            });
+
+            Assert.That(result, Is.TypeOf<BadRequestObjectResult>());
+            _producer.Verify(p => p.SendMessageAsync(It.IsAny<EmailMessage>()), Times.Never);
+        }
+
+        [Test]
+        public async Task GetDashboard_PersonBreakdown_UnchangedByNettingRefactor()
+        {
+            var (controller, _, user2, user3) = await ReminderSetupAsync(1);
+
+            var dto = (UserDTO)((OkObjectResult)(await controller.GetDashboard()).Result!).Value!;
+
+            Assert.That(dto.OwedFrom.ToDictionary(p => p.Id, p => p.Amount),
+                Is.EquivalentTo(new Dictionary<int, decimal> { [user2] = 30m, [user3] = 20m }));
+            Assert.That(dto.OweTo, Is.Empty);
+            Assert.That(dto.YouAreOwed, Is.EqualTo(50m));
+
+            TestHelper.SetCaller(controller, user2);
+            var debtor = (UserDTO)((OkObjectResult)(await controller.GetDashboard()).Result!).Value!;
+            Assert.That(debtor.OweTo.Single().Amount, Is.EqualTo(30m));
+            Assert.That(debtor.YouOwe, Is.EqualTo(30m));
+            Assert.That(debtor.OwedFrom, Is.Empty);
+        }
+
+        // ---------- Forgot password → reset (wiring) ----------
+
+        [Test]
+        public async Task ForgetPassword_EmailedLink_ResetsPasswordOnce()
+        {
+            await AddVerifiedUserAsync(HashingService.HashPassword("oldpass1"));
+            EmailMessage? queued = null;
+            _producer.Setup(p => p.SendMessageAsync(It.IsAny<EmailMessage>()))
+                .Callback<EmailMessage>(m => queued = m)
+                .Returns(Task.CompletedTask);
+
+            await _auth.ForgetPassword(new ForgetPasswordRequestUser { Email = "alice@example.com" });
+
+            var link = JsonDocument.Parse(JsonSerializer.Serialize(queued!.Payload)).RootElement.GetProperty("ResetLink").GetString()!;
+            var token = link[(link.IndexOf("token=", StringComparison.Ordinal) + "token=".Length)..];
+
+            Assert.That(await _auth.ResetPassword(new ResetPasswordRequest { Token = token, NewPassword = "newpass1" }), Is.TypeOf<OkObjectResult>());
+            Assert.That(await _auth.ResetPassword(new ResetPasswordRequest { Token = token, NewPassword = "newpass2" }), Is.TypeOf<UnauthorizedObjectResult>());
+        }
+
+        [Test]
+        public async Task ResetPassword_InvalidModel_Returns400AndKeepsPassword()
+        {
+            var hash = HashingService.HashPassword("oldpass1");
+            var user = await AddVerifiedUserAsync(hash);
+            var token = _jwt.GeneratePasswordResetToken(user.UserId, hash);
+            _auth.ModelState.AddModelError(nameof(ResetPasswordRequest.NewPassword), "too short");
+
+            var result = await _auth.ResetPassword(new ResetPasswordRequest { Token = token, NewPassword = "" });
+
+            Assert.That(result, Is.TypeOf<BadRequestObjectResult>());
+            Assert.That(_context.Users.Single().PasswordHash, Is.EqualTo(hash));
+        }
+
+        // ---------- All email templates encode ----------
+
+        [Test]
+        public void EveryEmailTemplate_EncodesInput()
+        {
+            const string evil = "<i>x</i>\"";
+            var outputs = new[]
+            {
+                new WelcomeEmailTemplate().Build(evil, evil),
+                new WelcomeGoogleTemplate().Build(evil),
+                new ReminderTemplate().Build(evil, 10m, evil),
+                new GroupAddedTemplate().Build(evil, evil, evil),
+                new ForgotPasswordTemplate().Build(evil),
+                new GroupInvitationTemplate().Build(evil, evil),
+            };
+
+            foreach (var html in outputs)
+            {
+                Assert.That(html, Does.Not.Contain("<i>x</i>"));
+                Assert.That(html, Does.Contain("&lt;i&gt;x&lt;/i&gt;&quot;"));
+            }
+        }
+
+        // ---------- Reminder email via the queue consumer ----------
+
+        [Test]
+        public async Task EmailConsumer_Reminder_KeepsSubjectAndEncodesBody()
+        {
+            var emailService = new Mock<IEmailService>();
+            var provider = new Mock<IServiceProvider>();
+            provider.Setup(p => p.GetService(typeof(IEmailService))).Returns(emailService.Object);
+            var scope = new Mock<Microsoft.Extensions.DependencyInjection.IServiceScope>();
+            scope.Setup(s => s.ServiceProvider).Returns(provider.Object);
+            var scopeFactory = new Mock<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+            scopeFactory.Setup(f => f.CreateScope()).Returns(scope.Object);
+
+            var consumer = new splitzy_dotnet.Services.BackgroundServices.EmailConsumer(
+                new Mock<ILogger<splitzy_dotnet.Services.BackgroundServices.EmailConsumer>>().Object,
+                scopeFactory.Object,
+                new Mock<ISplitzyConfig>().Object);
+
+            var handle = consumer.GetType().GetMethod("HandleEmailProcessing",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+
+            await (Task)handle.Invoke(consumer, new object[]
+            {
+                new EmailMessage
+                {
+                    ToEmail = "user2@example.com",
+                    TemplateType = "Reminder",
+                    Payload = new { UserName = "<b>Eve</b>", Amount = 30m, OwedTo = "Bob" }
+                }
+            })!;
+
+            emailService.Verify(e => e.SendAsync(
+                "user2@example.com",
+                $"Reminder: You owe ₹{30m:N2} to Bob",
+                It.Is<string>(html => html.Contains("&lt;b&gt;Eve&lt;/b&gt;") && !html.Contains("<b>Eve</b>"))),
+                Times.Once);
+        }
+
+        // ---------- Authorization guard ----------
+
+        [Test]
+        public void EveryControllerAction_RequiresAuthOrIsExplicitlyAnonymous()
+        {
+            // No global fallback policy exists, so an endpoint without [Authorize] is public by accident
+            // (that is how /api/email/* became an open relay).
+            var actions = typeof(AuthController).Assembly.GetTypes()
+                .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract)
+                .SelectMany(t => t.GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.DeclaredOnly)
+                    .Where(m => !m.IsSpecialName && !m.IsDefined(typeof(NonActionAttribute), true))
+                    .Select(m => (Controller: t, Action: m)))
+                .ToList();
+
+            Assert.That(actions, Has.Count.GreaterThan(20), "sanity: controller actions were found");
+
+            var unprotected = actions
+                .Where(a => !a.Controller.IsDefined(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
+                         && !a.Action.IsDefined(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
+                         && !a.Action.IsDefined(typeof(Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute), true))
+                .Select(a => $"{a.Controller.Name}.{a.Action.Name}")
+                .ToList();
+
+            Assert.That(unprotected, Is.Empty);
+        }
     }
 }
