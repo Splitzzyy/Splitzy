@@ -5,6 +5,7 @@ import { SplitzService } from '../../services/splitz.service';
 import { OcrService } from '../../services/ocr.service';
 import { ExpenseCategory, SplitMember } from '../../splitz.model';
 import { categorizeExpense } from '../../utils/expense-categorizer.util';
+import { isSplitTotalAccepted, roundToPaise, splitEqually, toPaise } from '../../utils/split-amounts.util';
 
 @Component({
   selector: 'app-expense-modal',
@@ -72,7 +73,8 @@ export class ExpenseModalComponent implements OnInit {
 
             const splits = response.data.splits;
             const firstSplitAmount = splits[0]?.amount || 0;
-            const isUnequal = splits.some((split: any) => Math.abs(split.amount - firstSplitAmount) > 0.01);
+            // Equal shares can differ by one paisa (extra paise go to the first shares)
+            const isUnequal = splits.some((split: any) => Math.abs(toPaise(split.amount) - toPaise(firstSplitAmount)) > 1);
 
             this.isUnequalSplit = isUnequal;
 
@@ -134,8 +136,8 @@ export class ExpenseModalComponent implements OnInit {
     if (this.isUnequalSplit) {
       return member.customAmount || 0;
     } else {
-      const selectedMembers = this.splitMembers.filter(m => m.isSelected).length;
-      return selectedMembers > 0 ? parseFloat((this.amount / selectedMembers).toFixed(2)) : 0;
+      const selectedMembers = this.splitMembers.filter(m => m.isSelected);
+      return splitEqually(this.amount, selectedMembers.length)[selectedMembers.indexOf(member)];
     }
   }
 
@@ -155,8 +157,8 @@ export class ExpenseModalComponent implements OnInit {
     const selectedMembers = this.splitMembers.filter(m => m.isSelected);
     if (selectedMembers.length === 0 || this.amount === 0) return;
 
-    const equalAmount = parseFloat((this.amount / selectedMembers.length).toFixed(2));
-    selectedMembers.forEach(member => member.customAmount = equalAmount);
+    const shares = splitEqually(this.amount, selectedMembers.length);
+    selectedMembers.forEach((member, i) => member.customAmount = shares[i]);
   }
 
   toggleSelectAll() {
@@ -190,7 +192,7 @@ export class ExpenseModalComponent implements OnInit {
       const otherAmounts = this.splitMembers
         .filter(m => m.isSelected && m.id !== member.id)
         .reduce((sum, m) => sum + (m.customAmount || 0), 0);
-      member.customAmount = Math.max(0, this.amount - otherAmounts);
+      member.customAmount = Math.max(0, roundToPaise(this.amount - otherAmounts));
     }
 
     if (member.customAmount && member.customAmount < 0) {
@@ -199,18 +201,20 @@ export class ExpenseModalComponent implements OnInit {
   }
 
   getTotalCustomAmount(): number {
-    return this.splitMembers
+    // Summed in paise: adding rupee floats drifts (0.1 + 0.2 !== 0.3)
+    const paise = this.splitMembers
       .filter(m => m.isSelected)
-      .reduce((sum, m) => sum + (m.customAmount || 0), 0);
+      .reduce((sum, m) => sum + toPaise(m.customAmount || 0), 0);
+    return paise / 100;
   }
 
   getRemainingAmount(): number {
-    return parseFloat((this.amount - this.getTotalCustomAmount()).toFixed(2));
+    return (toPaise(this.amount) - toPaise(this.getTotalCustomAmount())) / 100;
   }
 
   isSplitValid(): boolean {
     if (!this.isUnequalSplit) return true;
-    return Math.abs(this.getRemainingAmount()) < 0.02;
+    return isSplitTotalAccepted(this.amount, this.splitMembers.filter(m => m.isSelected).map(m => m.customAmount || 0));
   }
 
   isValid(): boolean {
@@ -228,7 +232,7 @@ export class ExpenseModalComponent implements OnInit {
 
     const expense = {
       groupId: this.groupId,
-      amount: this.amount,
+      amount: roundToPaise(this.amount),
       name: this.description,
       paidByUserId: this.paidBy,
       category: this.selectedCategory,
@@ -236,7 +240,7 @@ export class ExpenseModalComponent implements OnInit {
         .filter(m => m.isSelected)
         .map(m => ({
           userId: m.id,
-          amount: this.getSplitAmount(m)
+          amount: roundToPaise(this.getSplitAmount(m))
         }))
     };
 
