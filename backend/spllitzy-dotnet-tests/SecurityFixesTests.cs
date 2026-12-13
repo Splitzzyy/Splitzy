@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -10,7 +11,10 @@ using splitzy_dotnet.Models;
 using splitzy_dotnet.Services;
 using splitzy_dotnet.Services.Interfaces;
 using splitzy_dotnet.Templates;
+using Microsoft.IdentityModel.Tokens;
 using System.ComponentModel.DataAnnotations;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -27,6 +31,7 @@ namespace spllitzy_dotnet_tests
         private JWTService _jwt;
         private AuthController _auth;
         private Mock<IMessageProducer> _producer;
+        private Mock<ISplitzyConfig> _config;
 
         [SetUp]
         public void Setup()
@@ -34,7 +39,7 @@ namespace spllitzy_dotnet_tests
             _context = TestHelper.CreateTestContext();
             _producer = new Mock<IMessageProducer>();
 
-            var config = new Mock<ISplitzyConfig>();
+            var config = _config = new Mock<ISplitzyConfig>();
             config.Setup(c => c.App).Returns(new AppSettings { FrontendBaseUrl = "https://splitzy.test" });
             config.Setup(c => c.Jwt).Returns(new JwtSettings
             {
@@ -125,6 +130,80 @@ namespace spllitzy_dotnet_tests
             var result = await _auth.Login(new LoginRequestDTO { Email = "alice@example.com", Password = "nope" });
 
             Assert.That(result, Is.TypeOf<UnauthorizedObjectResult>());
+        }
+
+        /// <summary>
+        /// Two requests racing on one user: <c>slow</c> has already read the user (it stays tracked with the old
+        /// password hash, like a request that read before the other one committed); <c>fast</c> commits first.
+        /// </summary>
+        private (AuthController Slow, AuthController Fast, Func<SplitzyContext> OpenDb) RacingRequests(User user)
+        {
+            var options = new DbContextOptionsBuilder<SplitzyContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning))
+                .Options;
+            using (var seed = new SplitzyContext(options))
+            {
+                seed.Users.Add(user);
+                seed.SaveChanges();
+            }
+
+            AuthController Controller(SplitzyContext db) =>
+                new(db, _jwt, new Mock<ILogger<AuthController>>().Object, _producer.Object, _config.Object)
+                {
+                    ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+                };
+
+            var slowDb = new SplitzyContext(options);
+            slowDb.Users.Single(u => u.UserId == user.UserId);
+            return (Controller(slowDb), Controller(new SplitzyContext(options)), () => new SplitzyContext(options));
+        }
+
+        private static User VerifiedUser(string passwordHash)
+        {
+            var user = TestHelper.CreateTestUser("alice@example.com", "Alice");
+            user.PasswordHash = passwordHash;
+            user.IsEmailVerified = true;
+            return user;
+        }
+
+        [Test]
+        public async Task Login_LegacyRehash_RacingPasswordReset_DoesNotRestoreOldPassword()
+        {
+            var user = VerifiedUser(LegacyHash("oldpass1"));
+            var (login, reset, openDb) = RacingRequests(user);
+            var token = _jwt.GeneratePasswordResetToken(user.UserId, user.PasswordHash);
+
+            // Reset commits after login has read (and verified) the legacy hash, before login saves the rehash
+            var resetResult = await reset.ResetPassword(new ResetPasswordRequest { Token = token, NewPassword = "newpass1" });
+            var loginResult = await login.Login(new LoginRequestDTO { Email = "alice@example.com", Password = "oldpass1" });
+
+            Assert.That(resetResult, Is.TypeOf<OkObjectResult>());
+            Assert.That(loginResult, Is.TypeOf<UnauthorizedObjectResult>(), "stale login must be aborted");
+            using var db = openDb();
+            var stored = db.Users.Single().PasswordHash!;
+            Assert.That(HashingService.VerifyPassword("newpass1", stored), Is.True);
+            Assert.That(HashingService.VerifyPassword("oldpass1", stored), Is.False);
+            Assert.That(db.RefreshTokens.Any(), Is.False, "aborted login must not issue a session");
+        }
+
+        [Test]
+        public async Task ResetPassword_SameLinkUsedConcurrently_OnlyOneSucceeds()
+        {
+            var user = VerifiedUser(HashingService.HashPassword("oldpass1"));
+            var (second, first, openDb) = RacingRequests(user);
+            var token = _jwt.GeneratePasswordResetToken(user.UserId, user.PasswordHash);
+
+            // Both requests validated the stamp against the old hash; the first one commits
+            var firstResult = await first.ResetPassword(new ResetPasswordRequest { Token = token, NewPassword = "newpass1" });
+            var secondResult = await second.ResetPassword(new ResetPasswordRequest { Token = token, NewPassword = "attacker1" });
+
+            Assert.That(firstResult, Is.TypeOf<OkObjectResult>());
+            Assert.That(secondResult, Is.TypeOf<UnauthorizedObjectResult>());
+            using var db = openDb();
+            var stored = db.Users.Single().PasswordHash!;
+            Assert.That(HashingService.VerifyPassword("newpass1", stored), Is.True);
+            Assert.That(HashingService.VerifyPassword("attacker1", stored), Is.False);
         }
 
         // ---------- Password reset ----------
@@ -329,6 +408,25 @@ namespace spllitzy_dotnet_tests
 
             Assert.That(await _auth.ResetPassword(new ResetPasswordRequest { Token = token, NewPassword = "newpass1" }), Is.TypeOf<OkObjectResult>());
             Assert.That(await _auth.ResetPassword(new ResetPasswordRequest { Token = token, NewPassword = "newpass2" }), Is.TypeOf<UnauthorizedObjectResult>());
+        }
+
+        [Test]
+        public async Task ResetPassword_LinkIssuedBeforeDeploy_StillWorks()
+        {
+            var user = await AddVerifiedUserAsync(HashingService.HashPassword("oldpass1"));
+            // Token exactly as the previous version issued it: no reset stamp claim
+            var legacy = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+                issuer: "splitzy",
+                audience: "splitzy-users",
+                claims: [new Claim(JwtRegisteredClaimNames.Sub, user.UserId.ToString()), new Claim("typ", "password_reset")],
+                expires: DateTime.UtcNow.AddMinutes(10),
+                signingCredentials: new SigningCredentials(
+                    new SymmetricSecurityKey(Encoding.UTF8.GetBytes(new string('o', 64))), SecurityAlgorithms.HmacSha256)));
+
+            var result = await _auth.ResetPassword(new ResetPasswordRequest { Token = legacy, NewPassword = "newpass1" });
+
+            Assert.That(result, Is.TypeOf<OkObjectResult>());
+            Assert.That(HashingService.VerifyPassword("newpass1", _context.Users.Single().PasswordHash!), Is.True);
         }
 
         [Test]
