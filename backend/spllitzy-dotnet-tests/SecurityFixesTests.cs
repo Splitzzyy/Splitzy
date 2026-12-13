@@ -11,7 +11,10 @@ using splitzy_dotnet.Models;
 using splitzy_dotnet.Services;
 using splitzy_dotnet.Services.Interfaces;
 using splitzy_dotnet.Templates;
+using Microsoft.IdentityModel.Tokens;
 using System.ComponentModel.DataAnnotations;
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -405,6 +408,25 @@ namespace spllitzy_dotnet_tests
 
             Assert.That(await _auth.ResetPassword(new ResetPasswordRequest { Token = token, NewPassword = "newpass1" }), Is.TypeOf<OkObjectResult>());
             Assert.That(await _auth.ResetPassword(new ResetPasswordRequest { Token = token, NewPassword = "newpass2" }), Is.TypeOf<UnauthorizedObjectResult>());
+        }
+
+        [Test]
+        public async Task ResetPassword_LinkIssuedBeforeDeploy_StillWorks()
+        {
+            var user = await AddVerifiedUserAsync(HashingService.HashPassword("oldpass1"));
+            // Token exactly as the previous version issued it: no reset stamp claim
+            var legacy = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+                issuer: "splitzy",
+                audience: "splitzy-users",
+                claims: [new Claim(JwtRegisteredClaimNames.Sub, user.UserId.ToString()), new Claim("typ", "password_reset")],
+                expires: DateTime.UtcNow.AddMinutes(10),
+                signingCredentials: new SigningCredentials(
+                    new SymmetricSecurityKey(Encoding.UTF8.GetBytes(new string('o', 64))), SecurityAlgorithms.HmacSha256)));
+
+            var result = await _auth.ResetPassword(new ResetPasswordRequest { Token = legacy, NewPassword = "newpass1" });
+
+            Assert.That(result, Is.TypeOf<OkObjectResult>());
+            Assert.That(HashingService.VerifyPassword("newpass1", _context.Users.Single().PasswordHash!), Is.True);
         }
 
         [Test]
