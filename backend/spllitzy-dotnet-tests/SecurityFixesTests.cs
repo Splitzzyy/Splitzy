@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
 using splitzy_dotnet.Controllers;
@@ -423,12 +424,48 @@ namespace spllitzy_dotnet_tests
 
             var unprotected = actions
                 .Where(a => !a.Controller.IsDefined(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
+                         && !a.Controller.IsDefined(typeof(Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute), true)
                          && !a.Action.IsDefined(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
                          && !a.Action.IsDefined(typeof(Microsoft.AspNetCore.Authorization.AllowAnonymousAttribute), true))
                 .Select(a => $"{a.Controller.Name}.{a.Action.Name}")
                 .ToList();
 
             Assert.That(unprotected, Is.Empty);
+        }
+
+        // ---------- Development-only email test endpoints ----------
+
+        [TestCase("Development", false)]
+        [TestCase("Production", true)]
+        [TestCase("Beta", true)]
+        public void DevelopmentOnly_Returns404OutsideDevelopment(string environment, bool blocked)
+        {
+            var env = new Mock<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>();
+            env.Setup(e => e.EnvironmentName).Returns(environment);
+            var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
+                .AddSingleton(env.Object)
+                .BuildServiceProvider();
+            var actionContext = new ActionContext(
+                new DefaultHttpContext { RequestServices = services },
+                new Microsoft.AspNetCore.Routing.RouteData(),
+                new Microsoft.AspNetCore.Mvc.Abstractions.ActionDescriptor());
+            var context = new Microsoft.AspNetCore.Mvc.Filters.ResourceExecutingContext(
+                actionContext,
+                new List<Microsoft.AspNetCore.Mvc.Filters.IFilterMetadata>(),
+                new List<Microsoft.AspNetCore.Mvc.ModelBinding.IValueProviderFactory>());
+
+            new DevelopmentOnlyAttribute().OnResourceExecuting(context);
+
+            if (blocked)
+                Assert.That(context.Result, Is.TypeOf<NotFoundResult>());
+            else
+                Assert.That(context.Result, Is.Null);
+        }
+
+        [Test]
+        public void EmailController_IsDevelopmentOnly()
+        {
+            Assert.That(typeof(EmailController).IsDefined(typeof(DevelopmentOnlyAttribute), true), Is.True);
         }
     }
 }
