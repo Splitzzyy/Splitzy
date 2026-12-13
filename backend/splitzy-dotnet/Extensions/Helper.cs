@@ -6,6 +6,9 @@ namespace splitzy_dotnet.Extensions
 {
     public static class Helper
     {
+        /// <summary>Largest value the money columns (numeric(10,2)) can store.</summary>
+        public const decimal MaxAmount = 99_999_999.99m;
+
         public static decimal Normalize(decimal value)
         {
             return Math.Round(value, 2, MidpointRounding.AwayFromZero);

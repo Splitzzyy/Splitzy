@@ -39,7 +39,8 @@ namespace splitzy_dotnet.Controllers
 
             var memberIds = await GetMemberIdsAsync(dto.GroupId);
 
-            if (!memberIds.Contains(HttpContext.GetCurrentUserId()))
+            var callerId = HttpContext.GetCurrentUserId();
+            if (!memberIds.Contains(callerId))
                 return Forbid();
 
             if (!memberIds.Contains(dto.PaidByUserId))
@@ -51,6 +52,10 @@ namespace splitzy_dotnet.Controllers
             if (dto.SplitDetails.Any(s => !memberIds.Contains(s.UserId)))
                 return BadRequest("All split users must be group members");
 
+            var detailsError = ValidateDetails(dto.Name, dto.Category);
+            if (detailsError != null)
+                return BadRequest(detailsError);
+
             var amount = Helper.Normalize(dto.Amount);
             var (splits, error) = ValidateSplits(amount, dto.SplitDetails);
             if (error != null)
@@ -59,13 +64,17 @@ namespace splitzy_dotnet.Controllers
             using var tx = await _context.Database.BeginTransactionAsync();
             await _context.LockGroupAsync(dto.GroupId);
 
+            if (await WouldExceedBalanceLimitAsync(dto.GroupId,
+                    splits.Select(s => (s.UserId, -s.Amount)).Append((dto.PaidByUserId, amount))))
+                return BadRequest(BalanceLimitError);
+
             var expense = new Expense
             {
                 Name = dto.Name,
                 Amount = amount,
                 GroupId = dto.GroupId,
                 PaidByUserId = dto.PaidByUserId,
-                UpdatedByUserId = dto.PaidByUserId,
+                UpdatedByUserId = callerId,
                 SplitPer = JsonSerializer.Serialize(splits),
                 CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified),
                 Category = dto.Category
@@ -103,7 +112,7 @@ namespace splitzy_dotnet.Controllers
             _context.ActivityLogs.Add(new ActivityLog
             {
                 GroupId = dto.GroupId,
-                UserId = dto.PaidByUserId,
+                UserId = callerId,
                 ActionType = "AddExpense",
                 Description = dto.Name,
                 ExpenseId = expense.ExpenseId,
@@ -142,6 +151,9 @@ namespace splitzy_dotnet.Controllers
 
             if (!(await GetMemberIdsAsync(expense.GroupId)).Contains(userId))
                 return Forbid();
+
+            if (await WouldExceedBalanceLimitAsync(expense.GroupId, Reversal(expense)))
+                return BadRequest(BalanceLimitError);
 
             var affectedUserIds = expense.ExpenseSplits
                 .Select(s => s.UserId)
@@ -216,10 +228,19 @@ namespace splitzy_dotnet.Controllers
             if (!memberIds.Contains(dto.PaidByUserId) || dto.SplitDetails.Any(s => !memberIds.Contains(s.UserId)))
                 return BadRequest("Payer and all split users must be group members");
 
+            var detailsError = ValidateDetails(dto.Name, dto.Category);
+            if (detailsError != null)
+                return BadRequest(detailsError);
+
             var amount = Helper.Normalize(dto.Amount);
             var (splits, error) = ValidateSplits(amount, dto.SplitDetails);
             if (error != null)
                 return BadRequest(error);
+
+            if (await WouldExceedBalanceLimitAsync(expense.GroupId, Reversal(expense)
+                    .Concat(splits.Select(s => (s.UserId, -s.Amount)))
+                    .Append((dto.PaidByUserId, amount))))
+                return BadRequest(BalanceLimitError);
 
             var affectedUserIds =
                 expense.ExpenseSplits.Select(s => s.UserId)
@@ -379,6 +400,9 @@ namespace splitzy_dotnet.Controllers
             if (amount <= 0)
                 return ([], "Amount must be greater than 0");
 
+            if (amount > Helper.MaxAmount)
+                return ([], "Amount cannot be more than 99,999,999.99");
+
             if (requested.Any(s => s.Amount < 0))
                 return ([], "Split amounts cannot be negative");
 
@@ -387,6 +411,33 @@ namespace splitzy_dotnet.Controllers
 
             var splits = Helper.AllocateSplits(amount, requested);
             return splits == null ? ([], "Split total mismatch") : (splits, null);
+        }
+
+        /// <summary>Rejects values the database cannot store (name column is 255 characters).</summary>
+        private static string? ValidateDetails(string? name, ExpenseCategory category) =>
+            name?.Length > 255 ? "Name cannot be longer than 255 characters"
+            : !Enum.IsDefined(category) ? "Invalid category"
+            : null;
+
+        private const string BalanceLimitError = "This would take a balance past 99,999,999.99";
+
+        /// <summary>Balance changes that undo an expense: the payer gives back the amount, everyone gets their share back.</summary>
+        private static IEnumerable<(int UserId, decimal Change)> Reversal(Expense expense) =>
+            expense.ExpenseSplits.Select(s => (s.UserId, s.OwedAmount)).Append((expense.PaidByUserId, -expense.Amount));
+
+        /// <summary>
+        /// True when applying the changes would push a balance past what its column can store (a 500 from the
+        /// database otherwise). Call after locking the group, before changing anything.
+        /// </summary>
+        private async Task<bool> WouldExceedBalanceLimitAsync(int groupId, IEnumerable<(int UserId, decimal Change)> changes)
+        {
+            var totals = changes.GroupBy(c => c.UserId).ToDictionary(g => g.Key, g => g.Sum(c => c.Change));
+            var userIds = totals.Keys.ToList();
+            var current = await _context.GroupBalances
+                .Where(b => b.GroupId == groupId && userIds.Contains(b.UserId))
+                .ToDictionaryAsync(b => b.UserId, b => b.NetBalance);
+
+            return totals.Any(t => Math.Abs(current.GetValueOrDefault(t.Key) + t.Value) > Helper.MaxAmount);
         }
 
         private async Task<HashSet<int>> GetMemberIdsAsync(int groupId)
