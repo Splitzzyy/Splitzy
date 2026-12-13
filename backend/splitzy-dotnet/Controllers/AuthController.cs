@@ -110,9 +110,26 @@ namespace splitzy_dotnet.Controllers
                 });
             }
 
-            // Upgrade legacy (unsalted SHA-256) hashes now that the plain password is known; saved below
+            // Upgrade legacy (unsalted SHA-256) hashes now that the plain password is known
             if (needsRehash)
+            {
                 loginUser.PasswordHash = HashingService.HashPassword(user.Password);
+                try
+                {
+                    await _context.SaveChangesAsync();
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    // The password changed after it was checked (e.g. a reset committed meanwhile): the password
+                    // just verified is stale, so the login is refused and the rehash never overwrites the new hash.
+                    _logger.LogWarning("Login aborted: password changed during login. UserId={UserId}", loginUser.UserId);
+                    return Unauthorized(new ApiResponse<string>
+                    {
+                        Success = false,
+                        Message = "Invalid credentials"
+                    });
+                }
+            }
 
             var accessToken = _jWTService.GenerateAccessToken(loginUser.UserId);
             var refreshToken = _jWTService.GenerateRefreshToken();
@@ -592,7 +609,19 @@ namespace splitzy_dotnet.Controllers
             foreach (var token in tokens)
                 token.IsRevoked = true;
 
-            await _context.SaveChangesAsync();
+            try
+            {
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Another request with the same link (or any password change) committed first: only one wins
+                return Unauthorized(new
+                {
+                    success = false,
+                    message = "This reset link has already been used. Please request a new one."
+                });
+            }
 
             // Clear the refresh token cookie
             Response.Cookies.Delete(
