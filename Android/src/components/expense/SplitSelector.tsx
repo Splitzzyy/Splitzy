@@ -4,7 +4,6 @@ import * as Haptics from "expo-haptics";
 import { Avatar } from "../ui/Avatar";
 import { colors } from "@/theme";
 import type { GroupMember } from "@/types/api.types";
-import { splitEqually, toPaise } from "@/utils/splitAmounts";
 
 export type SplitMethod = "equal" | "custom" | "percentage";
 
@@ -33,8 +32,8 @@ export function SplitSelector({
   customAmounts,
   onCustomAmountChange,
 }: SplitSelectorProps) {
-  // Paise-exact equal shares (the first members may pay one paisa more)
-  const equalShares = splitEqually(totalAmount, members.length);
+  const equalAmount =
+    members.length > 0 ? totalAmount / members.length : 0;
 
   const handleMethodChange = (m: SplitMethod) => {
     Haptics.selectionAsync();
@@ -71,10 +70,10 @@ export function SplitSelector({
 
       {/* Member split list */}
       <View style={styles.membersList}>
-        {members.map((member, index) => {
+        {members.map((member) => {
           const displayAmount =
             method === "equal"
-              ? equalShares[index]
+              ? equalAmount
               : customAmounts[member.memberId] ?? 0;
 
           return (
@@ -159,8 +158,8 @@ function RemainingIndicator({
     );
   }
 
-  const remaining = (toPaise(totalAmount) - toPaise(total)) / 100;
-  const isValid = remaining === 0;
+  const remaining = totalAmount - total;
+  const isValid = Math.abs(remaining) < 0.01;
   return (
     <Text style={[styles.remaining, isValid ? styles.valid : styles.invalid]}>
       {isValid ? "Fully split" : `₹${remaining.toFixed(2)} remaining`}
