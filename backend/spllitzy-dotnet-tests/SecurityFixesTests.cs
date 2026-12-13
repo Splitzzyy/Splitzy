@@ -1,0 +1,278 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
+using Moq;
+using splitzy_dotnet.Controllers;
+using splitzy_dotnet.DTO;
+using splitzy_dotnet.Extensions;
+using splitzy_dotnet.Models;
+using splitzy_dotnet.Services;
+using splitzy_dotnet.Services.Interfaces;
+using splitzy_dotnet.Templates;
+using System.ComponentModel.DataAnnotations;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace spllitzy_dotnet_tests
+{
+    /// <summary>
+    /// Password hashing, single-use reset tokens, email encoding, user list scoping and reminder checks.
+    /// </summary>
+    [TestFixture]
+    public class SecurityFixesTests
+    {
+        private SplitzyContext _context;
+        private JWTService _jwt;
+        private AuthController _auth;
+        private Mock<IMessageProducer> _producer;
+
+        [SetUp]
+        public void Setup()
+        {
+            _context = TestHelper.CreateTestContext();
+            _producer = new Mock<IMessageProducer>();
+
+            var config = new Mock<ISplitzyConfig>();
+            config.Setup(c => c.App).Returns(new AppSettings { FrontendBaseUrl = "https://splitzy.test" });
+            config.Setup(c => c.Jwt).Returns(new JwtSettings
+            {
+                Key = new string('k', 64),
+                Issuer = "splitzy",
+                Audience = "splitzy-users",
+                ExpiryMinutes = 10
+            });
+            config.Setup(c => c.OtpJwt).Returns(new OtpJwtSettings { Key = new string('o', 64), ExpiryMinutes = 10 });
+
+            _jwt = new JWTService(new Mock<ILogger<JWTService>>().Object, config.Object);
+            _auth = new AuthController(_context, _jwt, new Mock<ILogger<AuthController>>().Object, _producer.Object, config.Object)
+            {
+                ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+            };
+        }
+
+        [TearDown]
+        public void TearDown() => _context?.Dispose();
+
+        private static string LegacyHash(string password) =>
+            Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(password)));
+
+        private async Task<User> AddVerifiedUserAsync(string passwordHash)
+        {
+            var user = TestHelper.CreateTestUser("alice@example.com", "Alice");
+            user.PasswordHash = passwordHash;
+            user.IsEmailVerified = true;
+            _context.Users.Add(user);
+            await _context.SaveChangesAsync();
+            return user;
+        }
+
+        // ---------- Password hashing ----------
+
+        [Test]
+        public void HashPassword_IsSaltedAndVerifies()
+        {
+            var first = HashingService.HashPassword("secret123");
+            var second = HashingService.HashPassword("secret123");
+
+            Assert.That(first, Is.Not.EqualTo(second), "same password must hash differently (salt)");
+            Assert.That(HashingService.VerifyPassword("secret123", first, out var rehash), Is.True);
+            Assert.That(rehash, Is.False);
+            Assert.That(HashingService.VerifyPassword("wrong", first), Is.False);
+        }
+
+        [Test]
+        public void VerifyPassword_LegacySha256_MatchesAndAsksForRehash()
+        {
+            var legacy = LegacyHash("secret123");
+
+            Assert.That(HashingService.VerifyPassword("secret123", legacy, out var rehash), Is.True);
+            Assert.That(rehash, Is.True);
+            Assert.That(HashingService.VerifyPassword("wrong", legacy, out rehash), Is.False);
+            Assert.That(rehash, Is.False);
+        }
+
+        [Test]
+        public void VerifyPassword_NonHashValue_ReturnsFalseWithoutThrowing()
+        {
+            // Google sign-ins store a random GUID string, and tests use plain text
+            Assert.That(HashingService.VerifyPassword("anything", Guid.NewGuid().ToString()), Is.False);
+            Assert.That(HashingService.VerifyPassword("anything", "hashedpassword"), Is.False);
+            Assert.That(HashingService.VerifyPassword("anything", ""), Is.False);
+        }
+
+        [Test]
+        public async Task Login_LegacyHash_SucceedsAndUpgradesHash()
+        {
+            var legacy = LegacyHash("secret123");
+            var user = await AddVerifiedUserAsync(legacy);
+
+            var result = await _auth.Login(new LoginRequestDTO { Email = "alice@example.com", Password = "secret123" });
+
+            Assert.That(result, Is.TypeOf<OkObjectResult>());
+            var stored = _context.Users.Single(u => u.UserId == user.UserId).PasswordHash!;
+            Assert.That(stored, Is.Not.EqualTo(legacy));
+            Assert.That(HashingService.VerifyPassword("secret123", stored, out var rehash), Is.True);
+            Assert.That(rehash, Is.False);
+        }
+
+        [Test]
+        public async Task Login_NewHash_WrongPassword_Returns401()
+        {
+            await AddVerifiedUserAsync(HashingService.HashPassword("secret123"));
+
+            var result = await _auth.Login(new LoginRequestDTO { Email = "alice@example.com", Password = "nope" });
+
+            Assert.That(result, Is.TypeOf<UnauthorizedObjectResult>());
+        }
+
+        // ---------- Password reset ----------
+
+        [Test]
+        public async Task ResetPassword_TokenWorksOnceOnly()
+        {
+            var user = await AddVerifiedUserAsync(HashingService.HashPassword("oldpass1"));
+            var token = _jwt.GeneratePasswordResetToken(user.UserId, user.PasswordHash);
+
+            var first = await _auth.ResetPassword(new ResetPasswordRequest { Token = token, NewPassword = "newpass1" });
+            var second = await _auth.ResetPassword(new ResetPasswordRequest { Token = token, NewPassword = "attacker1" });
+
+            Assert.That(first, Is.TypeOf<OkObjectResult>());
+            Assert.That(second, Is.TypeOf<UnauthorizedObjectResult>());
+            var stored = _context.Users.Single().PasswordHash!;
+            Assert.That(HashingService.VerifyPassword("newpass1", stored), Is.True);
+            Assert.That(HashingService.VerifyPassword("attacker1", stored), Is.False);
+        }
+
+        [Test]
+        public async Task ResetPassword_MalformedToken_Returns401()
+        {
+            await AddVerifiedUserAsync(HashingService.HashPassword("oldpass1"));
+
+            var result = await _auth.ResetPassword(new ResetPasswordRequest { Token = "not-a-jwt", NewPassword = "newpass1" });
+
+            Assert.That(result, Is.TypeOf<UnauthorizedObjectResult>());
+        }
+
+        [TestCase("", false)]
+        [TestCase("12345", false)]
+        [TestCase("123456", true)]
+        public void ResetPasswordRequest_RequiresSixCharacters(string password, bool valid)
+        {
+            var request = new ResetPasswordRequest { Token = "t", NewPassword = password };
+
+            var isValid = Validator.TryValidateObject(request, new ValidationContext(request), new List<ValidationResult>(), true);
+
+            Assert.That(isValid, Is.EqualTo(valid));
+        }
+
+        // ---------- Email templates ----------
+
+        [Test]
+        public void EmailTemplates_EncodeUserInput()
+        {
+            var html = new GroupAddedTemplate().Build("<b>Eve</b>", "<a href=\"https://evil.test\">Pay here</a>", "Bob & Co");
+            var invite = new GroupInvitationTemplate().Build("<script>x</script>", "<img src=x>");
+
+            Assert.That(html, Does.Not.Contain("<a href=\"https://evil.test\">"));
+            Assert.That(html, Does.Contain("&lt;b&gt;Eve&lt;/b&gt;"));
+            Assert.That(html, Does.Contain("Bob &amp; Co"));
+            Assert.That(invite, Does.Not.Contain("<script>"));
+            Assert.That(invite, Does.Not.Contain("<img src=x>"));
+        }
+
+        // ---------- User list ----------
+
+        [Test]
+        public async Task GetAllUsers_ExcludesPeopleOutsideCallersGroups()
+        {
+            await TestHelper.SeedTestDataAsync(_context); // user1..3 share a group
+            _context.Users.Add(TestHelper.CreateTestUser("stranger@example.com", "Stranger"));
+            await _context.SaveChangesAsync();
+
+            var controller = new UserController(_context, new Mock<ILogger<UserController>>().Object);
+            TestHelper.SetCaller(controller, _context.Users.Single(u => u.Email == "user1@example.com").UserId);
+
+            var result = await controller.GetAll();
+
+            var users = (List<LoginUserDTO>)((OkObjectResult)result.Result!).Value!;
+            Assert.That(users.Select(u => u.Email), Is.EquivalentTo(new[] { "user1@example.com", "user2@example.com", "user3@example.com" }));
+        }
+
+        // ---------- Reminders ----------
+
+        private async Task<(DashboardController controller, int user1, int user2, int user3)> ReminderSetupAsync(int callerEmailIndex)
+        {
+            // Balances: user1 +50, user2 -30, user3 -20  →  user2 owes user1 30, user3 owes user1 20
+            await TestHelper.SeedTestDataAsync(_context);
+            int Id(int i) => _context.Users.Single(u => u.Email == $"user{i}@example.com").UserId;
+
+            var controller = new DashboardController(_context, _producer.Object, new Mock<ILogger<DashboardController>>().Object);
+            TestHelper.SetCaller(controller, Id(callerEmailIndex));
+            return (controller, Id(1), Id(2), Id(3));
+        }
+
+        private static object? Prop(IActionResult result, string name)
+        {
+            var value = ((ObjectResult)result).Value!;
+            return value.GetType().GetProperty(name)!.GetValue(value);
+        }
+
+        [Test]
+        public async Task SendReminder_UsesServerComputedDebt_AndQueuesEmail()
+        {
+            var (controller, user1, user2, _) = await ReminderSetupAsync(1);
+            EmailMessage? queued = null;
+            _producer.Setup(p => p.SendMessageAsync(It.IsAny<EmailMessage>()))
+                .Callback<EmailMessage>(m => queued = m)
+                .Returns(Task.CompletedTask);
+
+            var result = await controller.SendReminder(new ReminderRequestForPayment
+            {
+                OwedUserId = user2,
+                OwedToUserId = user1,
+                Amount = 99999 // client value is ignored
+            });
+
+            Assert.That(result, Is.TypeOf<OkObjectResult>());
+            Assert.That(Prop(result, "amount"), Is.EqualTo(30m));
+            Assert.That(queued, Is.Not.Null);
+            Assert.That(queued!.TemplateType, Is.EqualTo("Reminder"));
+            Assert.That(queued.ToEmail, Is.EqualTo("user2@example.com"));
+            var payload = JsonDocument.Parse(JsonSerializer.Serialize(queued.Payload)).RootElement;
+            Assert.That(payload.GetProperty("Amount").GetDecimal(), Is.EqualTo(30m));
+        }
+
+        [Test]
+        public async Task SendReminder_CallerIsNotCreditor_Returns403AndSendsNothing()
+        {
+            var (controller, user1, user2, _) = await ReminderSetupAsync(3);
+
+            var result = await controller.SendReminder(new ReminderRequestForPayment
+            {
+                OwedUserId = user2,
+                OwedToUserId = user1, // caller (user3) pretends to be user1
+                Amount = 10
+            });
+
+            Assert.That((result as ObjectResult)?.StatusCode, Is.EqualTo(StatusCodes.Status403Forbidden));
+            _producer.Verify(p => p.SendMessageAsync(It.IsAny<EmailMessage>()), Times.Never);
+        }
+
+        [Test]
+        public async Task SendReminder_NoDebt_Returns400AndSendsNothing()
+        {
+            var (controller, _, user2, user3) = await ReminderSetupAsync(2);
+
+            var result = await controller.SendReminder(new ReminderRequestForPayment
+            {
+                OwedUserId = user3, // user3 owes user1, not user2
+                OwedToUserId = user2,
+                Amount = 10
+            });
+
+            Assert.That(result, Is.TypeOf<BadRequestObjectResult>());
+            _producer.Verify(p => p.SendMessageAsync(It.IsAny<EmailMessage>()), Times.Never);
+        }
+    }
+}

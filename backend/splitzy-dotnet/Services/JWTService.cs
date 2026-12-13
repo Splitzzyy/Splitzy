@@ -75,12 +75,13 @@ namespace splitzy_dotnet.Services
             return userId;
         }
 
-        public string GeneratePasswordResetToken(int userId)
+        public string GeneratePasswordResetToken(int userId, string? currentPasswordHash)
         {
             var claims = new[]
             {
                 new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
-                new Claim("typ", "password_reset")
+                new Claim("typ", "password_reset"),
+                new Claim(ResetStampClaim, PasswordStamp(currentPasswordHash))
             };
 
             var key = new SymmetricSecurityKey(
@@ -100,7 +101,7 @@ namespace splitzy_dotnet.Services
             return new JwtSecurityTokenHandler().WriteToken(token);
         }
 
-        public int ValidatePasswordResetToken(string token)
+        public PasswordResetClaims ValidatePasswordResetToken(string token)
         {
             var tokenHandler = new JwtSecurityTokenHandler();
 
@@ -133,7 +134,29 @@ namespace splitzy_dotnet.Services
             if (userIdClaim == null)
                 throw new SecurityTokenException("UserId missing");
 
-            return int.Parse(userIdClaim.Value);
+            return new PasswordResetClaims(
+                int.Parse(userIdClaim.Value),
+                principal.FindFirst(ResetStampClaim)?.Value);
+        }
+
+        public bool IsPasswordStampCurrent(PasswordResetClaims claims, string? currentPasswordHash) =>
+            claims.PasswordStamp != null &&
+            CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(claims.PasswordStamp),
+                Encoding.UTF8.GetBytes(PasswordStamp(currentPasswordHash)));
+
+        private const string ResetStampClaim = "reset_stamp";
+
+        /// <summary>
+        /// Keyed digest of the stored password hash: changes whenever the password changes, which makes
+        /// a reset token single-use. Keyed so the (readable) token reveals nothing about the hash.
+        /// </summary>
+        private string PasswordStamp(string? passwordHash)
+        {
+            var digest = HMACSHA256.HashData(
+                Encoding.UTF8.GetBytes(_config.OtpJwt.Key),
+                Encoding.UTF8.GetBytes(passwordHash ?? string.Empty));
+            return Convert.ToBase64String(digest, 0, 16);
         }
 
         public string GenerateRefreshToken()
