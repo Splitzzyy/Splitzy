@@ -392,13 +392,13 @@
                               </div>
                               <div class="flex items-center space-x-2 sm:space-x-4 flex-shrink-0">
                                 <div class="text-right min-w-[80px] sm:min-w-[100px]">
-                                  <p class="text-base sm:text-lg font-black text-gray-900 dark:text-white whitespace-nowrap">₹{{ activity.amount }}</p>
+                                  <p class="text-base sm:text-lg font-black text-gray-900 dark:text-white whitespace-nowrap">₹{{ activity.amount | number:'1.2-2' }}</p>
                                   @if (activity.youOwe) {
                                     <p class="text-xs font-bold text-red-600 dark:text-red-400 flex items-center justify-end gap-1 whitespace-nowrap">
                                       <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 10l7-7m0 0l7 7m-7-7v18"/>
                                       </svg>
-                                      {{ activity.youOwe }}
+                                      {{ activity.youOwe | number:'1.2-2' }}
                                     </p>
                                   }
                                   @else if (activity.youLent) {
@@ -406,7 +406,7 @@
                                       <svg class="w-3 h-3 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 14l-7 7m0 0l-7-7m7 7V3"/>
                                       </svg>
-                                      {{ activity.youLent }}
+                                      {{ activity.youLent | number:'1.2-2' }}
                                     </p>
                                   }
                                 </div>
