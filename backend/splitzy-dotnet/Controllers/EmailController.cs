@@ -1,11 +1,19 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using splitzy_dotnet.DTO;
+using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Services.Interfaces;
 using splitzy_dotnet.Templates;
 
 namespace splitzy_dotnet.Controllers
 {
+    /// <summary>
+    /// Local testing only: sends each email template directly, to check SMTP works. Unauthenticated, so it
+    /// is served only in the Development environment (404 on beta and production).
+    /// </summary>
+    [DevelopmentOnly]
+    [AllowAnonymous]
     [EnableRateLimiting("per-user")]
     [ApiController]
     [Route("api/email")]

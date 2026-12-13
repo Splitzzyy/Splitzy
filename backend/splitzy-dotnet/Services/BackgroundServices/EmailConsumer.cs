@@ -208,7 +208,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
                     {
                         var amount = amountElem.GetDecimal();
                         htmlContent = new ReminderTemplate().Build(user, amount, owedTo);
-                        subject = "⏰ Payment Reminder";
+                        subject = $"Reminder: You owe ₹{amount:N2} to {owedTo}";
                     }
                     break;
 

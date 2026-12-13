@@ -96,7 +96,7 @@ namespace splitzy_dotnet.Controllers
                 });
             }
 
-            if (!HashingService.VerifyPassword(user.Password, loginUser.PasswordHash))
+            if (!HashingService.VerifyPassword(user.Password, loginUser.PasswordHash, out var needsRehash))
             {
                 _logger.LogError(
                     "Login failed: Incorrect password. UserId={UserId}, Email={Email}",
@@ -108,6 +108,27 @@ namespace splitzy_dotnet.Controllers
                     Success = false,
                     Message = "Invalid credentials"
                 });
+            }
+
+            // Upgrade legacy (unsalted SHA-256) hashes now that the plain password is known
+            if (needsRehash)
+            {
+                loginUser.PasswordHash = HashingService.HashPassword(user.Password);
+                try
+                {
+                    await _context.SaveChangesAsync();
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    // The password changed after it was checked (e.g. a reset committed meanwhile): the password
+                    // just verified is stale, so the login is refused and the rehash never overwrites the new hash.
+                    _logger.LogWarning("Login aborted: password changed during login. UserId={UserId}", loginUser.UserId);
+                    return Unauthorized(new ApiResponse<string>
+                    {
+                        Success = false,
+                        Message = "Invalid credentials"
+                    });
+                }
             }
 
             var accessToken = _jWTService.GenerateAccessToken(loginUser.UserId);
@@ -504,7 +525,7 @@ namespace splitzy_dotnet.Controllers
             }
 
             // Generate reset token
-            var token = _jWTService.GeneratePasswordResetToken(user.UserId);
+            var token = _jWTService.GeneratePasswordResetToken(user.UserId, user.PasswordHash);
 
             var resetLink =
                 _config.App.FrontendUrl($"setup-password?token={token}");
@@ -539,27 +560,45 @@ namespace splitzy_dotnet.Controllers
         [HttpPost("verify")]
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
         {
-            int userId;
+            if (!ModelState.IsValid)
+            {
+                return BadRequest(new
+                {
+                    success = false,
+                    message = "Password must be at least 6 characters"
+                });
+            }
+
+            PasswordResetClaims claims;
 
             try
             {
-                userId = _jWTService.ValidatePasswordResetToken(request.Token);
+                claims = _jWTService.ValidatePasswordResetToken(request.Token);
             }
-            catch (SecurityTokenException ex)
+            catch (Exception ex) when (ex is SecurityTokenException or ArgumentException)
             {
                 return Unauthorized(new
                 {
                     success = false,
-                    message = ex.Message
+                    message = ex is SecurityTokenException ? ex.Message : "Invalid token"
                 });
             }
 
+            var userId = claims.UserId;
             var user = await _context.Users.FindAsync(userId);
             if (user == null)
                 return Unauthorized(new
                 {
                     success = false,
                     message = "User not found"
+                });
+
+            // The token is bound to the password it was issued for: once used (or the password changed), it is dead
+            if (!_jWTService.IsPasswordStampCurrent(claims, user.PasswordHash))
+                return Unauthorized(new
+                {
+                    success = false,
+                    message = "This reset link has already been used. Please request a new one."
                 });
 
             user.PasswordHash = HashingService.HashPassword(request.NewPassword);
@@ -570,7 +609,19 @@ namespace splitzy_dotnet.Controllers
             foreach (var token in tokens)
                 token.IsRevoked = true;
 
-            await _context.SaveChangesAsync();
+            try
+            {
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Another request with the same link (or any password change) committed first: only one wins
+                return Unauthorized(new
+                {
+                    success = false,
+                    message = "This reset link has already been used. Please request a new one."
+                });
+            }
 
             // Clear the refresh token cookie
             Response.Cookies.Delete(

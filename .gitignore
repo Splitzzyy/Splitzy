@@ -11,6 +11,11 @@
 .env
 .env.*
 !.env.example
+# Local-only settings with real secrets (appsettings.json keeps placeholders only)
+**/appsettings.*.json
+
+# Local issue tracker for AI assistants (never pushed)
+ISSUES.local.md
 
 # Angular
 UI/src/environments/environment.prod.ts

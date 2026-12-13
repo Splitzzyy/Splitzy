@@ -7,6 +7,9 @@ namespace splitzy_dotnet.Templates
         /// </summary>
         public static string SiteUrl { get; set; } = "/";
 
+        /// <summary>HTML-encodes a value for the email body: names and group names are user input.</summary>
+        protected static string E(string? value) => System.Net.WebUtility.HtmlEncode(value ?? string.Empty);
+
         protected string Layout(string title, string body)
         {
             return $"""

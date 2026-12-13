@@ -8,7 +8,7 @@ namespace splitzy_dotnet.Templates
         {
             var body = $"""
         <p style="font-size:16px; margin:0 0 12px 0;">
-            Hey <strong>{userName}</strong> 👋
+            Hey <strong>{E(userName)}</strong> 👋
         </p>
 
         <p style="
@@ -21,7 +21,7 @@ namespace splitzy_dotnet.Templates
         </p>
 
         <p style="margin:24px 0; text-align:center;">
-            <a href="{verificationLink}"
+            <a href="{E(verificationLink)}"
                style="
                    background-color:#4F46E5;
                    color:#ffffff;
@@ -66,7 +66,7 @@ namespace splitzy_dotnet.Templates
         {
             var body = $"""
         <p style="font-size:16px; margin:0 0 12px 0;">
-            Hey <strong>{userName}</strong> 👋
+            Hey <strong>{E(userName)}</strong> 👋
         </p>
 
         <p style="
@@ -115,9 +115,9 @@ namespace splitzy_dotnet.Templates
         public string Build(string userName, decimal amount, string owedTo)
         {
             var body = $"""
-                <p>Hi {userName},</p>
+                <p>Hi {E(userName)},</p>
                 <p>This is a friendly reminder that you owe <strong>₹{amount:N2}</strong> 
-                to <strong>{owedTo}</strong></p>
+                to <strong>{E(owedTo)}</strong></p>
                 <p>Please settle up when you can!</p>
             """;
 
@@ -131,9 +131,9 @@ namespace splitzy_dotnet.Templates
         public string Build(string userName, string groupName, string addedBy)
         {
             var body = $"""
-                <p>Hey {userName},</p>
-                <p><strong>{addedBy}</strong> has added you to the group 
-                <strong>{groupName}</strong> on Splitzy.</p>
+                <p>Hey {E(userName)},</p>
+                <p><strong>{E(addedBy)}</strong> has added you to the group 
+                <strong>{E(groupName)}</strong> on Splitzy.</p>
                 <p>Log in to check the expenses.</p>
             """;
 
@@ -150,7 +150,7 @@ namespace splitzy_dotnet.Templates
                 <p>We received a request to reset your password.</p>
                 <p>Click the button below to reset it:</p>
                 <div style="text-align:center; margin: 30px 0;">
-                    <a href="{resetLink}" style="
+                    <a href="{E(resetLink)}" style="
                         background:#007bff;
                         color:#fff;
                         padding:12px 24px;
@@ -176,7 +176,7 @@ namespace splitzy_dotnet.Templates
         {
             var body = $"""
                 <p>Hi,</p>
-                <p><strong>{inviterName}</strong> has asked you to join the group <strong>{groupName}</strong>.</p>
+                <p><strong>{E(inviterName)}</strong> has asked you to join the group <strong>{E(groupName)}</strong>.</p>
                 <p>To view the expenses, check your balance, and settle up, please create an account.</p>
                 
                 <p style="margin: 25px 0;">
@@ -191,7 +191,7 @@ namespace splitzy_dotnet.Templates
                 </p>
             """;
 
-            return Layout($"You've been added to {groupName}", body);
+            return Layout($"You've been added to {E(groupName)}", body);
         }
     }
 }

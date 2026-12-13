@@ -24,31 +24,39 @@ namespace splitzy_dotnet.Controllers
         }
 
         /// <summary>
-        /// Retrieves all users with basic information.
+        /// Retrieves the users the caller knows: the caller and everyone who shares a group with them.
         /// </summary>
+        /// <remarks>Never the whole user table: that would expose every user's email address.</remarks>
         /// <returns>A list of users.</returns>
         [HttpGet("GetAllUsers")]
         [ProducesResponseType(typeof(List<LoginUserDTO>), 200)]
         [ProducesResponseType(500)]
         public async Task<ActionResult<List<LoginUserDTO>>> GetAll()
         {
+            int currentUserId = HttpContext.GetCurrentUserId();
             try
             {
-                var usersFromDB = await _context.Users.ToListAsync();
+                var myGroupIds = _context.GroupMembers
+                    .Where(gm => gm.UserId == currentUserId)
+                    .Select(gm => gm.GroupId);
 
-                var users = usersFromDB.Select(u => new LoginUserDTO
-                {
-                    Name = u.Name,
-                    Email = u.Email,
-                    CreatedAt = u.CreatedAt
-                }).ToList();
+                var users = await _context.Users
+                    .Where(u => u.UserId == currentUserId ||
+                                u.GroupMembers.Any(gm => myGroupIds.Contains(gm.GroupId)))
+                    .Select(u => new LoginUserDTO
+                    {
+                        Name = u.Name,
+                        Email = u.Email,
+                        CreatedAt = u.CreatedAt
+                    })
+                    .ToListAsync();
 
                 return Ok(users);
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error occurred while retrieving all users");
-                return StatusCode(500, $"An error occurred while retrieving users: {ex.Message}");
+                _logger.LogError(ex, "Error occurred while retrieving users");
+                return StatusCode(500, "An error occurred while retrieving users.");
             }
         }
 

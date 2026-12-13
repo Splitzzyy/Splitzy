@@ -391,7 +391,9 @@ public partial class SplitzyContext : DbContext
             entity.Property(e => e.Name)
                 .HasMaxLength(100)
                 .HasColumnName("name");
-            entity.Property(e => e.PasswordHash).HasColumnName("password_hash");
+            // Concurrency token: a write based on a stale password hash (e.g. a login rehash racing a
+            // password reset, or two resets with the same link) fails instead of overwriting the newer one.
+            entity.Property(e => e.PasswordHash).HasColumnName("password_hash").IsConcurrencyToken();
             // No DB default: EF omits a bool equal to its CLR default (false) on insert,
             // so a default of true would silently mark every new user verified.
             entity.Property(e => e.IsEmailVerified)
