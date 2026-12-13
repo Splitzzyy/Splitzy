@@ -75,7 +75,8 @@ namespace spllitzy_dotnet_tests
 
             var result = await _controller.ForgetPassword(new ForgetPasswordRequestUser { Email = "pending@example.com" });
 
-            Assert.That(result, Is.TypeOf<BadRequestObjectResult>());
+            // Same 200 as for any email (no account enumeration); nothing is sent
+            Assert.That(result, Is.TypeOf<OkObjectResult>());
             _mockMessageProducer.Verify(x => x.SendMessageAsync(It.IsAny<EmailMessage>()), Times.Never);
         }
 

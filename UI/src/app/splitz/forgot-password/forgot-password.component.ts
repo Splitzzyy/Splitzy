@@ -64,7 +64,7 @@ export class ForgotPasswordComponent {
         next: (response: any) => {
           this.isLoading = false;
           if (response.success) {
-            this.successMessage = 'A password reset link has been sent to your email. Please check your inbox.';
+            this.successMessage = 'If an account exists for this email, a password reset link has been sent. Please check your inbox.';
             this.forgotPasswordForm.reset();
             // Optionally redirect to login after a delay
             setTimeout(() => {
