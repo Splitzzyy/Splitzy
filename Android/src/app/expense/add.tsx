@@ -30,6 +30,7 @@ import { useDashboardStore } from "@/stores/dashboard.store";
 import { ExpenseCategory } from "@/constants/categories";
 import { colors } from "@/theme";
 import type { GroupMember, SplitDetailDto } from "@/types/api.types";
+import { roundToPaise, splitByPercentages, splitEqually, toPaise } from "@/utils/splitAmounts";
 
 export default function AddExpenseScreen() {
   const params = useLocalSearchParams<{ groupId?: string }>();
@@ -98,27 +99,24 @@ export default function AddExpenseScreen() {
     const total = parseFloat(amount) || 0;
     if (total <= 0 || members.length === 0) return [];
 
+    // Shares in whole paise that add up exactly to the total
     if (splitMethod === "equal") {
-      const perPerson = total / members.length;
-      return members.map((m) => ({
-        userId: m.memberId,
-        amount: parseFloat(perPerson.toFixed(2)),
-      }));
+      const shares = splitEqually(total, members.length);
+      return members.map((m, i) => ({ userId: m.memberId, amount: shares[i] }));
     }
 
     if (splitMethod === "percentage") {
-      return members.map((m) => ({
-        userId: m.memberId,
-        amount: parseFloat(
-          (((customAmounts[m.memberId] ?? 0) / 100) * total).toFixed(2)
-        ),
-      }));
+      const shares = splitByPercentages(
+        total,
+        members.map((m) => customAmounts[m.memberId] ?? 0)
+      );
+      return members.map((m, i) => ({ userId: m.memberId, amount: shares[i] }));
     }
 
     // custom
     return members.map((m) => ({
       userId: m.memberId,
-      amount: customAmounts[m.memberId] ?? 0,
+      amount: roundToPaise(customAmounts[m.memberId] ?? 0),
     }));
   };
 
@@ -137,10 +135,18 @@ export default function AddExpenseScreen() {
       return;
     }
 
-    const splitDetails = buildSplitDetails();
-    const splitTotal = splitDetails.reduce((s, d) => s + d.amount, 0);
+    if (splitMethod === "percentage") {
+      const percentTotal = members.reduce((s, m) => s + (customAmounts[m.memberId] ?? 0), 0);
+      if (Math.abs(percentTotal - 100) >= 0.01) {
+        showToast("Percentages must add up to 100%", "error");
+        return;
+      }
+    }
 
-    if (splitMethod !== "equal" && Math.abs(splitTotal - total) > 0.02) {
+    const splitDetails = buildSplitDetails();
+    const splitPaise = splitDetails.reduce((s, d) => s + toPaise(d.amount), 0);
+
+    if (splitPaise !== toPaise(total)) {
       showToast("Split amounts must equal the total", "error");
       return;
     }
@@ -150,7 +156,7 @@ export default function AddExpenseScreen() {
       await addExpense({
         groupId: selectedGroupId,
         paidByUserId,
-        amount: total,
+        amount: roundToPaise(total),
         name: name.trim(),
         category,
         splitDetails,
