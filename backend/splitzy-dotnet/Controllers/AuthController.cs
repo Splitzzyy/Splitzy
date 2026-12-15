@@ -734,8 +734,14 @@ namespace splitzy_dotnet.Controllers
             var storedToken = await _context.RefreshTokens
                 .FirstOrDefaultAsync(t => t.TokenHash == tokenHash);
 
-            if (storedToken == null || storedToken.IsRevoked)
+            if (storedToken == null)
                 return Unauthorized("Invalid refresh token");
+
+            if (storedToken.IsRevoked)
+            {
+                await RevokeAllOnReuseAsync(storedToken.UserId);
+                return Unauthorized("Invalid refresh token");
+            }
 
             if (storedToken.ExpiresAt < DateTime.UtcNow)
                 return Unauthorized("Refresh token expired");
@@ -773,6 +779,34 @@ namespace splitzy_dotnet.Controllers
             return Ok(isMobile
                 ? new { AccessToken = newAccessToken, RefreshToken = newRefreshToken }
                 : new { AccessToken = newAccessToken, RefreshToken = (string?)null });
+        }
+
+        /// <summary>Concurrent refreshes with one token (two tabs, parallel 401s) are not theft: only one can win.</summary>
+        public static readonly TimeSpan RefreshReuseGrace = TimeSpan.FromMinutes(1);
+
+        /// <summary>
+        /// A revoked refresh token was presented again, so a copy of it is in someone else's hands: revoke every
+        /// session of the user. Skipped when a token was issued within <see cref="RefreshReuseGrace"/>, which is
+        /// most likely the winner of a concurrent refresh.
+        /// </summary>
+        private async Task RevokeAllOnReuseAsync(int userId)
+        {
+            var active = await _context.RefreshTokens
+                .Where(t => t.UserId == userId && !t.IsRevoked)
+                .ToListAsync();
+
+            var graceStart = DateTime.UtcNow - RefreshReuseGrace;
+            if (active.Any(t => t.CreatedAt > graceStart))
+            {
+                _logger.LogInformation("Revoked refresh token reused within the grace period. UserId={UserId}", userId);
+                return;
+            }
+
+            foreach (var token in active)
+                token.IsRevoked = true;
+            await _context.SaveChangesAsync();
+
+            _logger.LogWarning("Refresh token reuse detected: revoked {Count} sessions. UserId={UserId}", active.Count, userId);
         }
 
         /// <summary>

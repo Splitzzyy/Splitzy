@@ -18,15 +18,20 @@ namespace splitzy_dotnet.Services
             _logger = logger;
         }
 
+        /// <summary>
+        /// Only expired tokens are removed. Revoked ones stay until they expire, so presenting one again is
+        /// recognised as reuse (AuthController.Refresh revokes every session of the user).
+        /// </summary>
+        // ponytail: keeps rotated tokens up to 30 days (one row per refresh); prune revoked rows by CreatedAt if the table grows too big
+        public static System.Linq.Expressions.Expression<Func<RefreshToken, bool>> IsRemovable(DateTime now) =>
+            t => t.ExpiresAt < now;
+
         public async Task CleanupAsync(CancellationToken cancellationToken = default)
         {
             var now = DateTime.UtcNow;
 
             var deleted = await _db.RefreshTokens
-                .Where(t =>
-                    t.ExpiresAt < now ||
-                    (t.IsRevoked)
-                )
+                .Where(IsRemovable(now))
                 .ExecuteDeleteAsync(cancellationToken);
 
             _logger.LogInformation(
