@@ -29,6 +29,11 @@ namespace splitzy_dotnet.Extensions
                     && !(int.TryParse(raw.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var versionCode)
                          && versionCode >= minimum))
                 {
+                    // Runs before request logging, so log the block here to make rollouts visible
+                    context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(AndroidVersionGate))
+                        .LogInformation("Blocked Android versionCode {VersionCode} below minimum {Minimum} on {Method} {Path}",
+                            raw.ToString(), minimum, context.Request.Method, context.Request.Path);
+
                     context.Response.StatusCode = StatusCodes.Status426UpgradeRequired;
                     context.Response.Headers.CacheControl = "no-store";
                     await context.Response.WriteAsJsonAsync(new { code = "UPDATE_REQUIRED", minimumVersionCode = minimum });
