@@ -21,6 +21,7 @@ namespace splitzy_dotnet.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("expense_payers_pkey", x => new { x.expense_id, x.user_id });
+                    table.CheckConstraint("expense_payers_paid_amount_positive", "paid_amount > 0");
                     table.ForeignKey(
                         name: "expense_payers_expense_id_fkey",
                         column: x => x.expense_id,
@@ -47,10 +48,12 @@ namespace splitzy_dotnet.Migrations
         }
 
         /// <inheritdoc />
+        // Forward-only: dropping the table would silently lose who paid what on every multi-payer expense
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropTable(
-                name: "expense_payers");
+            throw new NotSupportedException(
+                "AddExpensePayers is forward-only: reverting it would lose every multi-payer split. " +
+                "Roll back the application instead; an older API keeps working on this schema.");
         }
     }
 }

@@ -75,7 +75,7 @@ namespace splitzy_dotnet.Controllers
             using var tx = await _context.Database.BeginTransactionAsync();
             await _context.LockGroupAsync(dto.GroupId);
 
-            if (await WouldExceedBalanceLimitAsync(dto.GroupId, Changes(payments, splits)))
+            if (!await TryApplyBalanceChangesAsync(dto.GroupId, Changes(payments, splits)))
                 return BadRequest(BalanceLimitError);
 
             var expense = new Expense
@@ -109,8 +109,6 @@ namespace splitzy_dotnet.Controllers
                     PaidAmount = p.Amount
                 })
             );
-
-            await ApplyBalanceChangesAsync(dto.GroupId, Changes(payments, splits));
 
             _context.ActivityLogs.Add(new ActivityLog
             {
@@ -155,10 +153,8 @@ namespace splitzy_dotnet.Controllers
             if (!(await GetMemberIdsAsync(expense.GroupId)).Contains(userId))
                 return Forbid();
 
-            if (await WouldExceedBalanceLimitAsync(expense.GroupId, Reversal(expense)))
+            if (!await TryApplyBalanceChangesAsync(expense.GroupId, Reversal(expense)))
                 return BadRequest(BalanceLimitError);
-
-            await ApplyBalanceChangesAsync(expense.GroupId, Reversal(expense));
 
             _context.ExpensePayers.RemoveRange(expense.Payers);
             _context.ExpenseSplits.RemoveRange(expense.ExpenseSplits);
@@ -233,11 +229,8 @@ namespace splitzy_dotnet.Controllers
             if (paymentsError != null)
                 return BadRequest(paymentsError);
 
-            var changes = Reversal(expense).Concat(Changes(payments, splits)).ToList();
-            if (await WouldExceedBalanceLimitAsync(expense.GroupId, changes))
+            if (!await TryApplyBalanceChangesAsync(expense.GroupId, Reversal(expense).Concat(Changes(payments, splits))))
                 return BadRequest(BalanceLimitError);
-
-            await ApplyBalanceChangesAsync(expense.GroupId, changes);
 
             expense.Name = dto.Name;
             expense.Amount = amount;
@@ -313,8 +306,7 @@ namespace splitzy_dotnet.Controllers
 
             var userIds = expense.ExpenseSplits
                                 .Select(s => s.UserId)
-                                .Concat(expense.Payers.Select(p => p.UserId))
-                                .Append(expense.PaidByUserId)
+                                .Concat(PayersOf(expense).Select(p => p.UserId))
                                 .Distinct()
                                 .ToList();
 
@@ -341,7 +333,7 @@ namespace splitzy_dotnet.Controllers
                     Amount = s.OwedAmount
                 }).ToList(),
 
-                Payments = expense.Payers.Select(p => new ExpenseSplitDto
+                Payments = PayersOf(expense).Select(p => new ExpenseSplitDto
                 {
                     UserId = p.UserId,
                     UserName = users.GetValueOrDefault(p.UserId),
@@ -412,11 +404,13 @@ namespace splitzy_dotnet.Controllers
             if (requested == null)
                 return ([new SplitDetailDto { UserId = paidByUserId, Amount = amount }], null);
 
+            // Range checked before the sum: a valid payment is at most the amount, so the sum cannot overflow
             string? error =
                 requested.Count == 0 ? "Payments cannot be empty"
+                : requested.Any(p => p == null) ? "Invalid payment"
                 : requested.Any(p => !memberIds.Contains(p.UserId)) ? "All payers must be group members"
                 : requested.Select(p => p.UserId).Distinct().Count() != requested.Count ? "Each member can appear only once in the payments"
-                : requested.Any(p => p.Amount <= 0) ? "Payment amounts must be greater than 0"
+                : requested.Any(p => p.Amount <= 0 || p.Amount > amount) ? "Payment amounts must be greater than 0 and at most the expense amount"
                 : requested.Any(p => Helper.Normalize(p.Amount) != p.Amount) ? "Payment amounts can have at most 2 decimal places"
                 : requested.Sum(p => p.Amount) != amount ? "Payments must add up to the expense amount"
                 : requested.All(p => p.UserId != paidByUserId) ? "paidByUserId must be one of the payers"
@@ -438,35 +432,48 @@ namespace splitzy_dotnet.Controllers
             IEnumerable<SplitDetailDto> payments, IEnumerable<SplitDetailDto> splits) =>
             payments.Select(p => (p.UserId, p.Amount)).Concat(splits.Select(s => (s.UserId, -s.Amount)));
 
-        /// <summary>Applies the changes to the group's balances, loading every affected balance in one query.</summary>
-        private async Task ApplyBalanceChangesAsync(int groupId, IEnumerable<(int UserId, decimal Change)> changes)
+        /// <summary>
+        /// Applies the changes to the group's balances, loading every affected balance in one query. Returns false,
+        /// changing nothing, when a balance would go past what its column can store (a 500 from the database
+        /// otherwise). Call after locking the group, before changing anything else.
+        /// </summary>
+        private async Task<bool> TryApplyBalanceChangesAsync(int groupId, IEnumerable<(int UserId, decimal Change)> changes)
         {
             var totals = changes.GroupBy(c => c.UserId).ToDictionary(g => g.Key, g => g.Sum(c => c.Change));
-            var balances = await EnsureBalances(groupId, totals.Keys.ToList());
+            var userIds = totals.Keys.ToList();
+            var balances = await _context.GroupBalances
+                .Where(b => b.GroupId == groupId && userIds.Contains(b.UserId))
+                .ToDictionaryAsync(b => b.UserId);
 
-            foreach (var balance in balances)
-                balance.NetBalance = Helper.Normalize(balance.NetBalance + totals[balance.UserId]);
+            if (totals.Any(t => Math.Abs((balances.GetValueOrDefault(t.Key)?.NetBalance ?? 0) + t.Value) > Helper.MaxAmount))
+                return false;
+
+            foreach (var (userId, change) in totals)
+            {
+                if (!balances.TryGetValue(userId, out var balance))
+                {
+                    balance = new GroupBalance { GroupId = groupId, UserId = userId, NetBalance = 0 };
+                    _context.GroupBalances.Add(balance);
+                }
+                balance.NetBalance = Helper.Normalize(balance.NetBalance + change);
+            }
+
+            return true;
         }
+
+        /// <summary>
+        /// Who paid the expense. An expense written by an API older than #187 (an old pod during a rolling deploy,
+        /// or after a rollback) has no payer rows: its primary payer paid it all.
+        /// </summary>
+        private static IEnumerable<ExpensePayer> PayersOf(Expense expense) =>
+            expense.Payers.Count > 0
+                ? expense.Payers
+                : [new ExpensePayer { ExpenseId = expense.ExpenseId, UserId = expense.PaidByUserId, PaidAmount = expense.Amount }];
 
         /// <summary>Balance changes that undo an expense: every payer gives back what they paid, everyone gets their share back.</summary>
         private static IEnumerable<(int UserId, decimal Change)> Reversal(Expense expense) =>
             expense.ExpenseSplits.Select(s => (s.UserId, s.OwedAmount))
-                .Concat(expense.Payers.Select(p => (p.UserId, -p.PaidAmount)));
-
-        /// <summary>
-        /// True when applying the changes would push a balance past what its column can store (a 500 from the
-        /// database otherwise). Call after locking the group, before changing anything.
-        /// </summary>
-        private async Task<bool> WouldExceedBalanceLimitAsync(int groupId, IEnumerable<(int UserId, decimal Change)> changes)
-        {
-            var totals = changes.GroupBy(c => c.UserId).ToDictionary(g => g.Key, g => g.Sum(c => c.Change));
-            var userIds = totals.Keys.ToList();
-            var current = await _context.GroupBalances
-                .Where(b => b.GroupId == groupId && userIds.Contains(b.UserId))
-                .ToDictionaryAsync(b => b.UserId, b => b.NetBalance);
-
-            return totals.Any(t => Math.Abs(current.GetValueOrDefault(t.Key) + t.Value) > Helper.MaxAmount);
-        }
+                .Concat(PayersOf(expense).Select(p => (p.UserId, -p.PaidAmount)));
 
         private async Task<HashSet<int>> GetMemberIdsAsync(int groupId)
         {
@@ -475,39 +482,6 @@ namespace splitzy_dotnet.Controllers
                 .Select(gm => gm.UserId)
                 .ToListAsync())
                 .ToHashSet();
-        }
-
-        /// <summary>
-        /// Helper Method to check Balance
-        /// </summary>
-        /// <param name="groupId"></param>
-        /// <param name="userIds"></param>
-        /// <returns></returns>
-        private async Task<List<GroupBalance>> EnsureBalances(
-            int groupId,
-            List<int> userIds)
-        {
-            var balances = await _context.GroupBalances
-                .Where(b => b.GroupId == groupId && userIds.Contains(b.UserId))
-                .ToListAsync();
-
-            foreach (var userId in userIds)
-            {
-                if (!balances.Any(b => b.UserId == userId))
-                {
-                    var balance = new GroupBalance
-                    {
-                        GroupId = groupId,
-                        UserId = userId,
-                        NetBalance = 0
-                    };
-
-                    balances.Add(balance);
-                    _context.GroupBalances.Add(balance);
-                }
-            }
-
-            return balances;
         }
     }
 }

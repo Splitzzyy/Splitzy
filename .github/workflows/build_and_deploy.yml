@@ -125,17 +125,15 @@ jobs:
       - name: Roll out
         run: |
           tag="${GITHUB_SHA::12}"
+          # The API applies database migrations before it reports healthy. The UI goes out only after that,
+          # so a new web app never runs against an older API that would ignore fields it sends.
           if [ "$DEPLOY_API" = "true" ]; then
             ~/kubectl -n splitzy set image deploy/splitzy-api api="$REGISTRY/splitzy-api:$tag"
-          fi
-          if [ "$DEPLOY_UI" = "true" ]; then
-            ~/kubectl -n splitzy set image deploy/splitzy-ui nginx="$REGISTRY/splitzy-ui:$tag"
-          fi
-          # The API applies database migrations before it reports healthy
-          if [ "$DEPLOY_API" = "true" ]; then
             ~/kubectl -n splitzy rollout status deploy/splitzy-api --timeout=5m
           fi
           if [ "$DEPLOY_UI" = "true" ]; then
+            ~/kubectl -n splitzy set image deploy/splitzy-ui nginx="$REGISTRY/splitzy-ui:$tag"
+            echo "UI_ROLLED_OUT=true" >> "$GITHUB_ENV"
             ~/kubectl -n splitzy rollout status deploy/splitzy-ui --timeout=2m
           fi
 
@@ -143,4 +141,5 @@ jobs:
         if: failure()
         run: |
           if [ "$DEPLOY_API" = "true" ]; then ~/kubectl -n splitzy rollout undo deploy/splitzy-api; fi
-          if [ "$DEPLOY_UI" = "true" ]; then ~/kubectl -n splitzy rollout undo deploy/splitzy-ui; fi
+          # Only if its image was changed: the UI is not touched when the API rollout fails
+          if [ "${UI_ROLLED_OUT:-}" = "true" ]; then ~/kubectl -n splitzy rollout undo deploy/splitzy-ui; fi

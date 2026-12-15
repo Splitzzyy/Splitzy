@@ -29,6 +29,8 @@ export class ExpenseModalComponent implements OnInit {
   paidBy: number | null = null;
   /** Several payers, each with an amount (#189); off means paidBy paid it all. */
   multiplePayers = false;
+  /** The API accepts several payers; until it says so only one payer can be picked. */
+  multiplePayersSupported = false;
   /** What each member paid, by member id, while multiplePayers is on. */
   paidAmounts: Record<number, number> = {};
   splitMembers: SplitMember[] = [];
@@ -63,6 +65,8 @@ export class ExpenseModalComponent implements OnInit {
     if (this.currentUserId) {
       this.paidBy = this.currentUserId;
     }
+
+    this.splitzService.supportsMultiplePayers().subscribe(supported => this.multiplePayersSupported = supported);
 
     if (this.addOrEdit === 'Edit' && this.expenseId) {
       this.splitzService.onGetExpenseDetails(this.expenseId).subscribe({
@@ -278,7 +282,8 @@ export class ExpenseModalComponent implements OnInit {
       groupId: this.groupId,
       amount: roundToPaise(this.amount),
       name: this.description,
-      paidByUserId: payments[0].userId,
+      // Keep the primary payer while they still paid something, so editing other fields doesn't change "Paid by"
+      paidByUserId: payments.some(p => p.userId === this.paidBy) ? this.paidBy! : payments[0].userId,
       payments,
       category: this.selectedCategory,
       splitDetails: this.splitMembers

@@ -71,5 +71,22 @@ namespace splitzy_dotnet.Extensions
             if (db.Database.IsRelational())
                 await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM users WHERE user_id = {userId} FOR NO KEY UPDATE");
         }
+
+        /// <summary>
+        /// Gives every expense without payer rows one: its primary payer, for the whole amount. Such expenses come
+        /// from an API older than #187 writing after the migration (an old pod during a rolling deploy, or a
+        /// rollback). Run at startup; normally finds nothing. Returns how many rows it added.
+        /// </summary>
+        public static int BackfillExpensePayers(this SplitzyContext db)
+        {
+            var missing = db.Expenses
+                .Where(e => !e.Payers.Any())
+                .Select(e => new ExpensePayer { ExpenseId = e.ExpenseId, UserId = e.PaidByUserId, PaidAmount = e.Amount })
+                .ToList();
+
+            db.ExpensePayers.AddRange(missing);
+            db.SaveChanges();
+            return missing.Count;
+        }
     }
 }

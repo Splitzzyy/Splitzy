@@ -95,6 +95,7 @@ namespace splitzy_dotnet.Controllers
                 var expenses = group.Expenses.Select(e => new GroupExpenseDTO
                 {
                     PaidBy = e.PaidByUser.Name,
+                    PayerCount = e.Payers.Count,
                     Name = e.Name,
                     Amount = e.Amount
                 }).ToList();
@@ -130,6 +131,7 @@ namespace splitzy_dotnet.Controllers
             return await _context.Groups
                                 .Include(g => g.GroupMembers).ThenInclude(gm => gm.User)
                                 .Include(g => g.Expenses).ThenInclude(e => e.PaidByUser)
+                                .Include(g => g.Expenses).ThenInclude(e => e.Payers)
                                 .Include(g => g.Settlements)
                                 .FirstOrDefaultAsync(g => g.GroupId == groupId);
         }

@@ -109,11 +109,13 @@
               </svg>
               Paid By
             </label>
+            @if (multiplePayersSupported || multiplePayers) {
             <label class="flex items-center gap-2 mb-3 text-sm text-zinc-700 dark:text-zinc-300 cursor-pointer select-none">
               <input type="checkbox" [ngModel]="multiplePayers" (ngModelChange)="setMultiplePayers($event)"
                 aria-label="Paid by multiple people" class="w-4 h-4 accent-orange-500">
               Paid by multiple people
             </label>
+            }
             @if (multiplePayers) {
             <div class="space-y-2">
               @for (member of splitMembers; track member.id) {
@@ -127,14 +129,15 @@
                 </div>
               </div>
               }
+              @let remaining = getPaymentsRemaining();
               <p aria-live="polite" class="text-sm font-semibold"
-                [ngClass]="getPaymentsRemaining() === 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'">
-                @if (getPaymentsRemaining() === 0) {
+                [ngClass]="remaining === 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'">
+                @if (remaining === 0) {
                 Payments match the total
-                } @else if (getPaymentsRemaining() > 0) {
-                ₹{{getPaymentsRemaining() | number:'1.2-2'}} left to assign
+                } @else if (remaining > 0) {
+                ₹{{remaining | number:'1.2-2'}} left to assign
                 } @else {
-                ₹{{-getPaymentsRemaining() | number:'1.2-2'}} over the total
+                ₹{{-remaining | number:'1.2-2'}} over the total
                 }
               </p>
             </div>

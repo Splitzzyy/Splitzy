@@ -18,7 +18,10 @@
         }
         public class GroupExpenseDTO
         {
+            /// <summary>The primary payer; see <see cref="PayerCount"/>.</summary>
             public string PaidBy { get; set; } = string.Empty;
+            /// <summary>How many people paid (#187); more than 1 means PaidBy paid only part of Amount.</summary>
+            public int PayerCount { get; set; }
             public string Name { get; set; } = string.Empty;
             public decimal Amount { get; set; }
         }

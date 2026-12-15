@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using splitzy_dotnet.Controllers;
 using splitzy_dotnet.DTO;
@@ -123,6 +123,8 @@ namespace spllitzy_dotnet_tests
         [TestCase(new[] { 0, 1 }, new[] { 600.005, 399.995 }, 0, TestName = "AddExpense_PayerAmountWithMoreThanTwoDecimals_Returns400_NoWrites")]
         [TestCase(new[] { 0, 1 }, new[] { 600.0, 400.0 }, 2, TestName = "AddExpense_PaidByUserIdNotInPayments_Returns400_NoWrites")]
         [TestCase(new int[0], new double[0], 0, TestName = "AddExpense_EmptyPayments_Returns400_NoWrites")]
+        [TestCase(new[] { 0, 1 }, new[] { 1200.0, -200.0 }, 0, TestName = "AddExpense_PayerAmountOverTheTotal_Returns400_NoWrites")]
+        [TestCase(new[] { 0, 1 }, new[] { 7e28, 7e28 }, 0, TestName = "AddExpense_PaymentsTooLargeToSum_Returns400_NoWrites")]
         public async Task AddExpense_InvalidPayments_Returns400_NoWrites(int[] who, double[] amounts, int paidBy)
         {
             var payments = who.Select((w, i) => new SplitDetailDto { UserId = w < 0 ? _outsider : _u[w], Amount = (decimal)amounts[i] }).ToList();
@@ -133,6 +135,16 @@ namespace spllitzy_dotnet_tests
             Assert.That(_context.Expenses.Count(), Is.Zero);
             Assert.That(_context.ExpensePayers.Count(), Is.Zero);
             Assert.That(_context.GroupBalances.Count(), Is.Zero);
+        }
+
+        [Test]
+        public async Task AddExpense_NullPaymentEntry_Returns400_NoWrites()
+        {
+            // "payments": [null] in the JSON
+            var result = await _expenses.AddExpense(Dinner([null!], _u[0]));
+
+            Assert.That(result, Is.TypeOf<BadRequestObjectResult>());
+            Assert.That(_context.Expenses.Count(), Is.Zero);
         }
 
         // ---------- delete ----------
@@ -396,6 +408,79 @@ namespace spllitzy_dotnet_tests
             Assert.That(await TotalPaidOf(_u[0]), Is.EqualTo(600m), "primary payer of the first: only their 600, not 1000");
             Assert.That(await TotalPaidOf(_u[1]), Is.EqualTo(1400m), "400 + the whole second dinner");
             Assert.That(await TotalPaidOf(_u[2]), Is.EqualTo(0m));
+        }
+
+        // ---------- expenses without payer rows (written by an API older than #187 after the migration) ----------
+
+        private async Task<int> AddLegacyDinnerAsync(int paidBy)
+        {
+            var id = await AddDinnerAsync(null, paidBy);
+            _context.ExpensePayers.RemoveRange(_context.ExpensePayers.Where(p => p.ExpenseId == id));
+            await _context.SaveChangesAsync();
+            _context.ChangeTracker.Clear();
+            return id;
+        }
+
+        [Test]
+        public async Task DeleteExpense_WithoutPayerRows_RestoresAllBalancesToZero()
+        {
+            var id = await AddLegacyDinnerAsync(_u[2]);
+
+            Assert.That(await _expenses.DeleteExpense(id), Is.TypeOf<OkObjectResult>());
+
+            Assert.That(Balances(), Is.All.EqualTo(0m));
+        }
+
+        [Test]
+        public async Task UpdateExpense_WithoutPayerRows_ReversesThePrimaryPayer()
+        {
+            var id = await AddLegacyDinnerAsync(_u[2]);
+
+            Assert.That(await _expenses.UpdateExpense(Edit(id, Pay((_u[0], 600), (_u[1], 400)))), Is.TypeOf<OkObjectResult>());
+
+            Assert.That(Balances(), Is.EqualTo(new[] { 350m, 150m, -250m, -250m }));
+            Assert.That(_context.ExpensePayers.Count(), Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task GetExpenseDetails_WithoutPayerRows_ReturnsThePrimaryPayer()
+        {
+            var id = await AddLegacyDinnerAsync(_u[2]);
+
+            var details = Details(await _expenses.GetExpenseDetails(id));
+
+            Assert.That(details.Payments.Select(p => (p.UserId, p.UserName, p.Amount)), Is.EqualTo(new[] { (_u[2], "User 3", 1000m) }));
+        }
+
+        [Test]
+        public async Task BackfillExpensePayers_AddsOnlyMissingRows_AndIsIdempotent()
+        {
+            var legacy = await AddLegacyDinnerAsync(_u[2]);
+            await AddDinnerAsync(Pay((_u[0], 600), (_u[1], 400)));
+
+            Assert.That(splitzy_dotnet.Extensions.Helper.BackfillExpensePayers(_context), Is.EqualTo(1));
+            Assert.That(splitzy_dotnet.Extensions.Helper.BackfillExpensePayers(_context), Is.Zero);
+
+            var payer = _context.ExpensePayers.AsNoTracking().Single(p => p.ExpenseId == legacy);
+            Assert.That((payer.UserId, payer.PaidAmount), Is.EqualTo((_u[2], 1000m)));
+            Assert.That(_context.ExpensePayers.Count(), Is.EqualTo(3));
+        }
+
+        // ---------- group summary ----------
+
+        [Test]
+        public async Task GroupSummary_ReportsPayerCount()
+        {
+            await AddDinnerAsync(Pay((_u[0], 600), (_u[1], 400)));
+            await AddDinnerAsync(null, _u[2]);
+            var groups = new GroupController(_context, Moq.Mock.Of<Microsoft.Extensions.Logging.ILogger<GroupController>>(),
+                Moq.Mock.Of<splitzy_dotnet.Services.Interfaces.IMessageProducer>());
+            TestHelper.SetCaller(groups, _u[0]);
+
+            var summary = (GroupDTO.GroupSummaryDTO)((OkObjectResult)(await groups.GetGroupSummary(_groupId)).Result!).Value!;
+
+            Assert.That(summary.Expenses.Select(e => (e.PaidBy, e.PayerCount)).OrderBy(e => e.PaidBy),
+                Is.EqualTo(new[] { ("User 1", 2), ("User 3", 1) }));
         }
     }
 }

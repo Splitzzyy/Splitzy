@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using splitzy_dotnet.Models;
@@ -39,6 +39,19 @@ namespace spllitzy_dotnet_tests
             var backfill = "INSERT INTO expense_payers (expense_id, user_id, paid_amount) SELECT expense_id, paid_by_user_id, amount FROM expenses";
             Assert.That(sql, Does.Contain(backfill));
             Assert.That(sql.IndexOf(backfill, StringComparison.Ordinal), Is.GreaterThan(sql.IndexOf("CREATE TABLE expense_payers", StringComparison.Ordinal)));
+        }
+
+        [Test]
+        public void ChecksThatEveryPaidAmountIsPositive()
+        {
+            Assert.That(Script(), Does.Contain("CONSTRAINT expense_payers_paid_amount_positive CHECK (paid_amount > 0)"));
+        }
+
+        [Test]
+        public void IsForwardOnly()
+        {
+            // Reverting would drop the table and lose every multi-payer split
+            Assert.Throws<NotSupportedException>(() => _ = new splitzy_dotnet.Migrations.AddExpensePayers().DownOperations);
         }
 
         [Test]

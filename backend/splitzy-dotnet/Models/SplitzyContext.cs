@@ -297,7 +297,8 @@ public partial class SplitzyContext : DbContext
         {
             entity.HasKey(e => new { e.ExpenseId, e.UserId }).HasName("expense_payers_pkey");
 
-            entity.ToTable("expense_payers");
+            entity.ToTable("expense_payers", t =>
+                t.HasCheckConstraint("expense_payers_paid_amount_positive", "paid_amount > 0"));
 
             entity.HasIndex(e => e.UserId, "ix_expense_payers_user_id");
 

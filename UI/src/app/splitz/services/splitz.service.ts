@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
-import { BehaviorSubject, finalize, map, Observable } from 'rxjs';
+import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AddMembersRequest, GoogleLoginRequest, LoginRequest, LoginResponse, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastType } from '../splitz.model';
 import { TokenStorageService } from './token-storage.service';
@@ -284,5 +284,19 @@ export class SplitzService {
   onGetExpenseDetails(expenseId: number) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/${expenseId}`;
     return this.http.get<any>(url);
+  }
+
+  private multiplePayers$?: Observable<boolean>;
+
+  /**
+   * Whether the API accepts several payers (#187), asked once per page load. False on an older API (it would
+   * ignore `payments` and save a single payer) or on any error.
+   */
+  supportsMultiplePayers(): Observable<boolean> {
+    return this.multiplePayers$ ??= this.http.get<any>(`${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/capabilities`).pipe(
+      map(capabilities => capabilities?.multiplePayers === true),
+      catchError(() => of(false)),
+      shareReplay(1)
+    );
   }
 }

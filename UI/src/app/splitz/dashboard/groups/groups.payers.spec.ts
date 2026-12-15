@@ -43,15 +43,29 @@ describe('GroupsComponent payers', () => {
     expect(component.getExpensePayers(6)).toEqual([]);
   });
 
-  it('CSV: every payer and amount when the details are loaded', () => {
+  it('CSV: primary payer +N, the same whether or not the row was expanded', () => {
+    expect(component.csvPaidBy({ paidBy: 'Alice Smith', payerCount: 2 })).toBe('Alice Smith +1');
     component.expenseDetailsCache.set(5, twoPayers);
-
-    expect(component.csvPaidBy({ expenseId: 5, paidBy: 'Alice Smith', payerCount: 2 })).toBe('Alice Smith ₹600.00; Bob Jones ₹400.00');
+    expect(component.csvPaidBy({ paidBy: 'Alice Smith', payerCount: 2 })).toBe('Alice Smith +1');
   });
 
-  it('CSV: primary payer +N when the details are not loaded; just the payer for one', () => {
-    expect(component.csvPaidBy({ expenseId: 5, paidBy: 'Alice Smith', payerCount: 2 })).toBe('Alice Smith +1');
-    expect(component.csvPaidBy({ expenseId: 5, paidBy: 'Alice Smith', payerCount: 1 })).toBe('Alice Smith');
+  it('CSV: just the payer for one (or an older API without payerCount)', () => {
+    expect(component.csvPaidBy({ paidBy: 'Alice Smith', payerCount: 1 })).toBe('Alice Smith');
+    expect(component.csvPaidBy({ paidBy: 'Alice Smith' })).toBe('Alice Smith');
+  });
+
+  it('CSV export starts with a UTF-8 BOM, so Excel reads non-ASCII names correctly', async () => {
+    let blob: Blob | undefined;
+    spyOn(URL, 'createObjectURL').and.callFake((b: Blob | MediaSource) => { blob = b as Blob; return 'blob:test'; });
+    spyOn(HTMLAnchorElement.prototype, 'click');
+    component.groupData = { name: 'Trip' } as any;
+    component.expenses = [{ createdAt: '2026-12-15T10:00:00', name: 'Chai', amount: 100, paidBy: 'Ānanya', payerCount: 2, youOwe: 0, youLent: 50 }];
+
+    component.exportToExcel();
+
+    const bytes = new Uint8Array(await blob!.arrayBuffer());
+    expect(Array.from(bytes.slice(0, 3))).toEqual([0xEF, 0xBB, 0xBF]);
+    expect(new TextDecoder().decode(bytes)).toContain('"Ānanya +1"');
   });
 
   it('edit answered 409: explains, drops the stale details and reloads the group', () => {

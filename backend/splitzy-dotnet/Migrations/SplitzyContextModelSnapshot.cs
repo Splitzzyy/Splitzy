@@ -197,7 +197,10 @@ namespace splitzy_dotnet.Migrations
 
                     b.HasIndex(new[] { "UserId" }, "ix_expense_payers_user_id");
 
-                    b.ToTable("expense_payers", (string)null);
+                    b.ToTable("expense_payers", t =>
+                        {
+                            t.HasCheckConstraint("expense_payers_paid_amount_positive", "paid_amount > 0");
+                        });
                 });
 
             modelBuilder.Entity("splitzy_dotnet.Models.ExpenseSplit", b =>

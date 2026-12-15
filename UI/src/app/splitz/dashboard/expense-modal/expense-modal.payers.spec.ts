@@ -7,9 +7,10 @@ import { OcrService } from '../../services/ocr.service';
 describe('ExpenseModalComponent payers', () => {
   let component: ExpenseModalComponent;
 
-  function setUp(mode: 'Add' | 'Edit' = 'Add', details?: any) {
+  function setUp(mode: 'Add' | 'Edit' = 'Add', details?: any, multiplePayersSupported = true) {
     const service = {
       onGetExpenseDetails: () => of({ success: true, data: details }),
+      supportsMultiplePayers: () => of(multiplePayersSupported),
       show: () => {}
     } as unknown as SplitzService;
     component = new ExpenseModalComponent(service, {} as OcrService);
@@ -34,9 +35,9 @@ describe('ExpenseModalComponent payers', () => {
     return payload;
   }
 
-  const details = (payments: { userId: number; amount: number }[]) => ({
+  const details = (payments: { userId: number; amount: number }[], primary = payments[0].userId) => ({
     expenseId: 9, name: 'Dinner', amount: 1000, category: 0,
-    paidBy: { userId: payments[0].userId, userName: `M${payments[0].userId}` },
+    paidBy: { userId: primary, userName: `M${primary}` },
     splits: [1, 2, 3].map(id => ({ userId: id, userName: `M${id}`, amount: id === 1 ? 333.34 : 333.33 })),
     payments: payments.map(p => ({ ...p, userName: `M${p.userId}` }))
   });
@@ -146,5 +147,40 @@ describe('ExpenseModalComponent payers', () => {
     component.setMultiplePayers(false);
 
     expect(saved().payments).toEqual([{ userId: 3, amount: 1000 }]);
+  });
+
+  it('editing only the name keeps the primary payer, even when another payer comes first in member order', () => {
+    setUp('Edit', details([{ userId: 1, amount: 400 }, { userId: 2, amount: 600 }], 2));
+    component.description = 'Renamed';
+
+    const payload = saved();
+
+    expect(payload.paidByUserId).toBe(2);
+    expect(payload.payments).toEqual([{ userId: 1, amount: 400 }, { userId: 2, amount: 600 }]);
+  });
+
+  it('the primary payer no longer paying anything: the first remaining payer becomes primary', () => {
+    setUp('Edit', details([{ userId: 1, amount: 400 }, { userId: 2, amount: 600 }], 2));
+    component.paidAmounts = { 1: 400, 2: 0, 3: 600 };
+
+    expect(saved().paidByUserId).toBe(1);
+  });
+
+  it('multiple payers are offered only when the API supports them', () => {
+    setUp('Add', undefined, true);
+    expect(component.multiplePayersSupported).toBeTrue();
+
+    setUp('Add', undefined, false);
+    expect(component.multiplePayersSupported).toBeFalse();
+  });
+
+  it('older API: still sends a one-entry payments list, which it ignores harmlessly', () => {
+    setUp('Add', undefined, false);
+    component.paidBy = 2;
+
+    const payload = saved();
+
+    expect(payload.paidByUserId).toBe(2);
+    expect(payload.payments).toEqual([{ userId: 2, amount: 1000 }]);
   });
 });

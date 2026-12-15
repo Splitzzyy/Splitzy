@@ -421,10 +421,8 @@ export class GroupsComponent implements OnInit {
     return this.formatName(expense.paidBy) + (others > 0 ? ` +${others}` : '');
   }
 
-  /** "Paid By" in the CSV export: every payer and amount if loaded, else the primary payer +N. */
-  csvPaidBy(expense: { expenseId: number; paidBy: string; payerCount?: number }): string {
-    const payers = this.getExpensePayers(expense.expenseId);
-    if (payers.length) return payers.map(p => `${p.userName} ₹${p.amount.toFixed(2)}`).join('; ');
+  /** "Paid By" in the CSV export: the primary payer +N, the same whichever rows are expanded. */
+  csvPaidBy(expense: { paidBy: string; payerCount?: number }): string {
     const others = (expense.payerCount ?? 1) - 1;
     return (expense.paidBy || '') + (others > 0 ? ` +${others}` : '');
   }
@@ -490,7 +488,8 @@ export class GroupsComponent implements OnInit {
     const csvContent = [headers.join(','), ...rows].join('\n');
 
     // Create a Blob and trigger download
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    // BOM: without it Excel reads the UTF-8 file as ANSI and garbles non-ASCII names
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
