@@ -17,6 +17,11 @@ namespace splitzy_dotnet.Extensions
         public static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
 
         /// <summary>
+        /// A client-controlled value made safe to log: line breaks removed, so it can't start a fake log entry.
+        /// </summary>
+        public static string ForLog(string? value) => (value ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty);
+
+        /// <summary>
         /// Rounds each share to paise and hands out the rounding difference one paisa at a time (largest
         /// shares first), so the shares add up to exactly the rounded amount and group balances stay zero-sum.
         /// Returns null when the shares are off by more than per-share rounding explains (half a paisa each,

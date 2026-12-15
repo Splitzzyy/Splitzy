@@ -143,6 +143,25 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task Reuse_LogsPlatformWithoutLineBreaks()
+        {
+            // CodeQL cs/log-forging: X-Platform is client-controlled; a line break would forge a log entry
+            AddToken(1, "stolen", TimeSpan.FromHours(2), rotatedAgo: TimeSpan.FromHours(1));
+            var logger = new Mock<ILogger<AuthController>>();
+            var auth = new AuthController(_context, NewJwt(), logger.Object, new Mock<IMessageProducer>().Object, Config().Object);
+            var http = new DefaultHttpContext();
+            http.Request.Headers.Cookie = "refresh_token=stolen";
+            http.Request.Headers["X-Platform"] = "web\r\nFAKE entry";
+            auth.ControllerContext = new ControllerContext { HttpContext = http };
+
+            await auth.Refresh();
+
+            logger.Verify(l => l.Log(LogLevel.Warning, It.IsAny<EventId>(),
+                It.Is<It.IsAnyType>((state, _) => state.ToString()!.Contains("Platform=webFAKE entry")),
+                It.IsAny<Exception?>(), It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
+        }
+
+        [Test]
         public async Task StolenCopyUsedAfterLegitRotation_LocksBothOut()
         {
             AddToken(1, "a", TimeSpan.FromHours(1));

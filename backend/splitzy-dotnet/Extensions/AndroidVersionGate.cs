@@ -40,10 +40,10 @@ namespace splitzy_dotnet.Extensions
                          && versionCode >= minimum))
                 {
                     // Runs before request logging and rate limiting, so log the block here (header value capped, it's client-controlled)
-                    var sent = raw.ToString();
+                    var sent = Helper.ForLog(raw.ToString());
                     context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(AndroidVersionGate))
                         .LogInformation("Blocked Android versionCode {VersionCode} below minimum {Minimum} on {Method} {Path}",
-                            sent.Length > 16 ? sent[..16] + "…" : sent, minimum, context.Request.Method, context.Request.Path);
+                            sent.Length > 16 ? sent[..16] + "…" : sent, minimum, context.Request.Method, Helper.ForLog(context.Request.Path));
 
                     // 426 is an app-level contract with the Android app (#181), not an HTTP protocol upgrade: no Upgrade header on purpose
                     context.Response.StatusCode = StatusCodes.Status426UpgradeRequired;

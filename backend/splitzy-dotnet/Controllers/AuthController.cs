@@ -839,7 +839,7 @@ namespace splitzy_dotnet.Controllers
                 "Refresh token reuse detected: ended {Count} sessions. UserId={UserId} TokenId={TokenId} ClientIp={ClientIp} Platform={Platform}",
                 tokens.Count(t => !t.IsRevoked), presented.UserId, presented.Id,
                 HttpContext.Connection.RemoteIpAddress?.ToString(),
-                Request.Headers["X-Platform"].ToString() is { Length: > 0 } platform ? platform : "web");
+                Request.Headers["X-Platform"].ToString() is { Length: > 0 } platform ? Helper.ForLog(platform) : "web");
         }
 
         /// <summary>
