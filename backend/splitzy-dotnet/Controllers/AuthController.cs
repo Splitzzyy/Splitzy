@@ -505,7 +505,7 @@ namespace splitzy_dotnet.Controllers
         /// <param name="request">The request containing the user's email address for which the password reset link should be generated.
         /// Cannot be null.</param>
         /// <returns>An IActionResult indicating the outcome of the operation. Returns a success response if the password reset
-        /// link is sent; otherwise, returns a bad request if the email does not exist.</returns>
+        /// link is sent; otherwise, returns the same response when the email has no account.</returns>
         [AllowAnonymous]
         [EnableRateLimiting("login")]
         [HttpPost("forget-password")]
@@ -515,14 +515,15 @@ namespace splitzy_dotnet.Controllers
             var user = await _context.Users
                 .FirstOrDefaultAsync(x => x.Email == request.Email);
 
-            if (user == null || user.PasswordHash == null)
+            // Same answer whether or not the email has an account, so this can't be used to find out who is registered
+            var response = new
             {
-                return BadRequest(new
-                {
-                    success = false,
-                    message = "Email does not exist"
-                });
-            }
+                success = true,
+                message = "If an account exists for this email, a password reset link has been sent to it"
+            };
+
+            if (user == null || user.PasswordHash == null)
+                return Ok(response);
 
             // Generate reset token
             var token = _jWTService.GeneratePasswordResetToken(user.UserId, user.PasswordHash);
@@ -538,11 +539,7 @@ namespace splitzy_dotnet.Controllers
             };
 
             await _messageProducer.SendMessageAsync(emailEvent);
-            return Ok(new
-            {
-                success = true,
-                message = "Password reset link sent to your email"
-            });
+            return Ok(response);
         }
 
         /// <summary>
@@ -721,7 +718,7 @@ namespace splitzy_dotnet.Controllers
         /// <returns>An <see cref="IActionResult"/> containing the new access token and refresh token if the provided refresh
         /// token is valid; otherwise, an unauthorized response.</returns>
         [AllowAnonymous]
-        [EnableRateLimiting("login")]
+        [EnableRateLimiting("refresh")]
         [HttpPost("refresh")]
         public async Task<IActionResult> Refresh([FromBody] MobileRefreshRequest? request = null)
         {
@@ -903,6 +900,7 @@ namespace splitzy_dotnet.Controllers
         /// dependency injection and cannot be null.</param>
         /// <returns>An IActionResult indicating the outcome of the cleanup operation. Returns a 200 OK response with a
         /// confirmation message upon successful execution.</returns>
+        [DevelopmentOnly] // the background service already cleans up every hour
         [HttpPost("cleanup-refresh-tokens")]
         public async Task<IActionResult> CleanupRefreshTokens(
                [FromServices] IRefreshTokenCleanupService cleanupService)

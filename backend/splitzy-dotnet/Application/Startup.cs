@@ -33,6 +33,60 @@ namespace splitzy_dotnet.Application
             _env = env;
         }
 
+        /// <summary>Rate limit policies, named in the controllers' [EnableRateLimiting] attributes.</summary>
+        public static void ConfigureRateLimits(RateLimiterOptions options)
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+            // Auth endpoints: counted per client IP, so busy clients don't use up everyone else's quota
+            options.AddPolicy("global", context => PerClientIp(context, 100));
+
+            // Login, password reset, verification: strict, against password guessing
+            options.AddPolicy("login", context => PerClientIp(context, 5));
+
+            // Token refresh: every signed-in client calls it, so looser than login
+            options.AddPolicy("refresh", context => PerClientIp(context, 30));
+
+            // Per-user JWT-based limiter
+            options.AddPolicy("per-user", context =>
+            {
+                // JWT subject (best)
+                var userId =
+                    context.User.FindFirst("sub")?.Value
+                    ?? context.User.FindFirst("userId")?.Value
+                    ?? context.Connection.RemoteIpAddress?.ToString();
+
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    userId!,
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 60,
+                        Window = TimeSpan.FromMinutes(1)
+                    });
+            });
+
+            // For testing purposes
+            options.AddFixedWindowLimiter("fixed", opt =>
+            {
+                opt.Window = TimeSpan.FromMinutes(1);
+                opt.PermitLimit = 5;
+                opt.QueueLimit = 0;
+            });
+        }
+
+        /// <summary>
+        /// A fixed one-minute window per client IP (the real client IP: UseForwardedHeaders runs first).
+        /// </summary>
+        private static RateLimitPartition<string> PerClientIp(HttpContext context, int permitLimit) =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = permitLimit,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                });
+
         // ============================
         // Configure Services
         // ============================
@@ -195,51 +249,7 @@ namespace splitzy_dotnet.Application
             });
 
             // Rate Limiting
-            services.AddRateLimiter(options =>
-            {
-                options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-
-                //Global limiter
-                options.AddFixedWindowLimiter("global", opt =>
-                {
-                    opt.PermitLimit = 100; // 100 requests
-                    opt.Window = TimeSpan.FromMinutes(1); // per 1 minute
-                    opt.QueueLimit = 0;
-                });
-
-                // Login-specific stricter policy
-                options.AddFixedWindowLimiter("login", opt =>
-                {
-                    opt.PermitLimit = 5;
-                    opt.Window = TimeSpan.FromMinutes(1);
-                });
-
-                // Per-user JWT-based limiter
-                options.AddPolicy("per-user", context =>
-                {
-                    // JWT subject (best)
-                    var userId =
-                        context.User.FindFirst("sub")?.Value
-                        ?? context.User.FindFirst("userId")?.Value
-                        ?? context.Connection.RemoteIpAddress?.ToString();
-
-                    return RateLimitPartition.GetFixedWindowLimiter(
-                        userId!,
-                        _ => new FixedWindowRateLimiterOptions
-                        {
-                            PermitLimit = 60,
-                            Window = TimeSpan.FromMinutes(1)
-                        });
-                });
-
-                // For testing purposes
-                options.AddFixedWindowLimiter("fixed", opt =>
-                {
-                    opt.Window = TimeSpan.FromMinutes(1);
-                    opt.PermitLimit = 5;
-                    opt.QueueLimit = 0;
-                });
-            });
+            services.AddRateLimiter(ConfigureRateLimits);
 
             // DB
             services.AddDbContext<SplitzyContext>(options =>
