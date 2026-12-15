@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using splitzy_dotnet.Extensions;
 
 namespace splitzy_dotnet.Controllers
 {
     [AllowAnonymous]
+    [EnableRateLimiting("global")]
     [ApiController]
     [Route("api/[controller]")]
     public class AppVersionController : ControllerBase

@@ -14,11 +14,21 @@ namespace splitzy_dotnet.Extensions
 
         /// <summary>Minimum Android versionCode; 0 (also when missing, negative or invalid) disables enforcement.</summary>
         /// <remarks>Read on every request so a reloaded configuration applies without a restart.</remarks>
-        public static int Minimum(IConfiguration config) =>
-            int.TryParse(config[ConfigKey], NumberStyles.None, CultureInfo.InvariantCulture, out var minimum) ? minimum : 0;
+        public static int Minimum(IConfiguration config) => TryParseMinimum(config[ConfigKey], out var minimum) ? minimum : 0;
 
-        public static IApplicationBuilder UseAndroidVersionGate(this IApplicationBuilder app) =>
-            app.Use(async (context, next) =>
+        // Surrounding whitespace is allowed here (env vars, hand-edited secrets), not in the header
+        private static bool TryParseMinimum(string? value, out int minimum) =>
+            int.TryParse(value, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out minimum);
+
+        public static IApplicationBuilder UseAndroidVersionGate(this IApplicationBuilder app)
+        {
+            // Fail open, but visibly: a mistyped minimum would otherwise turn the gate off without a trace
+            var configured = app.ApplicationServices.GetRequiredService<IConfiguration>()[ConfigKey];
+            if (!string.IsNullOrWhiteSpace(configured) && !TryParseMinimum(configured, out _))
+                app.ApplicationServices.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(AndroidVersionGate))
+                    .LogWarning("{ConfigKey} is not a non-negative whole number; the Android version gate is off", ConfigKey);
+
+            return app.Use(async (context, next) =>
             {
                 var minimum = Minimum(context.RequestServices.GetRequiredService<IConfiguration>());
 
@@ -29,11 +39,13 @@ namespace splitzy_dotnet.Extensions
                     && !(int.TryParse(raw.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var versionCode)
                          && versionCode >= minimum))
                 {
-                    // Runs before request logging, so log the block here to make rollouts visible
+                    // Runs before request logging and rate limiting, so log the block here (header value capped, it's client-controlled)
+                    var sent = raw.ToString();
                     context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(AndroidVersionGate))
                         .LogInformation("Blocked Android versionCode {VersionCode} below minimum {Minimum} on {Method} {Path}",
-                            raw.ToString(), minimum, context.Request.Method, context.Request.Path);
+                            sent.Length > 16 ? sent[..16] + "…" : sent, minimum, context.Request.Method, context.Request.Path);
 
+                    // 426 is an app-level contract with the Android app (#181), not an HTTP protocol upgrade: no Upgrade header on purpose
                     context.Response.StatusCode = StatusCodes.Status426UpgradeRequired;
                     context.Response.Headers.CacheControl = "no-store";
                     await context.Response.WriteAsJsonAsync(new { code = "UPDATE_REQUIRED", minimumVersionCode = minimum });
@@ -42,5 +54,6 @@ namespace splitzy_dotnet.Extensions
 
                 await next();
             });
+        }
     }
 }

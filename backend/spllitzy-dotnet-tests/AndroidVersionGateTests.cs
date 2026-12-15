@@ -1,10 +1,13 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using splitzy_dotnet.Controllers;
 using splitzy_dotnet.Extensions;
 using System.Net;
+using System.Reflection;
 using System.Text.Json;
 
 namespace spllitzy_dotnet_tests
@@ -68,6 +71,7 @@ namespace spllitzy_dotnet_tests
 
         [TestCase("-5")]
         [TestCase("abc")]
+        [TestCase("19.0")]
         [TestCase("")]
         public async Task Policy_InvalidConfiguration_MeansDisabled(string configured)
         {
@@ -78,6 +82,45 @@ namespace spllitzy_dotnet_tests
 
             Assert.That(policy.GetProperty("minimumVersionCode").GetInt32(), Is.EqualTo(0));
             Assert.That(api.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        }
+
+        [Test]
+        public async Task Policy_ConfigurationWithSurroundingWhitespace_IsEnforced()
+        {
+            SetMinimum(" 19 ");
+
+            Assert.That((await Json(await Get("/api/AppVersion/android", null))).GetProperty("minimumVersionCode").GetInt32(), Is.EqualTo(19));
+            Assert.That((int)(await Get("/api/Group/test", "18")).StatusCode, Is.EqualTo(StatusCodes.Status426UpgradeRequired));
+        }
+
+        [Test]
+        public void Policy_IsRateLimited()
+        {
+            Assert.That(typeof(AppVersionController).GetCustomAttribute<EnableRateLimitingAttribute>()?.PolicyName, Is.EqualTo("global"));
+        }
+
+        [TestCase("19.0", true)]
+        [TestCase("-5", true)]
+        [TestCase(" 19 ", false)]
+        [TestCase("0", false)]
+        [TestCase("", false)]
+        public async Task Startup_WarnsOnceWhenMinimumIsInvalid(string configured, bool warns)
+        {
+            var recorder = new WarningRecorder();
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseTestServer();
+            builder.Configuration[AndroidVersionGate.ConfigKey] = configured;
+            builder.Logging.AddProvider(recorder);
+            await using var app = builder.Build();
+
+            app.UseAndroidVersionGate();
+            app.MapGet("/api/Group/test", () => "ok");
+            await app.StartAsync();
+            using var client = app.GetTestClient();
+            await client.GetAsync("/api/Group/test");
+            await client.GetAsync("/api/Group/test");
+
+            Assert.That(recorder.Warnings.Count(w => w.Contains(AndroidVersionGate.ConfigKey)), Is.EqualTo(warns ? 1 : 0));
         }
 
         [Test]
@@ -151,6 +194,19 @@ namespace spllitzy_dotnet_tests
 
             SetMinimum("0");
             Assert.That((await Get("/api/Group/test", "18")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+        }
+
+        private sealed class WarningRecorder : ILoggerProvider, ILogger
+        {
+            public readonly List<string> Warnings = new();
+            public ILogger CreateLogger(string categoryName) => this;
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                if (logLevel == LogLevel.Warning) lock (Warnings) Warnings.Add(formatter(state, exception));
+            }
+            public void Dispose() { }
         }
     }
 }
