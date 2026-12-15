@@ -71,6 +71,12 @@ shred -u /tmp/appsettings.json
 systemctl --user restart splitzy-api.service      # secrets are read when the container is created
 ```
 
+**Mandatory Android update:** set `"AppVersion": {"AndroidMinimumVersionCode": 19}` in the secret as above. Android
+builds below 19 then get HTTP 426 and the app's update screen; web and requests without `X-Android-Version-Code` are
+unaffected. Publish the matching release on GitHub Releases first. To roll back, set it to `0` (disabled, the default)
+and restart. An invalid value (`"19.0"`, `-1`) also disables the gate; the API logs a warning at startup when that
+happens.
+
 Use container names as hosts: `"Postgres": {"ConnectionString": "Host=postgres;Port=5432;..."}`,
 `"MessagingService": {"HostName": "rabbit-mq", ...}`. Only add an `App` section to override the defaults; if you
 do, list every origin (arrays merge by index):
