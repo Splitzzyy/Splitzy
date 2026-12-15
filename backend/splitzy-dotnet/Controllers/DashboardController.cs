@@ -154,25 +154,30 @@ namespace splitzy_dotnet.Controllers
                     .Select(gm => gm.GroupId)
                     .ToListAsync();
 
+                // Only the columns the feed shows: no tracked entities, no user rows
                 var expenses = await _context.Expenses
-                    .Include(e => e.ExpenseSplits)
-                    .Include(e => e.Group)
                     .Where(e => groupIds.Contains(e.GroupId))
                     .OrderByDescending(e => e.CreatedAt)
                     .Take(20)
+                    .Select(e => new
+                    {
+                        e.PaidByUserId,
+                        e.Amount,
+                        e.Name,
+                        e.CreatedAt,
+                        GroupName = e.Group.Name,
+                        PayerName = e.PaidByUser.Name,
+                        UserSplit = e.ExpenseSplits.Where(s => s.UserId == userId).Select(s => (decimal?)s.OwedAmount).FirstOrDefault()
+                    })
                     .ToListAsync();
 
                 var activities = new List<RecentActivityDTO>();
 
                 foreach (var expense in expenses)
                 {
-                    var payerName = await _context.Users
-                        .Where(u => u.UserId == expense.PaidByUserId)
-                        .Select(u => u.Name)
-                        .FirstOrDefaultAsync() ?? "Someone";
+                    var payerName = expense.PayerName ?? "Someone";
 
-                    var userSplit = expense.ExpenseSplits
-                        .FirstOrDefault(s => s.UserId == userId)?.OwedAmount ?? 0;
+                    var userSplit = expense.UserSplit ?? 0;
 
                     var impactAmount = expense.PaidByUserId == userId
                         ? expense.Amount - userSplit
@@ -183,7 +188,7 @@ namespace splitzy_dotnet.Controllers
                         Actor = expense.PaidByUserId == userId ? "You" : payerName,
                         Action = "added",
                         ExpenseName = expense.Name,
-                        GroupName = expense.Group?.Name ?? "",
+                        GroupName = expense.GroupName ?? "",
                         CreatedAt = expense.CreatedAt ?? DateTime.MinValue,
                         Impact = new ActivityImpact
                         {
@@ -197,14 +202,21 @@ namespace splitzy_dotnet.Controllers
                     .Where(a => groupIds.Contains(a.GroupId))
                     .OrderByDescending(a => a.CreatedAt)
                     .Take(20)
+                    .Select(a => new
+                    {
+                        a.UserId,
+                        a.ActionType,
+                        a.Description,
+                        a.CreatedAt,
+                        a.Amount,
+                        GroupName = a.Group.Name,
+                        UserName = a.User.Name
+                    })
                     .ToListAsync();
 
                 foreach (var log in logs)
                 {
-                    var groupName = await _context.Groups
-                        .Where(g => g.GroupId == log.GroupId)
-                        .Select(g => g.Name)
-                        .FirstOrDefaultAsync() ?? "";
+                    var groupName = log.GroupName ?? "";
 
                     bool isAlreadyAdded = activities.Any(a =>
                         a.Action == "added" &&
@@ -217,10 +229,7 @@ namespace splitzy_dotnet.Controllers
 
                     string actorName = log.UserId == userId
                         ? "You"
-                        : await _context.Users
-                            .Where(u => u.UserId == log.UserId)
-                            .Select(u => u.Name)
-                            .FirstOrDefaultAsync() ?? "Someone";
+                        : log.UserName ?? "Someone";
 
                     activities.Add(new RecentActivityDTO
                     {

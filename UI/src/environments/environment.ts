@@ -8,7 +8,6 @@ export const environment = {
     endpoints: {
         // Authentication
         GOOGLELOGIN: '/api/Auth/google-login',
-        SECURE: '/api/Auth/secure',
         LOGIN: '/api/Auth/login',
         LOGOUT: '/api/Auth/logout',
         REGISTER: '/api/Auth/signup',

@@ -1,35 +1,102 @@
 ﻿using RabbitMQ.Client;
+using RabbitMQ.Client.Exceptions;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Services.Interfaces;
 using System.Text;
 using System.Text.Json;
 
-public class RabbitMqProducer : IMessageProducer
+/// <summary>
+/// Publishes to the main queue over one shared connection (registered as a singleton); each message uses its
+/// own short-lived channel, because channels are not safe to share between concurrent publishers.
+/// </summary>
+public sealed class RabbitMqProducer : IMessageProducer, IAsyncDisposable
 {
+    /// <summary>How long a failed connect is reported to later callers before the next attempt.</summary>
+    public static readonly TimeSpan DefaultFailFastWindow = TimeSpan.FromSeconds(5);
+
     private readonly ILogger<RabbitMqProducer> _logger;
     private readonly ISplitzyConfig _config;
+    private readonly IConnectionFactory _factory;
+    private readonly TimeSpan _failFastWindow;
+    private readonly SemaphoreSlim _connectLock = new(1, 1);
+    private IConnection? _connection;
+    private Exception? _lastFailure;
+    private DateTime _lastFailureAt;
 
     public RabbitMqProducer(ILogger<RabbitMqProducer> logger, ISplitzyConfig config)
+        : this(logger, config, new ConnectionFactory
+        {
+            HostName = config.Messaging.HostName,
+            Port = config.Messaging.Port,
+            UserName = config.Messaging.UserName,
+            Password = config.Messaging.Password,
+            // GetConnectionAsync replaces a closed connection; a second, built-in reconnect loop would compete with it
+            AutomaticRecoveryEnabled = false,
+            // A request waits for this when the broker is unreachable, so keep it well under the proxy timeout
+            RequestedConnectionTimeout = TimeSpan.FromSeconds(5)
+        })
+    {
+    }
+
+    public RabbitMqProducer(ILogger<RabbitMqProducer> logger, ISplitzyConfig config, IConnectionFactory factory,
+        TimeSpan? failFastWindow = null)
     {
         _logger = logger;
         _config = config;
+        _factory = factory;
+        _failFastWindow = failFastWindow ?? DefaultFailFastWindow;
+    }
+
+    /// <summary>
+    /// The shared connection, opened on first use and replaced when closed. Connects run one at a time; after a
+    /// failed connect, callers fail at once for <see cref="DefaultFailFastWindow"/> instead of each waiting for
+    /// their own connect timeout in turn.
+    /// </summary>
+    private async Task<IConnection> GetConnectionAsync()
+    {
+        if (_connection is { IsOpen: true })
+            return _connection;
+
+        await _connectLock.WaitAsync();
+        try
+        {
+            if (_connection is { IsOpen: true })
+                return _connection;
+
+            if (_lastFailure is not null && DateTime.UtcNow - _lastFailureAt < _failFastWindow)
+                throw new BrokerUnreachableException(_lastFailure);
+
+            if (_connection is not null)
+            {
+                await _connection.DisposeAsync();
+                _connection = null;
+            }
+
+            try
+            {
+                _connection = await _factory.CreateConnectionAsync();
+                _lastFailure = null;
+                return _connection;
+            }
+            catch (Exception ex)
+            {
+                _lastFailure = ex;
+                _lastFailureAt = DateTime.UtcNow;
+                throw;
+            }
+        }
+        finally
+        {
+            _connectLock.Release();
+        }
     }
 
     public async Task SendMessageAsync<T>(T message)
     {
-        var factory = new ConnectionFactory
-        {
-            HostName = _config.Messaging.HostName,
-            Port = _config.Messaging.Port,
-            UserName = _config.Messaging.UserName,
-            Password = _config.Messaging.Password,
-            AutomaticRecoveryEnabled = true
-        };
-
         try
         {
-            using var connection = await factory.CreateConnectionAsync();
-            using var channel = await connection.CreateChannelAsync();
+            var connection = await GetConnectionAsync();
+            await using var channel = await connection.CreateChannelAsync();
 
             await channel.QueueDeclareAsync(queue: _config.Messaging.MainQueue,
                                             durable: true,
@@ -58,5 +125,12 @@ public class RabbitMqProducer : IMessageProducer
             _logger.LogError(ex, "Could not publish message");
             throw;
         }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_connection is not null)
+            await _connection.DisposeAsync();
+        _connectLock.Dispose();
     }
 }
