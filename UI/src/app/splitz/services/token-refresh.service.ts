@@ -100,12 +100,51 @@ export class TokenRefreshService {
      */
     private sharedRefresh(): Observable<any> {
         if (!this.inFlightRefresh$) {
-            this.inFlightRefresh$ = this.performTokenRefresh().pipe(
+            this.inFlightRefresh$ = this.refreshAcrossTabs().pipe(
                 finalize(() => this.inFlightRefresh$ = null),
                 shareReplay({ bufferSize: 1, refCount: false })
             );
         }
         return this.inFlightRefresh$;
+    }
+
+    /**
+     * Same rule across browser tabs: they share the cookie and the token in localStorage, and their auto-refresh
+     * timers fire together. Tabs take turns through a Web Lock; a tab that waited reuses the token another tab
+     * stored meanwhile instead of sending the cookie that tab has just rotated.
+     */
+    private refreshAcrossTabs(): Observable<any> {
+        const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+        if (!locks) {
+            return this.performTokenRefresh();
+        }
+
+        const tokenBefore = this.tokenStorage.getToken();
+        return new Observable<any>(subscriber => {
+            let release!: () => void;
+            const held = new Promise<void>(resolve => (release = resolve));
+            let inner: Subscription | undefined;
+
+            locks.request('splitzy-token-refresh', () => {
+                if (subscriber.closed) {
+                    return;
+                }
+                const current = this.tokenStorage.getToken();
+                if (current && current !== tokenBefore
+                    && !this.jwtDecoder.isTokenExpired(current, this.REFRESH_BEFORE_EXPIRY / 1000)) {
+                    subscriber.next({ accessToken: current });
+                    subscriber.complete();
+                    return;
+                }
+                inner = this.performTokenRefresh().subscribe(subscriber);
+                return held;
+            });
+
+            return () => {
+                inner?.unsubscribe();
+                release();
+            };
+        });
     }
 
     /**
@@ -121,8 +160,12 @@ export class TokenRefreshService {
                 withCredentials: true
             }
         ).pipe(
-            tap(response => {
+            tap((response: any) => {
                 console.log('Token refresh response received', response);
+                // Stored here (not only by callers) so a tab waiting for the lock finds it
+                if (response?.accessToken) {
+                    this.tokenStorage.setToken(response.accessToken);
+                }
             }),
             catchError(error => {
                 console.error('Refresh API error:', error);

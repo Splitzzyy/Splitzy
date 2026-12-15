@@ -7,6 +7,7 @@ import { TokenStorageService } from '../splitz/services/token-storage.service';
 import { SplitzService } from '../splitz/services/splitz.service';
 import { ApiAvailabilityService } from '../splitz/services/api-availability.service';
 import { environment } from '../../environments/environment';
+import { sentRequests } from '../splitz/services/token-refresh.service.spec';
 
 describe('authInterceptor', () => {
   const refreshUrl = `${environment.apiBaseUrl}${environment.endpoints.REFRESH}`;
@@ -37,14 +38,16 @@ describe('authInterceptor', () => {
 
   afterEach(() => http.verify());
 
-  it('refreshes once for parallel 401s and retries every request with the new token', () => {
+  it('refreshes once for parallel 401s and retries every request with the new token', async () => {
     const results: string[] = [];
     client.get<string>('/api/a').subscribe(r => results.push(r));
     client.get<string>('/api/b').subscribe(r => results.push(r));
 
     http.expectOne('/api/a').flush('expired', { status: 401, statusText: 'Unauthorized' });
     http.expectOne('/api/b').flush('expired', { status: 401, statusText: 'Unauthorized' });
-    http.expectOne(refreshUrl).flush({ accessToken: 'new' });
+    const refreshes = await sentRequests(http, refreshUrl);
+    expect(refreshes.length).toBe(1);
+    refreshes[0].flush({ accessToken: 'new' });
 
     const retries = [http.expectOne('/api/a'), http.expectOne('/api/b')];
     retries.forEach(r => expect(r.request.headers.get('Authorization')).toBe('Bearer new'));
