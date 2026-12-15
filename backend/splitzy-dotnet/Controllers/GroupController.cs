@@ -95,6 +95,7 @@ namespace splitzy_dotnet.Controllers
                 var expenses = group.Expenses.Select(e => new GroupExpenseDTO
                 {
                     PaidBy = e.PaidByUser.Name,
+                    PayerCount = e.Payers.Count,
                     Name = e.Name,
                     Amount = e.Amount
                 }).ToList();
@@ -130,6 +131,7 @@ namespace splitzy_dotnet.Controllers
             return await _context.Groups
                                 .Include(g => g.GroupMembers).ThenInclude(gm => gm.User)
                                 .Include(g => g.Expenses).ThenInclude(e => e.PaidByUser)
+                                .Include(g => g.Expenses).ThenInclude(e => e.Payers)
                                 .Include(g => g.Settlements)
                                 .FirstOrDefaultAsync(g => g.GroupId == groupId);
         }
@@ -231,6 +233,12 @@ namespace splitzy_dotnet.Controllers
         public async Task<ActionResult> CreateGroup([FromBody] CreateGroupRequest request)
         {
             var creatorUserId = HttpContext.GetCurrentUserId();
+
+            if (string.IsNullOrWhiteSpace(request.GroupName))
+                return BadRequest("Group name is required");
+
+            if (request.GroupName.Length > 100)
+                return BadRequest("Group name cannot be longer than 100 characters");
 
             var requestedEmails = request.UserEmails?
                 .Where(e => !string.IsNullOrWhiteSpace(e))
@@ -374,19 +382,26 @@ namespace splitzy_dotnet.Controllers
                         YourSplit = e.ExpenseSplits
                             .Where(s => s.UserId == userId)
                             .Select(s => s.OwedAmount)
-                            .FirstOrDefault()
+                            .FirstOrDefault(),
+                        YouPaid = e.Payers
+                            .Where(p => p.UserId == userId)
+                            .Select(p => p.PaidAmount)
+                            .FirstOrDefault(),
+                        PayerCount = e.Payers.Count()
                     })
                     .ToListAsync();
 
+                // What the caller paid minus their share: positive means they lent, negative means they owe
                 var expenseList = expenses.Select(e => new
                 {
                     e.ExpenseId,
                     e.Name,
                     Amount = Math.Round(e.Amount, 2),
                     PaidBy = userNameMap[e.PaidByUserId],
+                    e.PayerCount,
                     e.CreatedAt,
-                    YouOwe = e.PaidByUserId != userId ? Math.Round(e.YourSplit, 2) : 0,
-                    YouLent = e.PaidByUserId == userId ? Math.Round(e.Amount - e.YourSplit, 2) : 0
+                    YouOwe = Math.Round(Math.Max(e.YourSplit - e.YouPaid, 0), 2),
+                    YouLent = Math.Round(Math.Max(e.YouPaid - e.YourSplit, 0), 2)
                 }).ToList();
 
                 // User summaries

@@ -33,6 +33,95 @@ namespace splitzy_dotnet.Application
             _env = env;
         }
 
+        /// <summary>
+        /// Takes the client IP and scheme from X-Forwarded-For/-Proto only when the request comes from a private
+        /// network (the ingress or reverse proxy in front of the API). A client that reaches the API directly
+        /// cannot pick its own IP, which the rate limits are keyed on.
+        /// </summary>
+        // ponytail: trusts every private network; list the proxy's exact address if one ever sits on a public IP
+        public static void ConfigureForwardedHeaders(ForwardedHeadersOptions options)
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            foreach (var network in new[]
+                     {
+                         // The middleware matches IPv4-mapped addresses (::ffff:10.x) against these as well
+                         "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"
+                     })
+            {
+                options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+            }
+        }
+
+        /// <summary>
+        /// The client IP for logs: the address UseForwardedHeaders resolved. Never the raw X-Forwarded-For header,
+        /// which still holds whatever the client sent on top of what the trusted proxy appended.
+        /// </summary>
+        public static string ClientIp(HttpContext context) =>
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+        /// <summary>Swagger, everywhere except Production.</summary>
+        public static void UseApiDocs(WebApplication app)
+        {
+            if (app.Environment.IsProduction())
+                return;
+
+            app.UseSwagger();
+            app.UseSwaggerUI();
+        }
+
+        /// <summary>Rate limit policies, named in the controllers' [EnableRateLimiting] attributes.</summary>
+        public static void ConfigureRateLimits(RateLimiterOptions options)
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+            // Auth endpoints: counted per client IP, so busy clients don't use up everyone else's quota
+            options.AddPolicy("global", context => PerClientIp(context, 100));
+
+            // Login, password reset, verification: strict, against password guessing
+            options.AddPolicy("login", context => PerClientIp(context, 5));
+
+            // Token refresh: every signed-in client calls it, so looser than login
+            options.AddPolicy("refresh", context => PerClientIp(context, 30));
+
+            // Per signed-in user (the access token's NameIdentifier; set only for a validated token), else per IP.
+            // The prefixes keep a user id and an IP out of each other's bucket.
+            options.AddPolicy("per-user", context =>
+            {
+                var userId = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
+                var key = userId is not null ? $"user:{userId}" : $"ip:{context.Connection.RemoteIpAddress}";
+
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    key,
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 60,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    });
+            });
+
+            // For testing purposes
+            options.AddFixedWindowLimiter("fixed", opt =>
+            {
+                opt.Window = TimeSpan.FromMinutes(1);
+                opt.PermitLimit = 5;
+                opt.QueueLimit = 0;
+            });
+        }
+
+        /// <summary>
+        /// A fixed one-minute window per client IP (the real client IP: UseForwardedHeaders runs first).
+        /// </summary>
+        private static RateLimitPartition<string> PerClientIp(HttpContext context, int permitLimit) =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = permitLimit,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                });
+
         // ============================
         // Configure Services
         // ============================
@@ -43,17 +132,11 @@ namespace splitzy_dotnet.Application
             // ============================
             // Forwarded Headers (fixes ClientIp showing ::1 behind nginx/proxy)
             // ============================
-            services.Configure<ForwardedHeadersOptions>(options =>
-            {
-                options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-                // Clear default networks to trust all proxies, or restrict to specific IPs:
-                options.KnownIPNetworks.Clear();
-                options.KnownProxies.Clear();
-            });
+            services.Configure<ForwardedHeadersOptions>(ConfigureForwardedHeaders);
 
             // Core services
             services.AddScoped<IEmailService, EMailService>();
-            services.AddScoped<IMessageProducer, RabbitMqProducer>();
+            services.AddSingleton<IMessageProducer, RabbitMqProducer>();
             services.AddScoped<IJWTService, JWTService>();
             services.AddScoped<IRefreshTokenCleanupService, RefreshTokenCleanupService>();
             services.AddHostedService<EmailConsumer>();
@@ -195,51 +278,7 @@ namespace splitzy_dotnet.Application
             });
 
             // Rate Limiting
-            services.AddRateLimiter(options =>
-            {
-                options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-
-                //Global limiter
-                options.AddFixedWindowLimiter("global", opt =>
-                {
-                    opt.PermitLimit = 100; // 100 requests
-                    opt.Window = TimeSpan.FromMinutes(1); // per 1 minute
-                    opt.QueueLimit = 0;
-                });
-
-                // Login-specific stricter policy
-                options.AddFixedWindowLimiter("login", opt =>
-                {
-                    opt.PermitLimit = 5;
-                    opt.Window = TimeSpan.FromMinutes(1);
-                });
-
-                // Per-user JWT-based limiter
-                options.AddPolicy("per-user", context =>
-                {
-                    // JWT subject (best)
-                    var userId =
-                        context.User.FindFirst("sub")?.Value
-                        ?? context.User.FindFirst("userId")?.Value
-                        ?? context.Connection.RemoteIpAddress?.ToString();
-
-                    return RateLimitPartition.GetFixedWindowLimiter(
-                        userId!,
-                        _ => new FixedWindowRateLimiterOptions
-                        {
-                            PermitLimit = 60,
-                            Window = TimeSpan.FromMinutes(1)
-                        });
-                });
-
-                // For testing purposes
-                options.AddFixedWindowLimiter("fixed", opt =>
-                {
-                    opt.Window = TimeSpan.FromMinutes(1);
-                    opt.PermitLimit = 5;
-                    opt.QueueLimit = 0;
-                });
-            });
+            services.AddRateLimiter(ConfigureRateLimits);
 
             // DB
             services.AddDbContext<SplitzyContext>(options =>
@@ -335,6 +374,9 @@ namespace splitzy_dotnet.Application
             //    Must run BEFORE LogEnrichmentMiddleware so context.User is populated
             // ============================
 
+            // Outdated Android builds get 426 before anything else, so they see the update screen, not a 401
+            app.UseAndroidVersionGate();
+
             app.UseCors("AllowFrontend");
             app.UseAuthentication();
             app.UseAuthorization();
@@ -356,11 +398,7 @@ namespace splitzy_dotnet.Application
                               ?? httpContext.User?.FindFirstValue("sub")
                               ?? "anonymous";
 
-                    // Real client IP — resolved correctly via UseForwardedHeaders above
-                    var clientIp =
-                        httpContext.Request.Headers["X-Forwarded-For"].FirstOrDefault()
-                        ?? httpContext.Connection.RemoteIpAddress?.ToString()
-                        ?? "unknown";
+                    var clientIp = ClientIp(httpContext);
 
                     diagnosticContext.Set("UserId", userId);
                     diagnosticContext.Set("ClientIp", clientIp);
@@ -375,8 +413,7 @@ namespace splitzy_dotnet.Application
             // 6. Remaining middleware pipeline
             // ============================
             app.UseStatusCodePages();
-            app.UseSwagger();
-            app.UseSwaggerUI();
+            UseApiDocs(app);
             app.UseHttpsRedirection();
             app.UseRateLimiter();
 
@@ -403,6 +440,20 @@ namespace splitzy_dotnet.Application
                     var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
                     logger.LogCritical(ex, "Database migration failed on startup");
                     throw;
+                }
+
+                try
+                {
+                    var added = scope.ServiceProvider.GetRequiredService<SplitzyContext>().BackfillExpensePayers();
+                    if (added > 0)
+                        scope.ServiceProvider.GetRequiredService<ILogger<Program>>()
+                            .LogWarning("Added payer rows to {Count} expenses written by an older API", added);
+                }
+                catch (Exception ex)
+                {
+                    // Not fatal: another replica may have added the same rows; the next start retries
+                    scope.ServiceProvider.GetRequiredService<ILogger<Program>>()
+                        .LogError(ex, "Backfilling expense payers failed on startup");
                 }
             }
         }

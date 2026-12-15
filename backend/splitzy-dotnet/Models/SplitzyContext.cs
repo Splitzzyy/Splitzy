@@ -19,6 +19,8 @@ public partial class SplitzyContext : DbContext
 
     public virtual DbSet<ExpenseSplit> ExpenseSplits { get; set; }
 
+    public virtual DbSet<ExpensePayer> ExpensePayers { get; set; }
+
     public virtual DbSet<Group> Groups { get; set; }
 
     public virtual DbSet<GroupMember> GroupMembers { get; set; }
@@ -291,6 +293,31 @@ public partial class SplitzyContext : DbContext
                 .HasConstraintName("expense_splits_user_id_fkey");
         });
 
+        modelBuilder.Entity<ExpensePayer>(entity =>
+        {
+            entity.HasKey(e => new { e.ExpenseId, e.UserId }).HasName("expense_payers_pkey");
+
+            entity.ToTable("expense_payers", t =>
+                t.HasCheckConstraint("expense_payers_paid_amount_positive", "paid_amount > 0"));
+
+            entity.HasIndex(e => e.UserId, "ix_expense_payers_user_id");
+
+            entity.Property(e => e.ExpenseId).HasColumnName("expense_id");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.PaidAmount)
+                .HasPrecision(10, 2)
+                .HasColumnName("paid_amount");
+
+            entity.HasOne(d => d.Expense).WithMany(p => p.Payers)
+                .HasForeignKey(d => d.ExpenseId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("expense_payers_expense_id_fkey");
+
+            entity.HasOne(d => d.User).WithMany(p => p.ExpensePayments)
+                .HasForeignKey(d => d.UserId)
+                .HasConstraintName("expense_payers_user_id_fkey");
+        });
+
         modelBuilder.Entity<Group>(entity =>
         {
             entity.HasKey(e => e.GroupId).HasName("groups_pkey");
@@ -391,7 +418,9 @@ public partial class SplitzyContext : DbContext
             entity.Property(e => e.Name)
                 .HasMaxLength(100)
                 .HasColumnName("name");
-            entity.Property(e => e.PasswordHash).HasColumnName("password_hash");
+            // Concurrency token: a write based on a stale password hash (e.g. a login rehash racing a
+            // password reset, or two resets with the same link) fails instead of overwriting the newer one.
+            entity.Property(e => e.PasswordHash).HasColumnName("password_hash").IsConcurrencyToken();
             // No DB default: EF omits a bool equal to its CLR default (false) on insert,
             // so a default of true would silently mark every new user verified.
             entity.Property(e => e.IsEmailVerified)

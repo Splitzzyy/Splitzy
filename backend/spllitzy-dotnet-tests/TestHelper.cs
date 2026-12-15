@@ -116,7 +116,9 @@ namespace spllitzy_dotnet_tests
                 Amount = amount,
                 Name = name,
                 SplitPer = "[]",
-                CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
+                CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified),
+                // Like every stored expense (#187): one payer row for a single payer
+                Payers = { new ExpensePayer { UserId = paidByUserId, PaidAmount = amount } }
             };
         }
 

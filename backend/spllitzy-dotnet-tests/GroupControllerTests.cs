@@ -122,6 +122,35 @@ namespace spllitzy_dotnet_tests
                 m.ToEmail == "newbie@example.com" && m.TemplateType == "GroupInvitation")), Times.Once);
         }
 
+        [TestCase("", "Group name is required")]
+        [TestCase("   ", "Group name is required")]
+        [TestCase(null, "Group name is required")]
+        public async Task CreateGroup_BlankName_Returns400(string? name, string message)
+        {
+            await TestHelper.SeedTestDataAsync(_context);
+            TestHelper.SetCaller(_controller, _context.Users.First().UserId);
+            var groupsBefore = _context.Groups.Count();
+
+            var result = await _controller.CreateGroup(new GroupDTO.CreateGroupRequest { GroupName = name! });
+
+            Assert.That((result as BadRequestObjectResult)?.Value, Is.EqualTo(message));
+            Assert.That(_context.Groups.Count(), Is.EqualTo(groupsBefore));
+        }
+
+        [Test]
+        public async Task CreateGroup_NameAt100_Accepted_101_Returns400()
+        {
+            await TestHelper.SeedTestDataAsync(_context);
+            TestHelper.SetCaller(_controller, _context.Users.First().UserId);
+
+            var ok = await _controller.CreateGroup(new GroupDTO.CreateGroupRequest { GroupName = new string('g', 100) });
+            var tooLong = await _controller.CreateGroup(new GroupDTO.CreateGroupRequest { GroupName = new string('g', 101) });
+
+            Assert.That(ok, Is.TypeOf<OkObjectResult>());
+            Assert.That((tooLong as BadRequestObjectResult)?.Value, Is.EqualTo("Group name cannot be longer than 100 characters"));
+            Assert.That(_context.Groups.Count(g => g.Name.Length > 100), Is.EqualTo(0));
+        }
+
         [Test]
         public async Task CreateGroup_LongLocalPart_TruncatesPlaceholderNameTo100()
         {

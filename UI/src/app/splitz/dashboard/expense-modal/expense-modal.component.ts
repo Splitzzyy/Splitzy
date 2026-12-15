@@ -3,8 +3,9 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { SplitzService } from '../../services/splitz.service';
 import { OcrService } from '../../services/ocr.service';
-import { ExpenseCategory, SplitMember } from '../../splitz.model';
+import { ExpenseCategory, ExpensePayment, SplitMember } from '../../splitz.model';
 import { categorizeExpense } from '../../utils/expense-categorizer.util';
+import { isSplitTotalAccepted, MAX_AMOUNT, roundToPaise, splitEqually, toPaise } from '../../utils/split-amounts.util';
 
 @Component({
   selector: 'app-expense-modal',
@@ -26,6 +27,12 @@ export class ExpenseModalComponent implements OnInit {
   amount: number = 0;
   description: string = '';
   paidBy: number | null = null;
+  /** Several payers, each with an amount (#189); off means paidBy paid it all. */
+  multiplePayers = false;
+  /** The API accepts several payers; until it says so only one payer can be picked. */
+  multiplePayersSupported = false;
+  /** What each member paid, by member id, while multiplePayers is on. */
+  paidAmounts: Record<number, number> = {};
   splitMembers: SplitMember[] = [];
   selectAllChecked: boolean = false;
   isUnequalSplit: boolean = false;
@@ -59,6 +66,8 @@ export class ExpenseModalComponent implements OnInit {
       this.paidBy = this.currentUserId;
     }
 
+    this.splitzService.supportsMultiplePayers().subscribe(supported => this.multiplePayersSupported = supported);
+
     if (this.addOrEdit === 'Edit' && this.expenseId) {
       this.splitzService.onGetExpenseDetails(this.expenseId).subscribe({
         next: (response) => {
@@ -67,12 +76,19 @@ export class ExpenseModalComponent implements OnInit {
             this.description = response.data.name;
             this.amount = response.data.amount;
             this.paidBy = response.data.paidBy.userId;
+            const payments: ExpensePayment[] = response.data.payments ?? [];
+            if (payments.length > 1) {
+              this.multiplePayers = true;
+              this.paidAmounts = Object.fromEntries(this.splitMembers.map(m =>
+                [m.id, payments.find(p => p.userId === m.id)?.amount ?? 0]));
+            }
             this.selectedCategory = response.data.category ?? ExpenseCategory.Uncategorized;
             this.isManualCategory = true; // ✅ Lock: preserve API category, typing won't override
 
             const splits = response.data.splits;
             const firstSplitAmount = splits[0]?.amount || 0;
-            const isUnequal = splits.some((split: any) => Math.abs(split.amount - firstSplitAmount) > 0.01);
+            // Equal shares can differ by one paisa (extra paise go to the first shares)
+            const isUnequal = splits.some((split: any) => Math.abs(toPaise(split.amount) - toPaise(firstSplitAmount)) > 1);
 
             this.isUnequalSplit = isUnequal;
 
@@ -134,8 +150,8 @@ export class ExpenseModalComponent implements OnInit {
     if (this.isUnequalSplit) {
       return member.customAmount || 0;
     } else {
-      const selectedMembers = this.splitMembers.filter(m => m.isSelected).length;
-      return selectedMembers > 0 ? parseFloat((this.amount / selectedMembers).toFixed(2)) : 0;
+      const selectedMembers = this.splitMembers.filter(m => m.isSelected);
+      return splitEqually(this.amount, selectedMembers.length)[selectedMembers.indexOf(member)];
     }
   }
 
@@ -155,8 +171,8 @@ export class ExpenseModalComponent implements OnInit {
     const selectedMembers = this.splitMembers.filter(m => m.isSelected);
     if (selectedMembers.length === 0 || this.amount === 0) return;
 
-    const equalAmount = parseFloat((this.amount / selectedMembers.length).toFixed(2));
-    selectedMembers.forEach(member => member.customAmount = equalAmount);
+    const shares = splitEqually(this.amount, selectedMembers.length);
+    selectedMembers.forEach((member, i) => member.customAmount = shares[i]);
   }
 
   toggleSelectAll() {
@@ -190,7 +206,7 @@ export class ExpenseModalComponent implements OnInit {
       const otherAmounts = this.splitMembers
         .filter(m => m.isSelected && m.id !== member.id)
         .reduce((sum, m) => sum + (m.customAmount || 0), 0);
-      member.customAmount = Math.max(0, this.amount - otherAmounts);
+      member.customAmount = Math.max(0, roundToPaise(this.amount - otherAmounts));
     }
 
     if (member.customAmount && member.customAmount < 0) {
@@ -199,44 +215,82 @@ export class ExpenseModalComponent implements OnInit {
   }
 
   getTotalCustomAmount(): number {
-    return this.splitMembers
+    // Summed in paise: adding rupee floats drifts (0.1 + 0.2 !== 0.3)
+    const paise = this.splitMembers
       .filter(m => m.isSelected)
-      .reduce((sum, m) => sum + (m.customAmount || 0), 0);
+      .reduce((sum, m) => sum + toPaise(m.customAmount || 0), 0);
+    return paise / 100;
   }
 
   getRemainingAmount(): number {
-    return parseFloat((this.amount - this.getTotalCustomAmount()).toFixed(2));
+    return (toPaise(this.amount) - toPaise(this.getTotalCustomAmount())) / 100;
   }
 
   isSplitValid(): boolean {
     if (!this.isUnequalSplit) return true;
-    return Math.abs(this.getRemainingAmount()) < 0.02;
+    return isSplitTotalAccepted(this.amount, this.splitMembers.filter(m => m.isSelected).map(m => m.customAmount || 0));
+  }
+
+  /** Starts from the current payer paying it all; turning it off goes back to that single payer. */
+  setMultiplePayers(on: boolean) {
+    this.multiplePayers = on;
+    if (on) {
+      this.paidAmounts = Object.fromEntries(
+        this.splitMembers.map(m => [m.id, m.id === this.paidBy ? roundToPaise(this.amount) : 0]));
+    }
+  }
+
+  /** Members who paid something, in member order. */
+  private enteredPayments(): ExpensePayment[] {
+    return this.splitMembers
+      .map(m => ({ userId: m.id, amount: roundToPaise(this.paidAmounts[m.id] || 0) }))
+      .filter(p => p.amount !== 0);
+  }
+
+  /** Amount still to assign to payers: negative when the payments go over the total. In paise, no float drift. */
+  getPaymentsRemaining(): number {
+    const paid = this.enteredPayments().reduce((sum, p) => sum + toPaise(p.amount), 0);
+    return (toPaise(this.amount) - paid) / 100;
+  }
+
+  isPaymentsValid(): boolean {
+    if (!this.multiplePayers) return this.paidBy !== null;
+    const payments = this.enteredPayments();
+    return payments.length > 0 && payments.every(p => p.amount > 0) && this.getPaymentsRemaining() === 0;
   }
 
   isValid(): boolean {
     const basicValid =
       this.amount > 0 &&
+      this.amount <= MAX_AMOUNT &&
       this.description.trim() !== '' &&
-      this.paidBy !== null &&
+      this.description.length <= 255 &&
       this.splitMembers.some(m => m.isSelected);
 
-    return basicValid && this.isSplitValid();
+    return basicValid && this.isPaymentsValid() && this.isSplitValid();
   }
 
   saveExpense() {
     if (!this.isValid()) return;
 
+    // Always sent: the API refuses (409) an edit without payments of an expense that has several payers
+    const payments = this.multiplePayers
+      ? this.enteredPayments()
+      : [{ userId: this.paidBy!, amount: roundToPaise(this.amount) }];
+
     const expense = {
       groupId: this.groupId,
-      amount: this.amount,
+      amount: roundToPaise(this.amount),
       name: this.description,
-      paidByUserId: this.paidBy,
+      // Keep the primary payer while they still paid something, so editing other fields doesn't change "Paid by"
+      paidByUserId: payments.some(p => p.userId === this.paidBy) ? this.paidBy! : payments[0].userId,
+      payments,
       category: this.selectedCategory,
       splitDetails: this.splitMembers
         .filter(m => m.isSelected)
         .map(m => ({
           userId: m.id,
-          amount: this.getSplitAmount(m)
+          amount: roundToPaise(this.getSplitAmount(m))
         }))
     };
 

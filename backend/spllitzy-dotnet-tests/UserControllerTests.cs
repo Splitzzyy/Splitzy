@@ -34,7 +34,14 @@ namespace spllitzy_dotnet_tests
             var user1 = TestHelper.CreateTestUser("user1@example.com", "User One");
             var user2 = TestHelper.CreateTestUser("user2@example.com", "User Two");
             _context.Users.AddRange(user1, user2);
+            var group = TestHelper.CreateTestGroup();
+            _context.Groups.Add(group);
             await _context.SaveChangesAsync();
+            _context.GroupMembers.AddRange(
+                TestHelper.CreateTestGroupMember(group.GroupId, user1.UserId),
+                TestHelper.CreateTestGroupMember(group.GroupId, user2.UserId));
+            await _context.SaveChangesAsync();
+            TestHelper.SetCaller(_controller, user1.UserId);
 
             var result = await _controller.GetAll();
             Assert.That(result.Result, Is.TypeOf<OkObjectResult>());
@@ -46,6 +53,8 @@ namespace spllitzy_dotnet_tests
         [Test]
         public async Task GetAllUsers_WithNoUsers_ShouldReturnEmptyList()
         {
+            TestHelper.SetCaller(_controller, 99999);
+
             var result = await _controller.GetAll();
             Assert.That(result.Result, Is.TypeOf<OkObjectResult>());
             var okResult = (OkObjectResult)result.Result;

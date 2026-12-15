@@ -42,7 +42,7 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
         console.log('Received 401 Unauthorized, attempting token refresh...');
         
         // Try to refresh the token
-        return tokenRefreshService.refreshTokenManually().pipe(
+        return tokenRefreshService.refreshTokenManually(token).pipe(
           switchMap(response => {
             if (response.accessToken) {
               // Update token in storage

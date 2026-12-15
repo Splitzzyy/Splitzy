@@ -10,12 +10,12 @@ public static class ExpenseSimplifier
         while (true)
         {
             var creditor = netBalances
-                .Where(x => x.Value > 0.01m)
+                .Where(x => x.Value > 0)
                 .OrderByDescending(x => x.Value)
                 .FirstOrDefault();
 
             var debtor = netBalances
-                .Where(x => x.Value < -0.01m)
+                .Where(x => x.Value < 0)
                 .OrderBy(x => x.Value)
                 .FirstOrDefault();
 
@@ -26,6 +26,10 @@ public static class ExpenseSimplifier
 
             // Normalize the amount BEFORE updating balances
             amount = Helper.Normalize(amount);
+
+            // Balances are stored in paise; anything below half a paisa is not a debt (and would never shrink)
+            if (amount == 0)
+                break;
 
             netBalances[creditor.Key] = Helper.Normalize(netBalances[creditor.Key] - amount);
             netBalances[debtor.Key] = Helper.Normalize(netBalances[debtor.Key] + amount);

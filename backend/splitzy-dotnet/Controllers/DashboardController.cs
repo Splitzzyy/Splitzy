@@ -6,7 +6,6 @@ using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using splitzy_dotnet.Services.Interfaces;
-using splitzy_dotnet.Templates;
 
 namespace splitzy_dotnet.Controllers
 {
@@ -17,12 +16,14 @@ namespace splitzy_dotnet.Controllers
     public class DashboardController : ControllerBase
     {
         private readonly SplitzyContext _context;
-        private readonly IEmailService _emailService;
+        private readonly IMessageProducer _messageProducer;
+        private readonly ILogger<DashboardController> _logger;
 
-        public DashboardController(SplitzyContext context, IEmailService emailService)
+        public DashboardController(SplitzyContext context, IMessageProducer messageProducer, ILogger<DashboardController> logger)
         {
             _context = context;
-            _emailService = emailService;
+            _messageProducer = messageProducer;
+            _logger = logger;
         }
 
         /// <summary>
@@ -69,42 +70,11 @@ namespace splitzy_dotnet.Controllers
                 .Where(u => relevantUserIds.Contains(u.UserId))
                 .ToDictionaryAsync(u => u.UserId, u => u.Name);
 
-            // Run simplifier per group and aggregate globally
-            var oweToMap = new Dictionary<int, decimal>();
-            var owedFromMap = new Dictionary<int, decimal>();
-
-            foreach (var group in allGroupBalances.GroupBy(b => b.GroupId))
-            {
-                var netMap = group.ToDictionary(b => b.UserId, b => b.NetBalance);
-                var settlements = ExpenseSimplifier.Simplify(netMap);
-
-                foreach (var s in settlements)
-                {
-                    if (s.FromUser == userId)
-                    {
-                        if (!oweToMap.ContainsKey(s.ToUser)) oweToMap[s.ToUser] = 0;
-                        oweToMap[s.ToUser] += s.Amount;
-                    }
-                    else if (s.ToUser == userId)
-                    {
-                        if (!owedFromMap.ContainsKey(s.FromUser)) owedFromMap[s.FromUser] = 0;
-                        owedFromMap[s.FromUser] += s.Amount;
-                    }
-                }
-            }
-
-            // Net out people who appear in both maps (owe each other across different groups)
-            var allPeople = oweToMap.Keys.Union(owedFromMap.Keys).ToList();
-
             var oweTo = new List<PersonAmount>();
             var owedFrom = new List<PersonAmount>();
 
-            foreach (var personId in allPeople)
+            foreach (var (personId, net) in NetWithEachPerson(userId, allGroupBalances))
             {
-                decimal fromThem = owedFromMap.GetValueOrDefault(personId, 0);
-                decimal toThem = oweToMap.GetValueOrDefault(personId, 0);
-                decimal net = fromThem - toThem;
-
                 if (net > 0)
                     owedFrom.Add(new PersonAmount { Id = personId, Name = users[personId], Amount = net });
                 else if (net < 0)
@@ -141,6 +111,31 @@ namespace splitzy_dotnet.Controllers
             });
         }
 
+        /// <summary>
+        /// What each person owes the user (positive) or is owed by the user (negative), netted across all
+        /// groups: debts are simplified per group, then summed per person.
+        /// </summary>
+        /// <param name="balances">Balances of every member of the user's groups.</param>
+        private static Dictionary<int, decimal> NetWithEachPerson(int userId, IEnumerable<GroupBalance> balances)
+        {
+            var net = new Dictionary<int, decimal>();
+
+            foreach (var group in balances.GroupBy(b => b.GroupId))
+            {
+                var netMap = group.ToDictionary(b => b.UserId, b => b.NetBalance);
+
+                foreach (var s in ExpenseSimplifier.Simplify(netMap))
+                {
+                    if (s.FromUser == userId)
+                        net[s.ToUser] = net.GetValueOrDefault(s.ToUser) - s.Amount;
+                    else if (s.ToUser == userId)
+                        net[s.FromUser] = net.GetValueOrDefault(s.FromUser) + s.Amount;
+                }
+            }
+
+            return net;
+        }
+
 
         /// <summary>
         /// Gets recent activity (expenses and logs) for a specific user.
@@ -159,36 +154,41 @@ namespace splitzy_dotnet.Controllers
                     .Select(gm => gm.GroupId)
                     .ToListAsync();
 
+                // Only the columns the feed shows: no tracked entities, no user rows
                 var expenses = await _context.Expenses
-                    .Include(e => e.ExpenseSplits)
-                    .Include(e => e.Group)
                     .Where(e => groupIds.Contains(e.GroupId))
                     .OrderByDescending(e => e.CreatedAt)
                     .Take(20)
+                    .Select(e => new
+                    {
+                        e.PaidByUserId,
+                        e.Amount,
+                        e.Name,
+                        e.CreatedAt,
+                        GroupName = e.Group.Name,
+                        PayerName = e.PaidByUser.Name,
+                        UserSplit = e.ExpenseSplits.Where(s => s.UserId == userId).Select(s => (decimal?)s.OwedAmount).FirstOrDefault(),
+                        UserPaid = e.Payers.Where(p => p.UserId == userId).Select(p => (decimal?)p.PaidAmount).FirstOrDefault()
+                    })
                     .ToListAsync();
 
                 var activities = new List<RecentActivityDTO>();
 
                 foreach (var expense in expenses)
                 {
-                    var payerName = await _context.Users
-                        .Where(u => u.UserId == expense.PaidByUserId)
-                        .Select(u => u.Name)
-                        .FirstOrDefaultAsync() ?? "Someone";
+                    var payerName = expense.PayerName ?? "Someone";
 
-                    var userSplit = expense.ExpenseSplits
-                        .FirstOrDefault(s => s.UserId == userId)?.OwedAmount ?? 0;
+                    var userSplit = expense.UserSplit ?? 0;
 
-                    var impactAmount = expense.PaidByUserId == userId
-                        ? expense.Amount - userSplit
-                        : -userSplit;
+                    // What the caller paid (any of several payers) minus their share
+                    var impactAmount = (expense.UserPaid ?? 0) - userSplit;
 
                     activities.Add(new RecentActivityDTO
                     {
                         Actor = expense.PaidByUserId == userId ? "You" : payerName,
                         Action = "added",
                         ExpenseName = expense.Name,
-                        GroupName = expense.Group?.Name ?? "",
+                        GroupName = expense.GroupName ?? "",
                         CreatedAt = expense.CreatedAt ?? DateTime.MinValue,
                         Impact = new ActivityImpact
                         {
@@ -202,14 +202,21 @@ namespace splitzy_dotnet.Controllers
                     .Where(a => groupIds.Contains(a.GroupId))
                     .OrderByDescending(a => a.CreatedAt)
                     .Take(20)
+                    .Select(a => new
+                    {
+                        a.UserId,
+                        a.ActionType,
+                        a.Description,
+                        a.CreatedAt,
+                        a.Amount,
+                        GroupName = a.Group.Name,
+                        UserName = a.User.Name
+                    })
                     .ToListAsync();
 
                 foreach (var log in logs)
                 {
-                    var groupName = await _context.Groups
-                        .Where(g => g.GroupId == log.GroupId)
-                        .Select(g => g.Name)
-                        .FirstOrDefaultAsync() ?? "";
+                    var groupName = log.GroupName ?? "";
 
                     bool isAlreadyAdded = activities.Any(a =>
                         a.Action == "added" &&
@@ -222,10 +229,7 @@ namespace splitzy_dotnet.Controllers
 
                     string actorName = log.UserId == userId
                         ? "You"
-                        : await _context.Users
-                            .Where(u => u.UserId == log.UserId)
-                            .Select(u => u.Name)
-                            .FirstOrDefaultAsync() ?? "Someone";
+                        : log.UserName ?? "Someone";
 
                     activities.Add(new RecentActivityDTO
                     {
@@ -262,12 +266,12 @@ namespace splitzy_dotnet.Controllers
         }
 
         /// <summary>
-        /// Sends a reminder email to a user who owes a payment within a group.
+        /// Sends a reminder email to someone who owes the caller money.
         /// </summary>
-        /// <remarks>This endpoint validates that the specified users and group exist and that a payment
-        /// is actually owed before sending a reminder email. No email is sent if the debt does not exist or the data is
-        /// invalid.</remarks>
-        /// <param name="request">The reminder request containing the group and user information for the payment reminder. Cannot be null.</param>
+        /// <remarks>The caller must be the person owed (<c>OwedToUserId</c>). The debt is recomputed on the
+        /// server exactly as the dashboard shows it, and the reminder states that amount, not the one in the
+        /// request. No email is sent when nothing is owed.</remarks>
+        /// <param name="request">The reminder request containing the debtor and creditor. Cannot be null.</param>
         /// <returns>An IActionResult indicating the outcome of the reminder operation. Returns a success message if the reminder
         /// is sent; otherwise, returns a message describing why the reminder was not sent.</returns>
         [HttpPost("reminder")]
@@ -278,6 +282,15 @@ namespace splitzy_dotnet.Controllers
             {
                 return BadRequest(new { success = false, message = "Invalid request data" });
             }
+
+            int userId = HttpContext.GetCurrentUserId();
+
+            if (request.OwedToUserId != userId)
+                return StatusCode(StatusCodes.Status403Forbidden,
+                    new { success = false, message = "You can only send reminders for money owed to you" });
+
+            if (request.OwedUserId == userId)
+                return BadRequest(new { success = false, message = "Invalid request data" });
 
             var users = await _context.Users
                 .Where(u => u.UserId == request.OwedUserId || u.UserId == request.OwedToUserId)
@@ -293,17 +306,35 @@ namespace splitzy_dotnet.Controllers
             if (string.IsNullOrWhiteSpace(owedUser.Email))
                 return BadRequest(new { success = false, message = "No email address found" });
 
+            // Same numbers as the dashboard: balances of every member of the caller's groups
+            var groupIds = _context.GroupMembers
+                .Where(gm => gm.UserId == userId)
+                .Select(gm => gm.GroupId);
+
+            var balances = await _context.GroupBalances
+                .AsNoTracking()
+                .Where(b => groupIds.Contains(b.GroupId))
+                .ToListAsync();
+
+            var amountOwed = NetWithEachPerson(userId, balances).GetValueOrDefault(request.OwedUserId);
+
+            if (amountOwed <= 0)
+                return BadRequest(new { success = false, message = "This person does not owe you anything" });
+
             try
             {
-                var html = new ReminderTemplate().Build(owedUser.Name, request.Amount, owedToUser.Name);
-                var subject = $"Reminder: You owe ₹{request.Amount:N2} to {owedToUser.Name}";
+                await _messageProducer.SendMessageAsync(new EmailMessage
+                {
+                    ToEmail = owedUser.Email,
+                    TemplateType = "Reminder",
+                    Payload = new { UserName = owedUser.Name, Amount = amountOwed, OwedTo = owedToUser.Name }
+                });
 
-                await _emailService.SendAsync(owedUser.Email, subject, html);
-
-                return Ok(new { success = true, message = "Reminder sent", amount = request.Amount });
+                return Ok(new { success = true, message = "Reminder sent", amount = amountOwed });
             }
-            catch
+            catch (Exception ex)
             {
+                _logger.LogError(ex, "Failed to queue reminder. OwedUserId={OwedUserId}", request.OwedUserId);
                 return StatusCode(500, new { success = false, message = "Failed to send reminder" });
             }
         }

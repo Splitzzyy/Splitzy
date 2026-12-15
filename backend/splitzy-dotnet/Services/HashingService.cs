@@ -1,24 +1,51 @@
-﻿using System.Security.Cryptography;
+﻿using Microsoft.AspNetCore.Identity;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace splitzy_dotnet.Services
 {
+    /// <summary>
+    /// Password hashing with ASP.NET Core's PasswordHasher (salted PBKDF2). Hashes stored before it
+    /// (unsalted SHA-256) still verify, and are reported as needing a rehash so login can upgrade them.
+    /// </summary>
     public class HashingService
     {
-        public static string HashPassword(string password)
-        {
-            using (var sha256 = SHA256.Create())
-            {
-                byte[] passwordBytes = Encoding.UTF8.GetBytes(password);
-                byte[] hashedBytes = sha256.ComputeHash(passwordBytes);
-                return Convert.ToBase64String(hashedBytes);
-            }
-        }
+        private static readonly PasswordHasher<object> Hasher = new();
+        private static readonly object NoUser = new();
 
-        public static bool VerifyPassword(string password, string hashedPassword)
+        public static string HashPassword(string password) => Hasher.HashPassword(NoUser, password);
+
+        public static bool VerifyPassword(string password, string hashedPassword) =>
+            VerifyPassword(password, hashedPassword, out _);
+
+        /// <param name="needsRehash">True when the password matched a legacy or outdated hash: store
+        /// <see cref="HashPassword"/> of it to upgrade.</param>
+        public static bool VerifyPassword(string password, string hashedPassword, out bool needsRehash)
         {
-            string hashedInput = HashPassword(password);
-            return hashedInput == hashedPassword;
+            needsRehash = false;
+
+            byte[] decoded;
+            try
+            {
+                decoded = Convert.FromBase64String(hashedPassword);
+            }
+            catch (FormatException)
+            {
+                return false; // not a hash, e.g. the Guid stored for Google sign-ups before #188
+            }
+
+            // Legacy unsalted SHA-256: exactly 32 bytes (PasswordHasher output is never that short)
+            if (decoded.Length == SHA256.HashSizeInBytes)
+            {
+                var matches = CryptographicOperations.FixedTimeEquals(
+                    SHA256.HashData(Encoding.UTF8.GetBytes(password)), decoded);
+                needsRehash = matches;
+                return matches;
+            }
+
+            var result = Hasher.VerifyHashedPassword(NoUser, hashedPassword, password);
+            needsRehash = result == PasswordVerificationResult.SuccessRehashNeeded;
+            return result != PasswordVerificationResult.Failed;
         }
     }
 }

@@ -4,6 +4,7 @@ import { RouterModule, Router } from '@angular/router';
 import { SplitzService } from '../services/splitz.service';
 import { LoaderComponent } from '../loader/loader.component';
 import { GroupModalComponent } from '../../splitz/dashboard/group-modal/group-modal.component';
+import { apiErrorMessage } from '../utils/api-error.util';
 
 export interface Group {
   groupId: number;
@@ -83,7 +84,7 @@ export class AllGroupsComponent implements OnInit {
       },
       error: (error: any) => {
         console.error('Error creating group:', error);
-        this.splitzService.show('Failed to create group. Please try again.', 'error');
+        this.splitzService.show(apiErrorMessage(error, 'Failed to create group. Please try again.'), 'error');
       }
     });
   }

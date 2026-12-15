@@ -8,6 +8,7 @@ import { SettleupComponent } from '../settleup/settleup.component';
 import { AddMemberModalComponent } from '../add-member-modal/add-member-modal.component';
 import { LoaderComponent } from '../../loader/loader.component';
 import { ConfirmationModalComponent } from '../confirmation-modal/confirmation-modal.component';
+import { apiErrorMessage } from '../../utils/api-error.util';
 
 export interface Group {
   id: number;
@@ -235,7 +236,10 @@ export class GroupsComponent implements OnInit {
           this.splitzService.show('Expense saved offline. Will sync automatically.', 'info');
         }
       },
-      error: (error) => console.error('Error saving expense:', error)
+      error: (error) => {
+        console.error('Error saving expense:', error);
+        this.splitzService.show(apiErrorMessage(error, 'Failed to add expense. Please try again.'), 'error');
+      }
     });
   }
 
@@ -244,10 +248,18 @@ export class GroupsComponent implements OnInit {
     this.splitzService.onUpdateExpense(expense).subscribe({
       next: () => {
         this.splitzService.show('Expense Updated Successfully!', 'success');
+        this.expenseDetailsCache.delete(expense.expenseId);
         this.fetchGroupData(this.groupId);
       },
       error: (error) => {
-        this.splitzService.show(error.error, 'error');
+        if (error?.status === 409) {
+          // Several payers stored, and the edit sent none (e.g. opened before they were added): start from fresh data
+          this.splitzService.show('This expense has several payers. Reopen it to edit.', 'error');
+          this.expenseDetailsCache.delete(expense.expenseId);
+          this.fetchGroupData(this.groupId);
+          return;
+        }
+        this.splitzService.show(apiErrorMessage(error, 'Failed to update expense'), 'error');
         console.error('Error updating expense', error.error);
       }
     });
@@ -330,7 +342,7 @@ export class GroupsComponent implements OnInit {
         this.expandedExpenseMenu = null;
         this.fetchGroupData(this.groupId);
       },
-      error: () => this.splitzService.show('Failed to delete expense', 'error')
+      error: (error) => this.splitzService.show(apiErrorMessage(error, 'Failed to delete expense'), 'error')
     });
   }
 
@@ -396,6 +408,24 @@ export class GroupsComponent implements OnInit {
   getExpenseSplits(expenseId: number): any[] {
     return this.expenseDetailsCache.get(expenseId)?.splits || [];
   }
+
+  /** Every payer of the expense, when several paid (one payer is already shown on the row). */
+  getExpensePayers(expenseId: number): any[] {
+    const payments: any[] = this.expenseDetailsCache.get(expenseId)?.payments || [];
+    return payments.length > 1 ? payments : [];
+  }
+
+  /** "Paid by" on a list row: the primary payer, plus how many others paid. */
+  paidByLabel(expense: { paidBy: string; payerCount?: number }): string {
+    const others = (expense.payerCount ?? 1) - 1;
+    return this.formatName(expense.paidBy) + (others > 0 ? ` +${others}` : '');
+  }
+
+  /** "Paid By" in the CSV export: the primary payer +N, the same whichever rows are expanded. */
+  csvPaidBy(expense: { paidBy: string; payerCount?: number }): string {
+    const others = (expense.payerCount ?? 1) - 1;
+    return (expense.paidBy || '') + (others > 0 ? ` +${others}` : '');
+  }
   closeExpenseMenu(): void {
     this.expandedExpenseMenu = null;
     this.expandedExpenseOverview = null;
@@ -450,7 +480,7 @@ export class GroupsComponent implements OnInit {
     const rows = this.expenses.map(expense => {
       const date = new Date(expense.createdAt + 'Z').toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
       const name = `"${(expense.name || '').replace(/"/g, '""')}"`;
-      const paidBy = `"${(expense.paidBy || '').replace(/"/g, '""')}"`;
+      const paidBy = `"${this.csvPaidBy(expense).replace(/"/g, '""')}"`;
       return [date, name, expense.amount, paidBy, expense.youOwe, expense.youLent].join(',');
     });
 
@@ -458,7 +488,8 @@ export class GroupsComponent implements OnInit {
     const csvContent = [headers.join(','), ...rows].join('\n');
 
     // Create a Blob and trigger download
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    // BOM: without it Excel reads the UTF-8 file as ANSI and garbles non-ASCII names
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);

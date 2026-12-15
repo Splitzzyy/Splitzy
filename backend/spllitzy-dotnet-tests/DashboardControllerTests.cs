@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 using Moq;
 using splitzy_dotnet.Controllers;
 using splitzy_dotnet.Models;
@@ -11,14 +12,14 @@ namespace spllitzy_dotnet_tests
     {
         private SplitzyContext _context;
         private DashboardController _controller;
-        private Mock<IEmailService> _mockEmailService;
+        private Mock<IMessageProducer> _mockMessageProducer;
 
         [SetUp]
         public void Setup()
         {
             _context = TestHelper.CreateTestContext();
-            _mockEmailService = new Mock<IEmailService>();
-            _controller = new DashboardController(_context, _mockEmailService.Object);
+            _mockMessageProducer = new Mock<IMessageProducer>();
+            _controller = new DashboardController(_context, _mockMessageProducer.Object, new Mock<ILogger<DashboardController>>().Object);
         }
 
         [TearDown]

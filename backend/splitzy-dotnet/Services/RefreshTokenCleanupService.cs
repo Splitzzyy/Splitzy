@@ -18,15 +18,26 @@ namespace splitzy_dotnet.Services
             _logger = logger;
         }
 
+        /// <summary>How long a rotated token is kept after its rotation, so presenting it again is recognised as reuse.</summary>
+        public static readonly TimeSpan RotatedRetention = TimeSpan.FromDays(30);
+
+        /// <summary>
+        /// Active tokens go once expired. Rotated (revoked) tokens expire at rotation and stay <see cref="RotatedRetention"/>
+        /// longer, so AuthController.Refresh can still detect reuse.
+        /// </summary>
+        // ponytail: one row per refresh kept 30 days; shorten RotatedRetention if the table grows too big
+        public static System.Linq.Expressions.Expression<Func<RefreshToken, bool>> IsRemovable(DateTime now)
+        {
+            var rotatedBefore = now - RotatedRetention;
+            return t => t.ExpiresAt < rotatedBefore || (!t.IsRevoked && t.ExpiresAt < now);
+        }
+
         public async Task CleanupAsync(CancellationToken cancellationToken = default)
         {
             var now = DateTime.UtcNow;
 
             var deleted = await _db.RefreshTokens
-                .Where(t =>
-                    t.ExpiresAt < now ||
-                    (t.IsRevoked)
-                )
+                .Where(IsRemovable(now))
                 .ExecuteDeleteAsync(cancellationToken);
 
             _logger.LogInformation(

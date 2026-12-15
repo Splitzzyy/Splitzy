@@ -25,7 +25,10 @@ namespace splitzy_dotnet.Controllers
         [Idempotent]
         public async Task<IActionResult> SettleUp([FromBody] SettleUpDTO dto)
         {
-            if (dto.Amount <= 0)
+            // Same rounding as expenses (paise, half away from zero), applied before any check
+            var amount = Helper.Normalize(dto.Amount);
+
+            if (amount <= 0)
                 return BadRequest("Invalid amount");
 
             if (dto.PaidByUserId == dto.PaidToUserId)
@@ -74,15 +77,12 @@ namespace splitzy_dotnet.Controllers
                 receiver.NetBalance
             );
 
-            if (dto.Amount > maxAllowed)
+            if (amount > maxAllowed)
                 return BadRequest($"Maximum allowed settlement is {maxAllowed}");
 
-            // Normalize amount
-            var amount = Math.Round(dto.Amount, 2);
-
             // Apply settlement
-            payer.NetBalance = Math.Round(payer.NetBalance + amount, 2);
-            receiver.NetBalance = Math.Round(receiver.NetBalance - amount, 2);
+            payer.NetBalance = Helper.Normalize(payer.NetBalance + amount);
+            receiver.NetBalance = Helper.Normalize(receiver.NetBalance - amount);
 
             _context.Settlements.Add(new Settlement
             {
