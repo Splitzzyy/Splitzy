@@ -78,6 +78,8 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 durable: true,
                 exclusive: false,
                 autoDelete: false,
+                // ponytail: the value is used as milliseconds despite its name; renaming it or changing the TTL
+                // means deleting the existing queue first (RabbitMQ rejects redeclaring with other arguments)
                 arguments: new Dictionary<string, object?>
                 {
                 { "x-message-ttl", _config.Messaging.RetryDelayTimeoutSeconds },
@@ -131,11 +133,26 @@ namespace splitzy_dotnet.Services.BackgroundServices
             }
         }
 
+        /// <summary>
+        /// Where a failed message goes: the retry queue (it waits there for the queue's TTL, then dead-letters back
+        /// to the main queue), or the dead-letter queue once <c>MaxRetryCount</c> is reached or it cannot be read.
+        /// Without a retry queue configured, retries go straight back to the main queue.
+        /// </summary>
+        public static string NextQueue(EmailMessage? emailEvent, MessagingSettings messaging)
+        {
+            if (emailEvent is null || emailEvent.RetryCount >= messaging.MaxRetryCount)
+                return messaging.DeadLetterQueue;
+
+            return string.IsNullOrEmpty(messaging.RetryQueue) ? messaging.MainQueue : messaging.RetryQueue;
+        }
+
         private async Task HandleRetryOrDeadQueue(
             EmailMessage? emailEvent,
             ReadOnlyMemory<byte> originalBody)
         {
-            if (emailEvent is null || emailEvent.RetryCount >= _config.Messaging.MaxRetryCount)
+            var target = NextQueue(emailEvent, _config.Messaging);
+
+            if (emailEvent is null || target == _config.Messaging.DeadLetterQueue)
             {
                 _logger.LogWarning("Email moved to DEAD queue");
 
@@ -162,7 +179,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
 
             await _channel!.BasicPublishAsync(
                 exchange: "",
-                routingKey: _config.Messaging.MainQueue,
+                routingKey: target,
                 body: retryBody
             );
         }

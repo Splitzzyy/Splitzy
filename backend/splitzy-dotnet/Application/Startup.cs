@@ -33,6 +33,36 @@ namespace splitzy_dotnet.Application
             _env = env;
         }
 
+        /// <summary>
+        /// Takes the client IP and scheme from X-Forwarded-For/-Proto only when the request comes from a private
+        /// network (the ingress or reverse proxy in front of the API). A client that reaches the API directly
+        /// cannot pick its own IP, which the rate limits are keyed on.
+        /// </summary>
+        // ponytail: trusts every private network; list the proxy's exact address if one ever sits on a public IP
+        public static void ConfigureForwardedHeaders(ForwardedHeadersOptions options)
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            foreach (var network in new[]
+                     {
+                         "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7",
+                         // The same IPv4 ranges as dual-stack sockets report them
+                         "::ffff:10.0.0.0/104", "::ffff:172.16.0.0/108", "::ffff:192.168.0.0/112"
+                     })
+            {
+                options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
+            }
+        }
+
+        /// <summary>Swagger, everywhere except Production.</summary>
+        public static void UseApiDocs(WebApplication app)
+        {
+            if (app.Environment.IsProduction())
+                return;
+
+            app.UseSwagger();
+            app.UseSwaggerUI();
+        }
+
         /// <summary>Rate limit policies, named in the controllers' [EnableRateLimiting] attributes.</summary>
         public static void ConfigureRateLimits(RateLimiterOptions options)
         {
@@ -97,17 +127,11 @@ namespace splitzy_dotnet.Application
             // ============================
             // Forwarded Headers (fixes ClientIp showing ::1 behind nginx/proxy)
             // ============================
-            services.Configure<ForwardedHeadersOptions>(options =>
-            {
-                options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-                // Clear default networks to trust all proxies, or restrict to specific IPs:
-                options.KnownIPNetworks.Clear();
-                options.KnownProxies.Clear();
-            });
+            services.Configure<ForwardedHeadersOptions>(ConfigureForwardedHeaders);
 
             // Core services
             services.AddScoped<IEmailService, EMailService>();
-            services.AddScoped<IMessageProducer, RabbitMqProducer>();
+            services.AddSingleton<IMessageProducer, RabbitMqProducer>();
             services.AddScoped<IJWTService, JWTService>();
             services.AddScoped<IRefreshTokenCleanupService, RefreshTokenCleanupService>();
             services.AddHostedService<EmailConsumer>();
@@ -388,8 +412,7 @@ namespace splitzy_dotnet.Application
             // 6. Remaining middleware pipeline
             // ============================
             app.UseStatusCodePages();
-            app.UseSwagger();
-            app.UseSwaggerUI();
+            UseApiDocs(app);
             app.UseHttpsRedirection();
             app.UseRateLimiter();
 

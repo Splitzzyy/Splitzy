@@ -1,3 +1,4 @@
+using splitzy_dotnet.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -231,6 +232,18 @@ namespace spllitzy_dotnet_tests
             Assert.That(user.IsRegistered, Is.True);
             Assert.That(user.IsEmailVerified, Is.True);
             _mockMessageProducer.Verify(x => x.SendMessageAsync(It.Is<EmailMessage>(m => m.TemplateType == "WelcomeGoogle")), Times.Once);
+        }
+
+        [Test]
+        public async Task UpsertGoogleUser_StoresARealPasswordHash_ThatNoPasswordMatches()
+        {
+            var user = await _controller.UpsertGoogleUserAsync("new@example.com", "New");
+
+            // A PasswordHasher (v3, PBKDF2) hash of a random secret, not a bare Guid
+            Assert.That(Guid.TryParse(user.PasswordHash, out _), Is.False);
+            Assert.That(Convert.FromBase64String(user.PasswordHash!)[0], Is.EqualTo(0x01));
+            Assert.That(HashingService.VerifyPassword(user.PasswordHash!, user.PasswordHash!, out _), Is.False);
+            Assert.That(HashingService.VerifyPassword("", user.PasswordHash!, out _), Is.False);
         }
 
         [Test]

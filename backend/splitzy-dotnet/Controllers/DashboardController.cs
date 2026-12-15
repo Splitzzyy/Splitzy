@@ -157,6 +157,7 @@ namespace splitzy_dotnet.Controllers
                 var expenses = await _context.Expenses
                     .Include(e => e.ExpenseSplits)
                     .Include(e => e.Group)
+                    .Include(e => e.PaidByUser)
                     .Where(e => groupIds.Contains(e.GroupId))
                     .OrderByDescending(e => e.CreatedAt)
                     .Take(20)
@@ -166,10 +167,7 @@ namespace splitzy_dotnet.Controllers
 
                 foreach (var expense in expenses)
                 {
-                    var payerName = await _context.Users
-                        .Where(u => u.UserId == expense.PaidByUserId)
-                        .Select(u => u.Name)
-                        .FirstOrDefaultAsync() ?? "Someone";
+                    var payerName = expense.PaidByUser?.Name ?? "Someone";
 
                     var userSplit = expense.ExpenseSplits
                         .FirstOrDefault(s => s.UserId == userId)?.OwedAmount ?? 0;
@@ -194,6 +192,8 @@ namespace splitzy_dotnet.Controllers
                 }
 
                 var logs = await _context.ActivityLogs
+                    .Include(a => a.Group)
+                    .Include(a => a.User)
                     .Where(a => groupIds.Contains(a.GroupId))
                     .OrderByDescending(a => a.CreatedAt)
                     .Take(20)
@@ -201,10 +201,7 @@ namespace splitzy_dotnet.Controllers
 
                 foreach (var log in logs)
                 {
-                    var groupName = await _context.Groups
-                        .Where(g => g.GroupId == log.GroupId)
-                        .Select(g => g.Name)
-                        .FirstOrDefaultAsync() ?? "";
+                    var groupName = log.Group?.Name ?? "";
 
                     bool isAlreadyAdded = activities.Any(a =>
                         a.Action == "added" &&
@@ -217,10 +214,7 @@ namespace splitzy_dotnet.Controllers
 
                     string actorName = log.UserId == userId
                         ? "You"
-                        : await _context.Users
-                            .Where(u => u.UserId == log.UserId)
-                            .Select(u => u.Name)
-                            .FirstOrDefaultAsync() ?? "Someone";
+                        : log.User?.Name ?? "Someone";
 
                     activities.Add(new RecentActivityDTO
                     {

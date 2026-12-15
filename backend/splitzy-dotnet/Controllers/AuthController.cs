@@ -1,4 +1,5 @@
-﻿using Google.Apis.Auth;
+﻿using System.Security.Cryptography;
+using Google.Apis.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -684,7 +685,8 @@ namespace splitzy_dotnet.Controllers
             user.Name = name;
             user.IsEmailVerified = true;
             user.IsRegistered = true;
-            user.PasswordHash = Guid.NewGuid().ToString();
+            // A real hash of a random secret nobody knows: password login fails until the user sets one via reset
+            user.PasswordHash = HashingService.HashPassword(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
 
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
