@@ -36,7 +36,8 @@ namespace spllitzy_dotnet_tests
         {
             var sql = Script();
 
-            var backfill = "INSERT INTO expense_payers (expense_id, user_id, paid_amount) SELECT expense_id, paid_by_user_id, amount FROM expenses";
+            // Only positive amounts: an older API accepted 0 or less, which would break the CHECK and fail the migration
+            var backfill = "INSERT INTO expense_payers (expense_id, user_id, paid_amount) SELECT expense_id, paid_by_user_id, amount FROM expenses WHERE amount > 0;";
             Assert.That(sql, Does.Contain(backfill));
             Assert.That(sql.IndexOf(backfill, StringComparison.Ordinal), Is.GreaterThan(sql.IndexOf("CREATE TABLE expense_payers", StringComparison.Ordinal)));
         }

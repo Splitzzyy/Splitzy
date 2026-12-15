@@ -41,10 +41,12 @@ namespace splitzy_dotnet.Migrations
                 table: "expense_payers",
                 column: "user_id");
 
-            // Every existing expense had one payer who paid it all
+            // Every existing expense had one payer who paid it all. Older APIs accepted amounts of 0 or less: those
+            // rows would break the paid_amount > 0 check and fail the whole migration, so they keep no payer row
+            // (ExpenseController.PayersOf falls back to the primary payer for them).
             migrationBuilder.Sql(
                 "INSERT INTO expense_payers (expense_id, user_id, paid_amount) " +
-                "SELECT expense_id, paid_by_user_id, amount FROM expenses WHERE paid_by_user_id IS NOT NULL;");
+                "SELECT expense_id, paid_by_user_id, amount FROM expenses WHERE amount > 0;");
         }
 
         /// <inheritdoc />
