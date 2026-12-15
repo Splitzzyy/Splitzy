@@ -1,6 +1,8 @@
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using MimeKit;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Services.Interfaces;
 
@@ -27,6 +29,15 @@ namespace splitzy_dotnet.Services
             message.Body = new BodyBuilder { HtmlBody = html }.ToMessageBody();
 
             using var smtp = new SmtpClient();
+            smtp.ServerCertificateValidationCallback = (_, _, chain, errors) =>
+            {
+                if (errors == SslPolicyErrors.None)
+                    return true;
+                if (!IsOnlyRevocationUnknown(errors, chain?.ChainStatus.Select(s => s.Status) ?? []))
+                    return false;
+                _logger.LogWarning("SMTP certificate revocation could not be checked (CRL unreachable); accepting the otherwise valid certificate");
+                return true;
+            };
 
             try
             {
@@ -46,5 +57,18 @@ namespace splitzy_dotnet.Services
                 await smtp.DisconnectAsync(true);
             }
         }
+
+        private const X509ChainStatusFlags RevocationUnknown =
+            X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.OfflineRevocation;
+
+        /// <summary>
+        /// Soft-fail revocation, like browsers: the SMTP certificate is accepted when its only problem is that its
+        /// revocation status couldn't be fetched (Gmail's certificates list only a CRL over plain HTTP, no OCSP).
+        /// A revoked, expired, untrusted or wrong-host certificate is still rejected.
+        /// </summary>
+        public static bool IsOnlyRevocationUnknown(SslPolicyErrors errors, IEnumerable<X509ChainStatusFlags> chainStatus) =>
+            errors == SslPolicyErrors.RemoteCertificateChainErrors
+            && chainStatus.Any()
+            && chainStatus.All(s => s != X509ChainStatusFlags.NoError && (s & ~RevocationUnknown) == 0);
     }
 }
