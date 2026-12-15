@@ -94,6 +94,22 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task Producer_BrokerDown_FailsThenConnectsOnTheNextMessage()
+        {
+            var (producer, factory, _) = Producer();
+            var connection = await factory.Object.CreateConnectionAsync();
+            factory.Reset();
+            factory.SetupSequence(f => f.CreateConnectionAsync(It.IsAny<CancellationToken>()))
+                   .ThrowsAsync(new RabbitMQ.Client.Exceptions.BrokerUnreachableException(new Exception("down")))
+                   .ReturnsAsync(connection);
+
+            await Assert.ThrowsAsync<RabbitMQ.Client.Exceptions.BrokerUnreachableException>(() => producer.SendMessageAsync(new { n = 1 }));
+            await producer.SendMessageAsync(new { n = 2 });
+
+            factory.Verify(f => f.CreateConnectionAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+        }
+
+        [Test]
         public void Producer_IsRegisteredAsSingleton()
         {
             var services = new ServiceCollection();
@@ -165,6 +181,43 @@ namespace spllitzy_dotnet_tests
             Assert.That(items.Select(a => a.GroupName), Is.All.EqualTo("Trip"));
         }
 
+        [Test]
+        public async Task RecentActivity_KeepsDedupeAndYou()
+        {
+            using var context = TestHelper.CreateTestContext();
+            var me = TestHelper.CreateTestUser("me@example.com", "Me");
+            var friend = TestHelper.CreateTestUser("friend@example.com", "Friend");
+            var group = TestHelper.CreateTestGroup("Flat");
+            context.AddRange(me, friend, group);
+            await context.SaveChangesAsync();
+            context.AddRange(
+                new GroupMember { GroupId = group.GroupId, UserId = me.UserId },
+                new GroupMember { GroupId = group.GroupId, UserId = friend.UserId });
+            var expense = new Expense
+            {
+                GroupId = group.GroupId, PaidByUserId = me.UserId, Name = "Rent", Amount = 100, SplitPer = "equal",
+                CreatedAt = DateTime.UtcNow.AddMinutes(-2)
+            };
+            expense.ExpenseSplits.Add(new ExpenseSplit { UserId = me.UserId, OwedAmount = 50 });
+            expense.ExpenseSplits.Add(new ExpenseSplit { UserId = friend.UserId, OwedAmount = 50 });
+            context.Add(expense);
+            context.AddRange(
+                // Same expense as the row above: must not be listed twice
+                new ActivityLog { GroupId = group.GroupId, UserId = me.UserId, ActionType = "AddExpense", Description = "Rent", CreatedAt = DateTime.UtcNow.AddMinutes(-2) },
+                new ActivityLog { GroupId = group.GroupId, UserId = friend.UserId, ActionType = "DeleteExpense", Description = "Snacks", CreatedAt = DateTime.UtcNow.AddMinutes(-1) });
+            await context.SaveChangesAsync();
+            context.ChangeTracker.Clear();
+
+            var controller = new DashboardController(context, Mock.Of<IMessageProducer>(), Mock.Of<ILogger<DashboardController>>());
+            TestHelper.SetCaller(controller, me.UserId);
+            var items = (List<RecentActivityDTO>)((OkObjectResult)await controller.GetRecentActivity()).Value!;
+
+            Assert.That(items, Has.Count.EqualTo(2));
+            Assert.That(items[0], Has.Property("Actor").EqualTo("Friend").And.Property("Action").EqualTo("deleted").And.Property("GroupName").EqualTo("Flat"));
+            Assert.That(items[1], Has.Property("Actor").EqualTo("You").And.Property("ExpenseName").EqualTo("Rent"));
+            Assert.That(items[1].Impact, Has.Property("Type").EqualTo("get_back").And.Property("Amount").EqualTo(50m));
+        }
+
         // ---------- OPS-1: forwarded headers only from private networks; no Swagger in Production ----------
 
         private static async Task<string> ClientIpSeen(string remoteIp, string forwardedFor)
@@ -193,6 +246,8 @@ namespace spllitzy_dotnet_tests
         [TestCase("192.168.1.10")]
         [TestCase("::ffff:10.89.0.4")]   // podman network, as a dual-stack socket reports it
         [TestCase("127.0.0.1")]
+        [TestCase("::1")]
+        [TestCase("::ffff:127.0.0.1")]
         public async Task ForwardedFor_FromPrivateProxy_GivesTheClientIp(string proxy)
         {
             Assert.That(await ClientIpSeen(proxy, "203.0.113.9"), Is.EqualTo("203.0.113.9"));
@@ -214,7 +269,11 @@ namespace spllitzy_dotnet_tests
             await using var app = builder.Build();
             Startup.UseApiDocs(app);
             await app.StartAsync();
-            return (await app.GetTestClient().GetAsync("/swagger/v1/swagger.json")).StatusCode;
+            var client = app.GetTestClient();
+            var ui = (await client.GetAsync("/swagger/index.html")).StatusCode;
+            var json = (await client.GetAsync("/swagger/v1/swagger.json")).StatusCode;
+            Assert.That(ui, Is.EqualTo(json), "UI and document should be on or off together");
+            return json;
         }
 
         [Test]
