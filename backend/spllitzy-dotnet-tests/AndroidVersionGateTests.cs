@@ -196,15 +196,46 @@ namespace spllitzy_dotnet_tests
             Assert.That((await Get("/api/Group/test", "18")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
         }
 
+        [Test]
+        public async Task BlockLog_StripsLineBreaksFromClientValues()
+        {
+            // CodeQL cs/log-forging: the header and path are client-controlled; a line break would forge a log entry
+            var recorder = new WarningRecorder();
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseTestServer();
+            builder.Configuration[AndroidVersionGate.ConfigKey] = "19";
+            builder.Logging.AddProvider(recorder);
+            await using var app = builder.Build();
+
+            app.UseAndroidVersionGate();
+            await app.StartAsync();
+            using var client = app.GetTestClient();
+            var request = new HttpRequestMessage(HttpMethod.Get, "/api/Group/test");
+            request.Headers.TryAddWithoutValidation(AndroidVersionGate.Header, "1\r\nFAKE");
+
+            Assert.That((int)(await client.SendAsync(request)).StatusCode, Is.EqualTo(StatusCodes.Status426UpgradeRequired));
+            var line = recorder.Infos.Single(i => i.StartsWith("Blocked Android"));
+            Assert.That(line, Does.Not.Contain("\r").And.Not.Contain("\n"));
+            Assert.That(line, Does.Contain("versionCode 1FAKE below"));
+        }
+
+        [TestCase(null, "")]
+        [TestCase("web", "web")]
+        [TestCase("a\r\nb\nc\r", "abc")]
+        public void ForLog_RemovesLineBreaks(string? value, string expected) =>
+            Assert.That(Helper.ForLog(value), Is.EqualTo(expected));
+
         private sealed class WarningRecorder : ILoggerProvider, ILogger
         {
             public readonly List<string> Warnings = new();
+            public readonly List<string> Infos = new();
             public ILogger CreateLogger(string categoryName) => this;
             public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
             public bool IsEnabled(LogLevel logLevel) => true;
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
             {
                 if (logLevel == LogLevel.Warning) lock (Warnings) Warnings.Add(formatter(state, exception));
+                if (logLevel == LogLevel.Information) lock (Infos) Infos.Add(formatter(state, exception));
             }
             public void Dispose() { }
         }
