@@ -80,7 +80,7 @@ namespace splitzy_dotnet.Extensions
         public static int BackfillExpensePayers(this SplitzyContext db)
         {
             var missing = db.Expenses
-                .Where(e => !e.Payers.Any())
+                .Where(e => e.Amount > 0 && !e.Payers.Any()) // paid_amount > 0 check: see AddExpensePayers
                 .Select(e => new ExpensePayer { ExpenseId = e.ExpenseId, UserId = e.PaidByUserId, PaidAmount = e.Amount })
                 .ToList();
 
