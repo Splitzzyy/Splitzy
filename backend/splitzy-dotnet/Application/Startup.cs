@@ -345,6 +345,9 @@ namespace splitzy_dotnet.Application
             //    Must run BEFORE LogEnrichmentMiddleware so context.User is populated
             // ============================
 
+            // Outdated Android builds get 426 before anything else, so they see the update screen, not a 401
+            app.UseAndroidVersionGate();
+
             app.UseCors("AllowFrontend");
             app.UseAuthentication();
             app.UseAuthorization();
