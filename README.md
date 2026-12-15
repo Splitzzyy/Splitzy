@@ -1,62 +1,75 @@
 <img width="3584" height="1184" alt="splitzy_github_banner_exact_logo" src="https://github.com/user-attachments/assets/9840e40d-797b-4d51-9924-34f2fcc803ee" />
 
-
 ## Overview
 
-Splitzy is a modern expense sharing platform that simplifies splitting bills and managing shared expenses with friends, roommates, and groups. Whether you're sharing dinner costs, splitting rent, or managing group travel expenses, Splitzy makes it easy to track who owes what and settle up seamlessly.
+Splitzy is an expense sharing app for friends, roommates and trips: add shared expenses to a group, see who owes whom, and settle up.
+
+- Web app: https://splitzy.aarshiv.in (this repository)
+- Android app: [Splitzzyy/splitzy-android-app](https://github.com/Splitzzyy/splitzy-android-app) (separate repository, same API)
 
 ## Features
 
-- **👥 Group Management**: Create and manage expense groups with multiple participants
-- **✉️ Invite by Email**: Add friends who haven't signed up yet; they can be part of expenses right away and keep everything when they join
-- **💸 Easy Expense Tracking**: Add expenses with customizable splitting options
-- **📊 Smart Calculations**: Automatic calculation of who owes whom and how much
-- **🔄 Multiple Split Types**:
-  - Equal splits
-  - Custom amounts
-  - Percentage-based splits
-  - Share-based splits
-- **📱 Responsive Design**: Works seamlessly on desktop and mobile devices
-- **💳 Settlement Tracking**: Keep track of payments and settle debts
-- **📈 Expense Analytics**: Visual insights into spending patterns
-- **🔐 Secure Authentication**: Safe and secure user authentication
-- **📸 Smart Receipt Scanning**: AI-powered OCR to automatically extract expense details from receipts
-- **📤 Export to Excel**: Download group expenses to CSV/Excel for offline records
-- **🔔 Smart Reminders**: Send gentle notifications to remind friends about pending settlements
-- **📧 Notifications**: Email reminders for pending expenses and settlements
+- **Groups**: create groups and add people by email
+- **Invite by email**: people without an account become members right away; when they sign up with that email they keep every expense and balance
+- **Expenses**: split equally or by exact amounts, with one or several payers; amounts are kept exact to the paisa
+- **Balances**: per group and across groups, with debts simplified
+- **Settle up**: record payments between members
+- **Reminders**: email a reminder to someone who owes you
+- **Receipt scanning** (web): reads the total and merchant from a receipt photo, in the browser (tesseract.js)
+- **Export** (web): download a group's expenses as CSV
+- **Activity feed** and a monthly spending chart per group
+- **Sign-in**: email and password (with email verification) or Google
 
-## Technology Stack
+## Repository layout
 
-| Component | Version | Details |
-|-----------|---------|---------|
-| **Backend** | .NET 10 (SDK 10.0.100+) | ASP.NET Core Web API |
-| **Frontend** | Angular 20.1.3 | Standalone Components |
-| **Database** | PostgreSQL | Relational DBMS |
-| **TypeScript** | 5.8.3 | Type Safety |
-| **Node.js** | 20+ | Build & Runtime |
-| **Authentication** | OAuth 2.0 | Identity Management |
-| **Containerization** | Docker | Deployment & Orchestration |
-| **CI/CD** | GitHub Actions | Automated Pipelines |
+| Path | What |
+|---|---|
+| [`backend/splitzy-dotnet`](backend/splitzy-dotnet) | ASP.NET Core API (.NET 10, EF Core, PostgreSQL, RabbitMQ). Setup, configuration and API notes in its [README](backend/splitzy-dotnet/Readme.md) |
+| [`backend/spllitzy-dotnet-tests`](backend/spllitzy-dotnet-tests) | NUnit tests for the API |
+| [`UI`](UI) | Angular 20 web app, served by nginx, which also forwards `/api/*` to the API. See its [README](UI/README.md) |
+| [`.github/workflows`](.github/workflows) | CI and deployment |
+| [`BETA.md`](BETA.md) | Beta environment: rules, test checklist, promotion to production |
 
-## Architecture
+## Technology
 
-### Backend Services
-- RESTful API built on ASP.NET Core 10
-- Entity Framework Core for data persistence (migrations applied at startup)
-- RabbitMQ queue for email notifications
-- JWT-based authentication with refresh token support
-- Comprehensive logging and error handling
+| Part | Stack |
+|---|---|
+| API | ASP.NET Core (.NET 10), Entity Framework Core 10 + Npgsql, Swagger (not in production) |
+| Database | PostgreSQL; migrations run when the API starts |
+| Email | RabbitMQ queue with retries and a dead-letter queue, sent over SMTP (MailKit) |
+| Auth | JWT access tokens, rotating refresh tokens (HttpOnly cookie on web, body on mobile), Google Sign-In |
+| Web | Angular 20 (standalone components), Tailwind CSS 4, TypeScript 5.8 |
+| Hosting | k3s cluster behind a Cloudflare Tunnel; images on Docker Hub |
+| CI/CD | GitHub Actions |
 
-### Frontend Application
-- Angular 20 with standalone components
-- Tailwind CSS for responsive UI
-- Service Worker for offline support
-- IndexedDB for client-side caching
+## Running locally
 
-### Data Storage
-- PostgreSQL with Entity Framework migrations
-- Normalized schema for financial data integrity
-- Audit logging for compliance
+Prerequisites: .NET 10 SDK, Node.js 20, PostgreSQL, RabbitMQ.
+
+```bash
+# API: configure Postgres, JWT keys, RabbitMQ and SMTP first (see backend README)
+cd backend/splitzy-dotnet
+dotnet run                                  # Swagger at /swagger
+
+# Tests
+dotnet test ../spllitzy-dotnet-tests
+
+# Web app
+cd ../../UI
+npm install
+npm start                                   # http://localhost:4200
+npx ng test --watch=false --browsers=ChromeHeadless
+```
+
+The web app calls the API at `apiBaseUrl` in `UI/src/environments/environment.ts`.
+
+## Security
+
+- Passwords hashed with PBKDF2 (ASP.NET Core `PasswordHasher`); older SHA-256 hashes are upgraded on login
+- Refresh tokens are stored hashed, rotated on every use, and reuse of a rotated token ends all of the user's sessions
+- Single-use password reset links; email verification before password login
+- Group data is only visible to group members; rate limits per client IP and per user
+- Idempotency keys on write endpoints, so retried requests are not applied twice
 
 ## Branching
 
@@ -66,59 +79,28 @@ All work merges into `beta` first. Only `beta` can be merged into `main`: the PR
 feature/fix branch ──PR──▶ beta ──PR (after testing)──▶ main ──▶ production
 ```
 
-## CI/CD Pipelines
+## CI/CD
 
-| Pipeline | Trigger | Purpose |
-|----------|---------|---------|
-| **PR Build** (`pr-build.yml`) | Pull requests to `main` and `beta` | Branch policy (only `beta` → `main`), backend build and tests, UI build |
-| **Build and Deploy** (`build_and_deploy.yml`) | Push to `main`, manual | Builds changed images with podman on the server and restarts their Quadlet units |
-| **Dev Deploy** (`ui-dev-deploy.yml`) | Push to `dev` / `grv/dev`, manual | Builds and restarts the dev web UI |
+| Workflow | Trigger | What it does |
+|---|---|---|
+| **PR Build Validation** (`pr-build.yml`) | Pull requests to `main` and `beta` | Branch policy (only `beta` → `main`); backend build and tests when `backend/` changed; UI build when `UI/` changed |
+| **Build and Deploy** (`build_and_deploy.yml`) | Push to `main`, or manual (`all` / `api` / `ui`) | Builds the changed images on the self-hosted runner `splitzy-build`, pushes them to Docker Hub (`rghvgrv/splitzy-api`, `rghvgrv/splitzy-ui`, tagged with the commit), then the runner `splitzy-deploy` runs `kubectl set image` in namespace `splitzy`. The API rolls out first (it applies migrations before it reports healthy), the UI after it; a failed rollout is undone |
+| **Dependabot Manual Trigger** (`dependabot-manual.yml`) | Manual | Asks Dependabot to recreate or rebase its open PRs |
 
-## Security
+Dependabot checks GitHub Actions, NuGet (`/backend`) and npm (`/UI`) weekly.
 
-- Industry-standard encryption for data at rest and in transit
-- OAuth 2.0 for secure authentication
-- Comprehensive audit logging for all transactions
-- Email verification for user accounts
+## Production
 
-## Deployment
+- `splitzy-ui`: nginx serving the Angular app and forwarding `/api/*` to the API; the site, the Android app and email links all use `splitzy.aarshiv.in`
+- `splitzy-api`: the ASP.NET Core API; `/health` (checks PostgreSQL) and Swagger are not reachable from outside
+- PostgreSQL and RabbitMQ in the cluster, reachable only by the API
 
-Rootless podman on a self-hosted server, with every container a systemd service defined as a Quadlet unit, reached through a Cloudflare Tunnel. A self-hosted GitHub Actions runner builds images locally and restarts the units with [`deploy/deploy.sh`](deploy/deploy.sh); the app units live in [`deploy/quadlet/`](deploy/quadlet/). Server setup, configuration and the domain migration are documented in [`deploy/README.md`](deploy/README.md).
+API settings (connection strings, keys, SMTP, `App:FrontendBaseUrl`, `AppVersion:AndroidMinimumVersionCode`) are described in the [backend README](backend/splitzy-dotnet/Readme.md#configuration).
 
-- `splitzy-ui`: nginx serving the Angular app and forwarding `/api/*` to the API
-- `splitzy-api`: ASP.NET Core API
-- `splitzy-ui-dev`: dev build of the web UI, deployed from the `dev` branch
-- PostgreSQL and RabbitMQ on an internal podman network shared only with the API
+## Support
 
-### Beta Environment
-- `beta` branch, served at https://splitzy-beta.aarshiv.in next to production
-- Own database (`splitzy_beta`, a copy of production) and RabbitMQ queues on the shared servers
-- Setup, testing checklist and promotion steps: [BETA.md](BETA.md)
-
-## Roadmap
-
-- [ ] Mobile application
-- [ ] Advanced analytics dashboard
-- [ ] Multi-currency support
-- [ ] Integration with payment systems
-- [ ] Recurring expense automation
-- [ ] Expense approval workflows
-
-## Support & Contribution
-
-**Issues & Bugs**: [GitHub Issues](https://github.com/Splitzzyy/Splitzy/issues)
-
-**Documentation**: [Wiki](https://github.com/Splitzzyy/Splitzy/wiki)
+Issues and bugs: [GitHub Issues](https://github.com/Splitzzyy/Splitzy/issues)
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## Acknowledgments
-
-- Inspired by Splitwise and similar expense sharing apps
-- Thanks to all contributors who have helped improve Splitzy
-
----
-
-⭐ If you find Splitzy helpful, please give it a star on GitHub!
+MIT, see [LICENSE](LICENSE).

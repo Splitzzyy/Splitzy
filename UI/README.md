@@ -1,59 +1,34 @@
-# Splitz1
+# Splitzy web app
 
-This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 19.0.2.
+Angular 20 (standalone components, Tailwind CSS 4) front end for the Splitzy API. In production it is served by nginx, which also forwards `/api/*` to the API, so the site and the API share one domain.
 
-## Development server
-
-To start a local development server, run:
+## Commands
 
 ```bash
-ng serve
+npm install
+npm start                                              # dev server on http://localhost:4200 (all interfaces)
+npm run build                                          # production build into dist/splitz1
+npx ng test --watch=false --browsers=ChromeHeadless    # unit tests (Karma + Jasmine)
 ```
 
-Once the server is running, open your browser and navigate to `http://localhost:4200/`. The application will automatically reload whenever you modify any of the source files.
+## Configuration
 
-## Code scaffolding
+- `src/environments/environment.ts`: API base URL (`apiBaseUrl`), endpoint paths, Google client ID, refresh timing. Used by `ng serve` and tests.
+- `src/environments/environment.prod.ts`: empty in git. The production build replaces `environment.ts` with it; the deploy workflow writes it from the `FRONTEND_ENV` secret (same shape, `production: true`, `apiBaseUrl: ''` so the browser calls `/api/...` on the domain that served the page). For a local production build, copy `environment.ts` into it and don't commit it.
+- `nginx.conf`: template rendered at container start. `API_UPSTREAM` (default `http://splitzy-api:8080`) is where `/api/*` goes.
+- `webpack.config.js`: production builds strip `console.log/info/warn/debug/trace` calls.
 
-Angular CLI includes powerful code scaffolding tools. To generate a new component, run:
+## Layout
 
-```bash
-ng generate component component-name
-```
+| Path | What |
+|---|---|
+| `src/app/app.routes.ts` | Routes; pages behind login sit under `layout/main-layout` |
+| `src/app/interceptors/` | Auth (bearer token, refresh on 401, one refresh at a time), request timeout, offline queue |
+| `src/app/splitz/services/` | `SplitzService` (API calls, toasts), token storage and refresh (shared across tabs with a Web Lock), API availability, receipt OCR |
+| `src/app/splitz/dashboard/` | Dashboard and the group page with the expense, group, member and settle-up modals |
+| `src/app/splitz/utils/` | Paise-exact split maths, API error messages, expense categories |
+| `src/app/testing/` | Test helpers |
 
-For a complete list of available schematics (such as `components`, `directives`, or `pipes`), run:
+## Docker
 
-```bash
-ng generate --help
-```
-
-## Building
-
-To build the project run:
-
-```bash
-ng build
-```
-
-This will compile your project and store the build artifacts in the `dist/` directory. By default, the production build optimizes your application for performance and speed.
-
-## Running unit tests
-
-To execute unit tests with the [Karma](https://karma-runner.github.io) test runner, use the following command:
-
-```bash
-ng test
-```
-
-## Running end-to-end tests
-
-For end-to-end (e2e) testing, run:
-
-```bash
-ng e2e
-```
-
-Angular CLI does not come with an end-to-end testing framework by default. You can choose one that suits your needs.
-
-## Additional Resources
-
-For more information on using the Angular CLI, including detailed command references, visit the [Angular CLI Overview and Command Reference](https://angular.dev/tools/cli) page.
+`docker build -t splitzy-ui .` builds the app (production configuration) and an nginx image serving it.

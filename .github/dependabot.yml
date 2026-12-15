@@ -53,21 +53,3 @@ updates:
       ui-all:
         patterns:
           - "*"
-
-  - package-ecosystem: "npm"
-    directory: "/Android"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-      timezone: "Asia/Kolkata"
-    open-pull-requests-limit: 1
-    labels:
-      - "dependencies"
-      - "android"
-    commit-message:
-      prefix: "build"
-    groups:
-      android-all:
-        patterns:
-          - "*"

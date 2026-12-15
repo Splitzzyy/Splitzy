@@ -1,107 +1,73 @@
-﻿# Splitzy .NET Backend
+﻿# Splitzy API
 
-Splitzy is a group expense management API built with ASP.NET Core (.NET 10) and Entity Framework Core, using PostgreSQL as the database. It supports JWT and Google authentication, groups, expenses, settlements and email notifications.
+ASP.NET Core API (.NET 10) behind the Splitzy web and Android apps: accounts, groups, expenses, balances, settlements and email notifications. Entity Framework Core with PostgreSQL; emails go through a RabbitMQ queue.
 
----
+## Getting started
 
-## Features
+Prerequisites: [.NET 10 SDK](https://dotnet.microsoft.com/download) (pinned in `global.json`), PostgreSQL, RabbitMQ.
 
-- **Authentication**: Email/password signup with email verification, Google sign-in, JWT access tokens with refresh tokens.
-- **Group Management**: Create groups and add people by email, including people who have not signed up yet (see [Invited users](#invited-users-placeholder-accounts)).
-- **Expense Tracking**: Add, update and delete expenses split by exact amounts between group members.
-- **Settlement**: Record payments between members; balances are kept per group.
-- **Email Notifications**: Sent asynchronously through RabbitMQ (`EmailConsumer`).
-- **Swagger API Documentation**: Interactive API testing with JWT support.
-
----
-
-## Technologies Used
-
-- ASP.NET Core (.NET 10)
-- Entity Framework Core 10 + Npgsql (PostgreSQL)
-- RabbitMQ (email queue)
-- JWT Authentication
-- Swagger (OpenAPI)
-- NUnit + Moq (tests)
-
----
-
-## Getting Started
-
-### Prerequisites
-
-- [.NET 10 SDK](https://dotnet.microsoft.com/download) (pinned in `global.json`)
-- [PostgreSQL](https://www.postgresql.org/download/)
-- [RabbitMQ](https://www.rabbitmq.com/) for email delivery
-
-### Setup
-
-1. **Clone the repository**
-```
-git clone https://github.com/Splitzzyy/Splitzy.git
-cd Splitzy/backend/splitzy-dotnet
-```
-
-2. **Configure settings** (environment variables or a local, untracked settings file; never commit real secrets)
-   - `Postgres:ConnectionString`
-   - `Jwt:Key`, `Jwt:Issuer`, `Jwt:Audience`, `Jwt:ExpiryMinutes`
-   - `OtpJwt:Key`
-   - `MessagingService:*` (RabbitMQ host, port, credentials and queue names)
-   - `Email:*` (SMTP sender) and `Google:ClientId`
-   - Set the frontend URLs under `App`: `FrontendBaseUrl` (used for links in emails) and `AllowedOrigins` (CORS). They can also be set with environment variables, e.g. `App__FrontendBaseUrl=https://splitzy.example.com` and `App__AllowedOrigins__0=https://splitzy.example.com`. Note that arrays merge by index across config files, so an override file should list every origin.
-
-   Environment variables use `__` as the separator, e.g. `Postgres__ConnectionString`.
-
-3. **Run the application**
-```
-dotnet run
-```
-   Pending EF Core migrations are applied automatically at startup. To apply them manually:
-```
-dotnet tool restore
-dotnet ef database update
-```
-
-4. **Access Swagger UI**
-- Navigate to `/swagger` in your browser for interactive API documentation.
-
-5. **Run the tests**
-```
+```bash
+cd backend/splitzy-dotnet
+dotnet run                          # applies pending migrations, then starts; Swagger at /swagger
 dotnet test ../spllitzy-dotnet-tests
 ```
 
----
+Migrations are applied at startup. To apply them by hand: `dotnet tool restore && dotnet ef database update`.
 
-## Invited users (placeholder accounts)
+### Configuration
 
-Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates a **placeholder user**: a normal `users` row with `is_registered = false` and no password. The placeholder becomes a group member immediately, so expenses can be split with them and they appear in the group.
+`appsettings.json` holds placeholders only; never commit real secrets. Put real values in an untracked `appsettings.Development.json` / `appsettings.Production.json` or in environment variables (`__` separates levels, e.g. `Postgres__ConnectionString`).
 
-- Placeholders cannot log in or reset a password.
-- When the person signs up with that email, the same row is claimed, so every expense, split and balance recorded for them is kept. It becomes registered once the email is verified. Google sign-in claims it immediately.
-- Members in `GetGroupOverview` (and `CreateGroup` / `AddUsersToGroup` responses) include `IsRegistered`, so clients can show a "Pending" badge.
-- Emails are stored and compared in lowercase.
+| Setting | Purpose |
+|---|---|
+| `Postgres:ConnectionString` | Database |
+| `Jwt:Key`, `Jwt:Issuer`, `Jwt:Audience`, `Jwt:ExpiryMinutes` | Access tokens |
+| `OtpJwt:Key`, `OtpJwt:ExpiryMinutes` | Password reset links |
+| `Google:ClientId`, `Google:AndroidClientId` | Accepted audiences for Google Sign-In ID tokens (web, Android) |
+| `Email:Address`, `Email:Token`, `Email:Host` (default `smtp.gmail.com`), `Email:Port` (587), `Email:Name` | SMTP sender |
+| `MessagingService:HostName`, `Port`, `UserName`, `Password` | RabbitMQ |
+| `MessagingService:MainQueue`, `RetryQueue`, `DeadLetterQueue` | Queue names; one retry queue `{RetryQueue}.{delay}ms` is declared per retry delay |
+| `MessagingService:MaxRetryCount`, `RetryDelayTimeoutSeconds` | Retries per email; first delay in **milliseconds** (despite the name), doubled each retry, capped at 15 minutes |
+| `App:FrontendBaseUrl` | Base of links in emails (verify email, reset password) |
+| `App:AllowedOrigins` | CORS origins. Arrays merge by index across config files, so an override lists every origin |
+| `AppVersion:AndroidMinimumVersionCode` | Mandatory Android update, see below; `0` = off |
+| `MW:ApiKey`, `MW:TargetUrl`, `MW:ServiceName` | Optional middleware.io telemetry and log export |
+
+**Mandatory Android update**: with `AppVersion:AndroidMinimumVersionCode` set to N, requests carrying `X-Android-Version-Code` below N get `426` and the app shows its update screen. Web and requests without the header are never blocked; `GET /api/AppVersion/android` stays reachable. Publish the release first. An invalid value (`"19.0"`, `-1`) turns the gate off and logs a warning at startup.
 
 ## Rules worth knowing
 
-- **Email verification**: password signups must verify their email before they can log in (`/api/Auth/verify-email`, `/api/Auth/resend-verification`).
-- **Authorization**: group-scoped endpoints (expenses, settle-up, group overview/summary, add members, delete group) return `403` unless the caller is a member of the group. Payer and split users must be group members (`400` otherwise).
-- **Concurrency**: writes that change a group's balances or members lock that group's row for the duration of the transaction, so parallel requests apply one after another.
-- **Idempotency**: write endpoints (add/update/delete expense, settle-up, create group, add members, delete group, reminders) accept an optional `Idempotency-Key` header (max 100 chars, scoped per user, kept 24 hours).
-  - The first request with a key runs; repeats with the same key and payload get the stored response with `Idempotent-Replayed: true` instead of running again.
+- **Email verification**: password signups verify their email before they can log in (`/api/Auth/verify-email`, `/api/Auth/resend-verification`).
+- **Sessions**: login returns a short-lived access token and a 30-day refresh token. Web gets the refresh token as an HttpOnly cookie; mobile clients send `X-Platform: mobile` and get it in the body. `/api/Auth/refresh` rotates it; presenting a rotated token again (after a one-minute grace for concurrent refreshes) ends every session of the user. Password reset ends every session too.
+- **Authorization**: group-scoped endpoints (expenses, settle-up, group overview/summary, add members, delete group) return `403` unless the caller is a member. Payers and split users must be members (`400` otherwise).
+- **Amounts**: rounded to paise (half away from zero). Shares are adjusted by at most one paisa each so they add up to exactly the amount, which keeps every group's balances summing to zero. Maximum amount and balance: 99,999,999.99.
+- **Multiple payers**: `AddExpense` / `UpdateExpense` accept an optional `payments` list (amounts add up to the expense amount; `paidByUserId` must be one of them). Without it, `paidByUserId` paid everything. Clients check `GET /api/Expense/capabilities` (`multiplePayers: true`) first.
+- **Concurrency**: writes that change a group's balances or members lock that group's row for the transaction, so parallel requests apply one after another.
+- **Idempotency**: write endpoints (add/update/delete expense, settle-up, create group, add members, delete group, reminders) accept an optional `Idempotency-Key` header (max 100 chars, per user, kept 24 hours).
+  - The first request with a key runs; a repeat with the same key and payload gets the stored response with `Idempotent-Replayed: true`.
   - A repeat that arrives while the first is still running waits for it (up to 10 s, then `409`).
   - Reusing a key for a different request returns `422`.
-  - Only successful (2xx) responses are stored; a rejected or failed request releases its key, so it can be retried.
-  - Requests without the header behave as before. Clients opt in by sending a key and reusing it when they resend the same request.
+  - Only 2xx responses are stored; a failed request releases its key so it can be retried.
+- **Rate limits** (per minute): auth endpoints 100 per client IP, login/password reset/verification 5 per IP, refresh 30 per IP, everything else 60 per signed-in user.
+- **Development only**: `api/email/*` (sends each email template directly, to test SMTP) and `POST /api/Auth/cleanup-refresh-tokens` return `404` outside the Development environment. A background service cleans up expired refresh tokens and idempotency keys every hour.
 
----
+### Invited users (placeholder accounts)
 
-## API Endpoints (selection)
+Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates a **placeholder user**: a normal `users` row with `is_registered = false` and no password. It becomes a group member immediately, so expenses can be split with them.
+
+- Placeholders cannot log in or reset a password.
+- When the person signs up with that email, the same row is claimed, so every expense, split and balance is kept. It becomes registered once the email is verified; Google sign-in claims it immediately.
+- Members in `GetGroupOverview` (and the `CreateGroup` / `AddUsersToGroup` responses) include `IsRegistered`, so clients can show a "Pending" badge.
+- Emails are stored and compared in lowercase.
+
+## API endpoints (selection)
+
+Swagger (`/swagger`, everywhere except Production) lists every endpoint. To call protected ones there, log in, click **Authorize** and enter `Bearer <token>`.
 
 ### Authentication
 
 - **POST** `/api/Auth/signup` – `{ "name": "Alice", "email": "alice@example.com", "password": "..." }` → `201`, sends a verification email.
 - **POST** `/api/Auth/login` – `{ "email": "alice@example.com", "password": "..." }`
-- Response:
  ```json
  {
    "success": true,
@@ -109,19 +75,16 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
    "data": { "id": 1, "token": "<JWT_TOKEN>", "refreshToken": null }
  }
  ```
-  Mobile clients send `X-Platform: mobile` to receive the refresh token in the body; web clients get it as an HTTP-only cookie.
+- **POST** `/api/Auth/google-login` – `{ "idToken": "<Google ID token>" }`, same response.
+- **POST** `/api/Auth/refresh`, **POST** `/api/Auth/logout` – refresh token from the cookie, or `{ "refreshToken": "..." }` with `X-Platform: mobile`.
+- **POST** `/api/Auth/forget-password` – `{ "email": "..." }`; always the same `200`. **POST** `/api/Auth/verify` – `{ "token": "...", "newPassword": "..." }` sets the new password.
 
-### Group Management
+### Groups
 
 - **POST** `/api/Group/CreateGroup`
-- Request:
  ```json
- {
-   "groupName": "Trip to Goa",
-   "userEmails": ["bob@example.com", "new.friend@example.com"]
- }
+ { "groupName": "Trip to Goa", "userEmails": ["bob@example.com", "new.friend@example.com"] }
  ```
-- Response:
  ```json
  {
    "groupId": 1,
@@ -133,15 +96,13 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
    ]
  }
  ```
-
 - **POST** `/api/Group/AddUsersToGroup/{groupId}` – `{ "userEmails": ["..."] }`. Unknown emails are invited as placeholders and listed in `invitedEmails`.
-- **GET** `/api/Group/GetGroupOverview/{groupId}` – expenses, balances, settlements and members.
+- **GET** `/api/Group/GetAllGroupByUser`, **GET** `/api/Group/GetGroupOverview/{groupId}` – expenses, balances, settlements and members.
 - **DELETE** `/api/Group/DeleteGroup/{groupId}` – only when all balances are settled.
 
-### Expense Management
+### Expenses and settlements
 
 - **POST** `/api/Expense/AddExpense`
-- Request:
  ```json
  {
    "groupId": 1,
@@ -155,32 +116,29 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
    ]
  }
  ```
-  Split amounts must add up to `amount`.
+  Split amounts must add up to `amount`. Optional: `"payments": [{ "userId": 2, "amount": 700 }, { "userId": 1, "amount": 500 }]`.
 - **PUT** `/api/Expense/UpdateExpense` – same body plus `expenseId`; `groupId` must be the expense's group.
-- **DELETE** `/api/Expense/DeleteExpense/{expenseId}`
-- **POST** `/api/Settleup/settle-up` – `{ "groupId": 1, "paidByUserId": 1, "paidToUserId": 2, "amount": 600 }`
+- **GET** `/api/Expense/{expenseId}`, **DELETE** `/api/Expense/DeleteExpense/{expenseId}`
+- **POST** `/api/Settleup/settle-up` – `{ "groupId": 1, "paidByUserId": 1, "paidToUserId": 2, "amount": 600 }`; at most what the payer owes.
 
----
+### Dashboard
 
-## Authentication in Swagger
+- **GET** `/api/Dashboard/dashboard` – balances across groups, netted per person.
+- **GET** `/api/Dashboard/recent` – the 10 latest activities.
+- **POST** `/api/Dashboard/reminder` – `{ "owedUserId": 3, "owedToUserId": 1, "amount": 1 }`; the caller must be the person owed, and the email states the amount computed on the server.
+- **GET** `/api/User/summary` – the caller's groups and total paid.
 
-1. Login via `/api/Auth/login` to get your JWT token.
-2. Click the **Authorize** button in Swagger UI.
-3. Enter your token as:
-```
-Bearer <your_token>
-```
-4. Now you can access protected endpoints.
+## Project structure
 
----
-
-## Project Structure
-
-- `Controllers/` - API endpoints
-- `Models/` - Entity models and `SplitzyContext`
-- `DTO/` - Data transfer objects
-- `Migrations/` - EF Core migrations (applied at startup)
-- `Services/` - JWT, hashing, expense simplification, RabbitMQ producer/consumer
-- `Templates/` - Email templates
-- `Application/Startup.cs` - Service and middleware configuration
-- `Program.cs` - Entry point
+| Path | What |
+|---|---|
+| `Program.cs`, `Application/Startup.cs` | Logging (Serilog), services, middleware, rate limits |
+| `Controllers/` | API endpoints |
+| `DTO/` | Request and response shapes |
+| `Models/` | Entities and `SplitzyContext` |
+| `Migrations/` | EF Core migrations (applied at startup) |
+| `Services/` | JWT, password hashing, debt simplification, RabbitMQ producer, SMTP |
+| `Services/BackgroundServices/` | Email consumer (retries, dead-letter queue), hourly token cleanup |
+| `Extensions/` | Settings classes, helpers (rounding, row locks), `[Idempotent]`, `[DevelopmentOnly]`, Android version gate |
+| `Templates/` | Email templates (every interpolated value is HTML-encoded) |
+| `Docs/BotIntegration.md` | Design notes for a possible AI assistant (not built) |
