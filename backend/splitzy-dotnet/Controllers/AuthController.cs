@@ -132,43 +132,14 @@ namespace splitzy_dotnet.Controllers
                 }
             }
 
-            var accessToken = _jWTService.GenerateAccessToken(loginUser.UserId);
-            var refreshToken = _jWTService.GenerateRefreshToken();
-
-            _context.RefreshTokens.Add(new RefreshToken
-            {
-                Id = Guid.NewGuid(),
-                UserId = loginUser.UserId,
-                TokenHash = JWTService.HashToken(refreshToken),
-                ExpiresAt = DateTime.UtcNow.AddDays(30),
-                CreatedAt = DateTime.UtcNow
-            });
-
-            await _context.SaveChangesAsync();
-
-            Response.Cookies.Append("refresh_token", refreshToken,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.None,
-                Expires = DateTime.UtcNow.AddDays(30)
-            });
+            var result = await StartSessionAsync(loginUser.UserId);
 
             _logger.LogInformation(
                 "Login successful. UserId={UserId}, Email={Email}",
                 loginUser.UserId,
                 loginUser.Email);
 
-            var isMobile = Request.Headers["X-Platform"].ToString() == "mobile";
-            return Ok(new ApiResponse<object>
-            {
-                Success = true,
-                Message = "Login successful",
-                Data = isMobile
-                    ? new { Id = loginUser.UserId, Token = accessToken, RefreshToken = refreshToken }
-                    : new { Id = loginUser.UserId, Token = accessToken, RefreshToken = (string?)null }
-            });
+            return result;
         }
 
         /// <summary>
@@ -256,16 +227,7 @@ namespace splitzy_dotnet.Controllers
 
                 await _context.SaveChangesAsync();
 
-                var verification = new EmailVerification
-                {
-                    UserId = user.UserId,
-                    Token = Guid.NewGuid().ToString("N"),
-                    ExpiresAt = DateTime.UtcNow.AddHours(24),
-                    IsUsed = false,
-                    CreatedAt = DateTime.UtcNow
-                };
-
-                _context.EmailVerifications.Add(verification);
+                var verificationToken = AddEmailVerification(user.UserId);
 
                 await _context.SaveChangesAsync();
 
@@ -276,17 +238,7 @@ namespace splitzy_dotnet.Controllers
                    user.UserId,
                    user.Email);
 
-                var emailEvent = new EmailMessage
-                {
-                    ToEmail = user.Email,
-                    TemplateType = "Welcome",
-                    Payload = new
-                    {
-                        UserName = user.Name,
-                        VerificationLink =
-                            _config.App.FrontendUrl($"verify-email?token={verification.Token}")
-                    }
-                };
+                var emailEvent = VerificationEmail(user, verificationToken);
 
                 // Account is committed: a broker failure must not report "Signup failed" (a retry would
                 // then hit "Email already exists"). The user can use resend-verification instead.
@@ -329,7 +281,7 @@ namespace splitzy_dotnet.Controllers
         [ProducesResponseType(typeof(ApiResponse<string>), StatusCodes.Status200OK)]
         public async Task<IActionResult> Logout([FromBody] MobileRefreshRequest? request = null)
         {
-            var isMobile = Request.Headers["X-Platform"].ToString() == "mobile";
+            var isMobile = IsMobile;
             var refreshToken = isMobile && request != null
                 ? request.RefreshToken
                 : Request.Cookies["refresh_token"];
@@ -447,45 +399,36 @@ namespace splitzy_dotnet.Controllers
 
             var user = await UpsertGoogleUserAsync(payload.Email, payload.Name);
 
-            var accessToken = _jWTService.GenerateAccessToken(user.UserId);
-            var refreshToken = _jWTService.GenerateRefreshToken();
-
-            _context.RefreshTokens.Add(new RefreshToken
-            {
-                Id = Guid.NewGuid(),
-                UserId = user.UserId,
-                TokenHash = JWTService.HashToken(refreshToken),
-                ExpiresAt = DateTime.UtcNow.AddDays(30),
-                CreatedAt = DateTime.UtcNow
-            });
-
-            await _context.SaveChangesAsync();
-
-            Response.Cookies.Append(
-            "refresh_token",
-            refreshToken,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.None,
-                Expires = DateTime.UtcNow.AddDays(30)
-            });
-
+            var result = await StartSessionAsync(user.UserId);
 
             _logger.LogInformation(
                 "Google login successful. UserId={UserId}, Email={Email}",
                 user.UserId,
                 user.Email);
 
-            var isMobileGoogle = Request.Headers["X-Platform"].ToString() == "mobile";
+            return result;
+        }
+
+        /// <summary>
+        /// Login and Google login: a new 30-day session. Web gets the refresh token as an HttpOnly cookie,
+        /// mobile (<c>X-Platform: mobile</c>) also in the body.
+        /// </summary>
+        private async Task<IActionResult> StartSessionAsync(int userId)
+        {
+            var accessToken = _jWTService.GenerateAccessToken(userId);
+            var refreshToken = AddRefreshToken(userId);
+
+            await _context.SaveChangesAsync();
+
+            AppendRefreshCookie(refreshToken);
+
             return Ok(new ApiResponse<object>
             {
                 Success = true,
                 Message = "Login successful",
-                Data = isMobileGoogle
-                    ? new { Id = user.UserId, Token = accessToken, RefreshToken = refreshToken }
-                    : new { Id = user.UserId, Token = accessToken, RefreshToken = (string?)null }
+                Data = IsMobile
+                    ? new { Id = userId, Token = accessToken, RefreshToken = refreshToken }
+                    : new { Id = userId, Token = accessToken, RefreshToken = (string?)null }
             });
         }
 
@@ -619,17 +562,7 @@ namespace splitzy_dotnet.Controllers
                 });
             }
 
-            // Clear the refresh token cookie
-            Response.Cookies.Delete(
-                "refresh_token",
-                new CookieOptions
-                {
-                    HttpOnly = true,
-                    Secure = true,
-                    SameSite = SameSiteMode.None
-                }
-            );
-
+            DeleteRefreshCookie();
 
             return Ok(new
             {
@@ -722,7 +655,7 @@ namespace splitzy_dotnet.Controllers
         [HttpPost("refresh")]
         public async Task<IActionResult> Refresh([FromBody] MobileRefreshRequest? request = null)
         {
-            var isMobile = Request.Headers["X-Platform"].ToString() == "mobile";
+            var isMobile = IsMobile;
             var refreshToken = isMobile && request != null
                 ? request.RefreshToken
                 : Request.Cookies["refresh_token"];
@@ -777,17 +710,7 @@ namespace splitzy_dotnet.Controllers
             var newAccessToken =
                 _jWTService.GenerateAccessToken(storedToken.UserId);
 
-            var newRefreshToken =
-                _jWTService.GenerateRefreshToken();
-
-            _context.RefreshTokens.Add(new RefreshToken
-            {
-                Id = Guid.NewGuid(),
-                UserId = storedToken.UserId,
-                TokenHash = JWTService.HashToken(newRefreshToken),
-                ExpiresAt = DateTime.UtcNow.AddDays(30),
-                CreatedAt = DateTime.UtcNow
-            });
+            var newRefreshToken = AddRefreshToken(storedToken.UserId);
 
             try
             {
@@ -800,16 +723,7 @@ namespace splitzy_dotnet.Controllers
                 return RefreshRejected("Invalid refresh token");
             }
 
-            Response.Cookies.Append(
-            "refresh_token",
-            newRefreshToken,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.None,
-                Expires = DateTime.UtcNow.AddDays(30)
-            });
+            AppendRefreshCookie(newRefreshToken);
 
             return Ok(isMobile
                 ? new { AccessToken = newAccessToken, RefreshToken = newRefreshToken }
@@ -877,6 +791,52 @@ namespace splitzy_dotnet.Controllers
         private void DeleteRefreshCookie() =>
             Response.Cookies.Delete("refresh_token",
                 new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.None });
+
+        private void AppendRefreshCookie(string refreshToken) =>
+            Response.Cookies.Append("refresh_token", refreshToken,
+                new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.None, Expires = DateTime.UtcNow.AddDays(30) });
+
+        private bool IsMobile => Request.Headers["X-Platform"].ToString() == "mobile";
+
+        /// <summary>Adds a 30-day refresh token row (saved with the caller's SaveChanges) and returns the raw token.</summary>
+        private string AddRefreshToken(int userId)
+        {
+            var refreshToken = _jWTService.GenerateRefreshToken();
+            _context.RefreshTokens.Add(new RefreshToken
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                TokenHash = JWTService.HashToken(refreshToken),
+                ExpiresAt = DateTime.UtcNow.AddDays(30),
+                CreatedAt = DateTime.UtcNow
+            });
+            return refreshToken;
+        }
+
+        /// <summary>Adds a 24-hour email verification token (saved with the caller's SaveChanges) and returns it.</summary>
+        private string AddEmailVerification(int userId)
+        {
+            var token = Guid.NewGuid().ToString("N");
+            _context.EmailVerifications.Add(new EmailVerification
+            {
+                UserId = userId,
+                Token = token,
+                ExpiresAt = DateTime.UtcNow.AddHours(24),
+                CreatedAt = DateTime.UtcNow
+            });
+            return token;
+        }
+
+        private EmailMessage VerificationEmail(User user, string token) => new()
+        {
+            ToEmail = user.Email,
+            TemplateType = "Welcome",
+            Payload = new
+            {
+                UserName = user.Name,
+                VerificationLink = _config.App.FrontendUrl($"verify-email?token={token}")
+            }
+        };
 
         /// <summary>
         /// Verifies a user's email address using the specified verification token.
@@ -967,31 +927,11 @@ namespace splitzy_dotnet.Controllers
             if (user == null || user.IsEmailVerified || user.PasswordHash == null)
                 return Ok(); // avoid email enumeration; placeholders have nothing to verify
 
-            var token = Guid.NewGuid().ToString("N");
-
-            _context.EmailVerifications.Add(new EmailVerification
-            {
-                UserId = user.UserId,
-                Token = token,
-                ExpiresAt = DateTime.UtcNow.AddHours(24),
-                CreatedAt = DateTime.UtcNow
-            });
+            var token = AddEmailVerification(user.UserId);
 
             await _context.SaveChangesAsync();
 
-            var emailEvent = new EmailMessage
-            {
-                ToEmail = user.Email,
-                TemplateType = "Welcome",
-                Payload = new
-                {
-                    UserName = user.Name,
-                    VerificationLink =
-                            _config.App.FrontendUrl($"verify-email?token={token}")
-                }
-            };
-
-            await _messageProducer.SendMessageAsync(emailEvent);
+            await _messageProducer.SendMessageAsync(VerificationEmail(user, token));
 
             return Ok();
         }
