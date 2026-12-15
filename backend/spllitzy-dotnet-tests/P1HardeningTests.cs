@@ -28,14 +28,61 @@ namespace spllitzy_dotnet_tests
 
         private static readonly MessagingSettings Queues = new()
         {
-            MainQueue = "main", RetryQueue = "retry", DeadLetterQueue = "dead", MaxRetryCount = 5
+            MainQueue = "main", RetryQueue = "retry", DeadLetterQueue = "dead", MaxRetryCount = 5,
+            RetryDelayTimeoutSeconds = 3000
         };
 
-        [Test]
-        public void FailedEmail_GoesToRetryQueue_NotStraightBackToMain()
+        [TestCase(0, "retry.3000ms")]    // 1st retry waits 3 s
+        [TestCase(1, "retry.6000ms")]    // then doubles each time
+        [TestCase(2, "retry.12000ms")]
+        [TestCase(3, "retry.24000ms")]
+        [TestCase(4, "retry.48000ms")]   // 5th and last retry: 93 s in total
+        public void FailedEmail_GoesToTheRetryQueueOfItsNextAttempt_WithExponentialDelay(int retryCount, string queue)
         {
-            Assert.That(EmailConsumer.NextQueue(new EmailMessage { RetryCount = 0 }, Queues), Is.EqualTo("retry"));
-            Assert.That(EmailConsumer.NextQueue(new EmailMessage { RetryCount = 4 }, Queues), Is.EqualTo("retry"));
+            Assert.That(EmailConsumer.NextQueue(new EmailMessage { RetryCount = retryCount }, Queues), Is.EqualTo(queue));
+        }
+
+        [Test]
+        public void RetryDelay_IsCappedAndNeverOverflows()
+        {
+            var many = new MessagingSettings { RetryQueue = "retry", RetryDelayTimeoutSeconds = 3000, MaxRetryCount = 100 };
+            Assert.That(EmailConsumer.RetryDelayMs(9, many), Is.EqualTo(768_000));            // 12.8 min
+            Assert.That(EmailConsumer.RetryDelayMs(10, many), Is.EqualTo(900_000));           // capped at 15 min
+            Assert.That(EmailConsumer.RetryDelayMs(100, many), Is.EqualTo(900_000));          // no overflow
+            Assert.That(EmailConsumer.RetryDelayMs(1, new MessagingSettings { RetryDelayTimeoutSeconds = -5 }), Is.Zero);
+        }
+
+        [Test]
+        public async Task RetryQueues_AreDeclaredOncePerDelay_WithTtlAndDeadLetterToMain()
+        {
+            var channel = new Mock<IChannel>();
+            var declared = new List<(string Queue, IDictionary<string, object?>? Args)>();
+            channel.Setup(c => c.QueueDeclareAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(),
+                        It.IsAny<IDictionary<string, object?>>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                   .Callback((string q, bool _, bool _, bool _, IDictionary<string, object?>? a, bool _, bool _, CancellationToken _) => declared.Add((q, a)))
+                   .ReturnsAsync(new QueueDeclareOk("", 0, 0));
+
+            // 12 retries: delays 3 s … 15 min, the last few all capped at 15 min share one queue
+            var settings = new MessagingSettings { MainQueue = "main", RetryQueue = "retry", RetryDelayTimeoutSeconds = 3000, MaxRetryCount = 12 };
+            await EmailConsumer.DeclareRetryQueuesAsync(channel.Object, settings, CancellationToken.None);
+
+            Assert.That(declared.Select(d => d.Queue), Is.EqualTo(new[]
+            {
+                "retry.3000ms", "retry.6000ms", "retry.12000ms", "retry.24000ms", "retry.48000ms", "retry.96000ms",
+                "retry.192000ms", "retry.384000ms", "retry.768000ms", "retry.900000ms"
+            }));
+            Assert.That(declared[1].Args, Does.ContainKey("x-message-ttl").WithValue(6000));
+            Assert.That(declared[1].Args, Does.ContainKey("x-dead-letter-exchange").WithValue(""));
+            Assert.That(declared[1].Args, Does.ContainKey("x-dead-letter-routing-key").WithValue("main"));
+            Assert.That(Enumerable.Range(1, 12).Select(r => EmailConsumer.RetryQueueName(r, settings)).Distinct(), Is.SubsetOf(declared.Select(d => d.Queue)),
+                "every attempt has a declared queue");
+        }
+
+        [Test]
+        public async Task RetryQueues_NotDeclared_WithoutARetryQueueName()
+        {
+            var channel = new Mock<IChannel>(MockBehavior.Strict);
+            await EmailConsumer.DeclareRetryQueuesAsync(channel.Object, new MessagingSettings { RetryQueue = "", MaxRetryCount = 5 }, CancellationToken.None);
         }
 
         [Test]

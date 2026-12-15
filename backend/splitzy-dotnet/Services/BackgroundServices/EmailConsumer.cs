@@ -72,22 +72,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 cancellationToken: stoppingToken
             );
 
-            // Retry queue (TTL → main queue)
-            await _channel.QueueDeclareAsync(
-                queue: _config.Messaging.RetryQueue,
-                durable: true,
-                exclusive: false,
-                autoDelete: false,
-                // ponytail: the value is used as milliseconds despite its name; renaming it or changing the TTL
-                // means deleting the existing queue first (RabbitMQ rejects redeclaring with other arguments)
-                arguments: new Dictionary<string, object?>
-                {
-                { "x-message-ttl", _config.Messaging.RetryDelayTimeoutSeconds },
-                { "x-dead-letter-exchange", string.Empty },
-                { "x-dead-letter-routing-key", _config.Messaging.MainQueue }
-                },
-                cancellationToken: stoppingToken
-            );
+            await DeclareRetryQueuesAsync(_channel, _config.Messaging, stoppingToken);
 
             var consumer = new AsyncEventingBasicConsumer(_channel);
             consumer.ReceivedAsync += OnMessageReceived;
@@ -133,17 +118,66 @@ namespace splitzy_dotnet.Services.BackgroundServices
             }
         }
 
+        /// <summary>Longest wait between two attempts, however many retries are configured.</summary>
+        public static readonly TimeSpan MaxRetryDelay = TimeSpan.FromMinutes(15);
+
         /// <summary>
-        /// Where a failed message goes: the retry queue (it waits there for the queue's TTL, then dead-letters back
-        /// to the main queue), or the dead-letter queue once <c>MaxRetryCount</c> is reached or it cannot be read.
-        /// Without a retry queue configured, retries go straight back to the main queue.
+        /// Exponential backoff: retry n (1-based) waits <c>RetryDelayTimeoutSeconds</c> (milliseconds, despite
+        /// the name) × 2^(n-1), capped at <see cref="MaxRetryDelay"/>. 3000 ms and 5 retries wait 3, 6, 12, 24
+        /// and 48 s.
+        /// </summary>
+        public static int RetryDelayMs(int retry, MessagingSettings messaging)
+        {
+            var delay = (long)Math.Max(messaging.RetryDelayTimeoutSeconds, 0) << Math.Clamp(retry - 1, 0, 30);
+            return (int)Math.Min(delay, (long)MaxRetryDelay.TotalMilliseconds);
+        }
+
+        /// <summary>
+        /// One retry queue per delay, named after it (<c>{RetryQueue}.{delay}ms</c>). RabbitMQ only expires
+        /// messages at the head of a queue, so different delays cannot share one queue. The name carries the
+        /// delay, so changing the settings creates new queues instead of clashing with the arguments of existing
+        /// ones.
+        /// </summary>
+        public static string RetryQueueName(int retry, MessagingSettings messaging) =>
+            $"{messaging.RetryQueue}.{RetryDelayMs(retry, messaging)}ms";
+
+        /// <summary>
+        /// Where a failed message goes: the retry queue for its next attempt (it waits there for that queue's TTL,
+        /// then dead-letters back to the main queue), or the dead-letter queue once <c>MaxRetryCount</c> is
+        /// reached or it cannot be read. Without a retry queue configured, retries go straight back to the main
+        /// queue.
         /// </summary>
         public static string NextQueue(EmailMessage? emailEvent, MessagingSettings messaging)
         {
             if (emailEvent is null || emailEvent.RetryCount >= messaging.MaxRetryCount)
                 return messaging.DeadLetterQueue;
 
-            return string.IsNullOrEmpty(messaging.RetryQueue) ? messaging.MainQueue : messaging.RetryQueue;
+            return string.IsNullOrEmpty(messaging.RetryQueue)
+                ? messaging.MainQueue
+                : RetryQueueName(emailEvent.RetryCount + 1, messaging);
+        }
+
+        /// <summary>Declares the retry queue of every attempt: TTL = that attempt's delay, then back to the main queue.</summary>
+        public static async Task DeclareRetryQueuesAsync(IChannel channel, MessagingSettings messaging, CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrEmpty(messaging.RetryQueue))
+                return;
+
+            foreach (var retry in Enumerable.Range(1, Math.Max(messaging.MaxRetryCount, 0)).DistinctBy(r => RetryDelayMs(r, messaging)))
+            {
+                await channel.QueueDeclareAsync(
+                    queue: RetryQueueName(retry, messaging),
+                    durable: true,
+                    exclusive: false,
+                    autoDelete: false,
+                    arguments: new Dictionary<string, object?>
+                    {
+                        { "x-message-ttl", RetryDelayMs(retry, messaging) },
+                        { "x-dead-letter-exchange", string.Empty },
+                        { "x-dead-letter-routing-key", messaging.MainQueue }
+                    },
+                    cancellationToken: cancellationToken);
+            }
         }
 
         private async Task HandleRetryOrDeadQueue(
@@ -168,9 +202,10 @@ namespace splitzy_dotnet.Services.BackgroundServices
             emailEvent!.RetryCount++;
 
             _logger.LogWarning(
-                "Retrying email (Attempt {Retry}/{Max})",
+                "Retrying email (Attempt {Retry}/{Max}) via {Queue}",
                 emailEvent.RetryCount,
-                _config.Messaging.MaxRetryCount
+                _config.Messaging.MaxRetryCount,
+                target
             );
 
             var retryBody = Encoding.UTF8.GetBytes(
