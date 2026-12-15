@@ -17,6 +17,8 @@ namespace splitzy_dotnet.DTO
         public string Name { get; set; } = string.Empty;
         public ExpenseCategory Category { get; set; }
         public List<SplitDetailDto> SplitDetails { get; set; } = new(); // UserId → Amount
+        /// <summary>Who paid how much (adds up to Amount; PaidByUserId is one of them). Null: PaidByUserId paid it all.</summary>
+        public List<SplitDetailDto>? Payments { get; set; }
     }
     public class SplitDetailDto
     {
@@ -32,6 +34,11 @@ namespace splitzy_dotnet.DTO
         public string Name { get; set; } = string.Empty;
         public ExpenseCategory Category { get; set; }
         public List<SplitDetailDto> SplitDetails { get; set; } = new();
+        /// <summary>
+        /// Who paid how much. Null: PaidByUserId paid it all, which is refused with 409 when the stored expense has
+        /// several payers (a client without multiple payers must not collapse them). One entry goes back to one payer.
+        /// </summary>
+        public List<SplitDetailDto>? Payments { get; set; }
     }
 
     public class ExpenseDetailsResponseDto
@@ -40,8 +47,11 @@ namespace splitzy_dotnet.DTO
         public string Name { get; set; }
         public decimal Amount { get; set; }
         public ExpenseCategory Category { get; set; }
+        /// <summary>The primary payer (one of <see cref="Payments"/>), for clients without multiple payers.</summary>
         public PaidByDto PaidBy { get; set; }
         public List<ExpenseSplitDto> Splits { get; set; }
+        /// <summary>Every payer and what they paid; one entry for a single payer.</summary>
+        public List<ExpenseSplitDto> Payments { get; set; }
     }
 
     public class PaidByDto

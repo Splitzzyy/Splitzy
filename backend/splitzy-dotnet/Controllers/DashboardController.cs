@@ -167,7 +167,8 @@ namespace splitzy_dotnet.Controllers
                         e.CreatedAt,
                         GroupName = e.Group.Name,
                         PayerName = e.PaidByUser.Name,
-                        UserSplit = e.ExpenseSplits.Where(s => s.UserId == userId).Select(s => (decimal?)s.OwedAmount).FirstOrDefault()
+                        UserSplit = e.ExpenseSplits.Where(s => s.UserId == userId).Select(s => (decimal?)s.OwedAmount).FirstOrDefault(),
+                        UserPaid = e.Payers.Where(p => p.UserId == userId).Select(p => (decimal?)p.PaidAmount).FirstOrDefault()
                     })
                     .ToListAsync();
 
@@ -179,9 +180,8 @@ namespace splitzy_dotnet.Controllers
 
                     var userSplit = expense.UserSplit ?? 0;
 
-                    var impactAmount = expense.PaidByUserId == userId
-                        ? expense.Amount - userSplit
-                        : -userSplit;
+                    // What the caller paid (any of several payers) minus their share
+                    var impactAmount = (expense.UserPaid ?? 0) - userSplit;
 
                     activities.Add(new RecentActivityDTO
                     {

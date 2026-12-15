@@ -25,6 +25,9 @@ public partial class Expense
 
     public virtual ICollection<ExpenseSplit> ExpenseSplits { get; set; } = new List<ExpenseSplit>();
 
+    /// <summary>Who paid and how much: one row for a single payer. <see cref="PaidByUserId"/> is one of them.</summary>
+    public virtual ICollection<ExpensePayer> Payers { get; set; } = new List<ExpensePayer>();
+
     public virtual Group Group { get; set; } = null!;
 
     public virtual User PaidByUser { get; set; } = null!;

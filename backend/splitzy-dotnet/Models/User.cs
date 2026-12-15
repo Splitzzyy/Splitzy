@@ -21,6 +21,8 @@ public partial class User
 
     public virtual ICollection<ExpenseSplit> ExpenseSplits { get; set; } = new List<ExpenseSplit>();
 
+    public virtual ICollection<ExpensePayer> ExpensePayments { get; set; } = new List<ExpensePayer>();
+
     public virtual ICollection<Expense> Expenses { get; set; } = new List<Expense>();
 
     public virtual ICollection<GroupMember> GroupMembers { get; set; } = new List<GroupMember>();

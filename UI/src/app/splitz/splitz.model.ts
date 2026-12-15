@@ -35,6 +35,12 @@ export interface ResetData {
     newPassword: string,
 }
 
+/** One payer of an expense and what they paid (#187/#189); the amounts add up to the expense amount. */
+export interface ExpensePayment {
+  userId: number;
+  amount: number;
+}
+
 export interface SettleUpRequest {
   groupId: number;
   paidByUserId: number;

@@ -441,6 +441,20 @@ namespace splitzy_dotnet.Application
                     logger.LogCritical(ex, "Database migration failed on startup");
                     throw;
                 }
+
+                try
+                {
+                    var added = scope.ServiceProvider.GetRequiredService<SplitzyContext>().BackfillExpensePayers();
+                    if (added > 0)
+                        scope.ServiceProvider.GetRequiredService<ILogger<Program>>()
+                            .LogWarning("Added payer rows to {Count} expenses written by an older API", added);
+                }
+                catch (Exception ex)
+                {
+                    // Not fatal: another replica may have added the same rows; the next start retries
+                    scope.ServiceProvider.GetRequiredService<ILogger<Program>>()
+                        .LogError(ex, "Backfilling expense payers failed on startup");
+                }
             }
         }
     }

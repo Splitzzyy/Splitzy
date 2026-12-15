@@ -234,6 +234,7 @@ namespace spllitzy_dotnet_tests
                     CreatedAt = DateTime.UtcNow.AddMinutes(-i)
                 };
                 expense.ExpenseSplits.Add(new ExpenseSplit { UserId = me.UserId, OwedAmount = 5 });
+                expense.Payers.Add(new ExpensePayer { UserId = payer.UserId, PaidAmount = 10 });
                 expense.ExpenseSplits.Add(new ExpenseSplit { UserId = payer.UserId, OwedAmount = 5 });
                 context.Add(expense);
                 context.Add(new ActivityLog
@@ -277,6 +278,8 @@ namespace spllitzy_dotnet_tests
                 CreatedAt = DateTime.UtcNow.AddMinutes(-2)
             };
             expense.ExpenseSplits.Add(new ExpenseSplit { UserId = me.UserId, OwedAmount = 50 });
+            // Every expense has its payer rows (#187; the migration backfills them for older expenses)
+            expense.Payers.Add(new ExpensePayer { UserId = me.UserId, PaidAmount = 100 });
             expense.ExpenseSplits.Add(new ExpenseSplit { UserId = friend.UserId, OwedAmount = 50 });
             context.Add(expense);
             context.AddRange(

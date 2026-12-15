@@ -92,9 +92,10 @@ namespace splitzy_dotnet.Controllers
                         JoinedAt = gm.JoinedAt
                     }).ToListAsync();
 
-                var totalPaid = await _context.Expenses
-                    .Where(e => e.PaidByUserId == currentUserId)
-                    .SumAsync(e => (decimal?)e.Amount) ?? 0;
+                // What the user paid themselves, also as one of several payers
+                var totalPaid = await _context.ExpensePayers
+                    .Where(p => p.UserId == currentUserId)
+                    .SumAsync(p => (decimal?)p.PaidAmount) ?? 0;
 
                 var result = new UserGroupExpenseDTO
                 {

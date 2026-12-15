@@ -177,6 +177,32 @@ namespace splitzy_dotnet.Migrations
                     b.ToTable("expenses", (string)null);
                 });
 
+            modelBuilder.Entity("splitzy_dotnet.Models.ExpensePayer", b =>
+                {
+                    b.Property<int>("ExpenseId")
+                        .HasColumnType("integer")
+                        .HasColumnName("expense_id");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("user_id");
+
+                    b.Property<decimal>("PaidAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)")
+                        .HasColumnName("paid_amount");
+
+                    b.HasKey("ExpenseId", "UserId")
+                        .HasName("expense_payers_pkey");
+
+                    b.HasIndex(new[] { "UserId" }, "ix_expense_payers_user_id");
+
+                    b.ToTable("expense_payers", t =>
+                        {
+                            t.HasCheckConstraint("expense_payers_paid_amount_positive", "paid_amount > 0");
+                        });
+                });
+
             modelBuilder.Entity("splitzy_dotnet.Models.ExpenseSplit", b =>
                 {
                     b.Property<int>("Id")
@@ -492,6 +518,7 @@ namespace splitzy_dotnet.Migrations
                         .HasColumnName("name");
 
                     b.Property<string>("PasswordHash")
+                        .IsConcurrencyToken()
                         .HasColumnType("text")
                         .HasColumnName("password_hash");
 
@@ -564,6 +591,27 @@ namespace splitzy_dotnet.Migrations
                     b.Navigation("Group");
 
                     b.Navigation("PaidByUser");
+                });
+
+            modelBuilder.Entity("splitzy_dotnet.Models.ExpensePayer", b =>
+                {
+                    b.HasOne("splitzy_dotnet.Models.Expense", "Expense")
+                        .WithMany("Payers")
+                        .HasForeignKey("ExpenseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("expense_payers_expense_id_fkey");
+
+                    b.HasOne("splitzy_dotnet.Models.User", "User")
+                        .WithMany("ExpensePayments")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("expense_payers_user_id_fkey");
+
+                    b.Navigation("Expense");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("splitzy_dotnet.Models.ExpenseSplit", b =>
@@ -697,6 +745,8 @@ namespace splitzy_dotnet.Migrations
                     b.Navigation("ActivityLogs");
 
                     b.Navigation("ExpenseSplits");
+
+                    b.Navigation("Payers");
                 });
 
             modelBuilder.Entity("splitzy_dotnet.Models.Group", b =>
@@ -715,6 +765,8 @@ namespace splitzy_dotnet.Migrations
             modelBuilder.Entity("splitzy_dotnet.Models.User", b =>
                 {
                     b.Navigation("ActivityLogs");
+
+                    b.Navigation("ExpensePayments");
 
                     b.Navigation("ExpenseSplits");
 
