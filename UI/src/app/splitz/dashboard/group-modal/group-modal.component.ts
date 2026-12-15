@@ -36,7 +36,7 @@ export class GroupModalComponent implements OnInit {
 
   isValid(): boolean {
     // Validate group name is not empty
-    if (this.groupName.trim() === '') {
+    if (this.groupName.trim() === '' || this.groupName.trim().length > 100) {
       return false;
     }
 

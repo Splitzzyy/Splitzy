@@ -7,6 +7,7 @@ import { GroupModalComponent } from './group-modal/group-modal.component';
 import { LoaderComponent } from '../loader/loader.component';
 import { MobileDashboardComponent } from '../mobile-dashboard/mobile-dashboard.component';
 import { OwedFrom, ReminderRequest } from '../splitz.model';
+import { apiErrorMessage } from '../utils/api-error.util';
 
 export interface Group {
   groupId: number;
@@ -101,7 +102,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
       },
       error: (error: any) => {
         console.error('Error saving expense:', error);
-        this.splitzService.show('Failed to add expense. Please try again.', 'error')
+        this.splitzService.show(apiErrorMessage(error, 'Failed to add expense. Please try again.'), 'error')
       }
     });
   }
@@ -123,7 +124,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
       },
       error: (error: any) => {
         console.error('Error creating group:', error);
-        this.splitzService.show('Failed to create group. Please try again.', 'error');
+        this.splitzService.show(apiErrorMessage(error, 'Failed to create group. Please try again.'), 'error');
       }
     });
   }

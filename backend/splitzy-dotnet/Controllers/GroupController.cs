@@ -232,6 +232,12 @@ namespace splitzy_dotnet.Controllers
         {
             var creatorUserId = HttpContext.GetCurrentUserId();
 
+            if (string.IsNullOrWhiteSpace(request.GroupName))
+                return BadRequest("Group name is required");
+
+            if (request.GroupName.Length > 100)
+                return BadRequest("Group name cannot be longer than 100 characters");
+
             var requestedEmails = request.UserEmails?
                 .Where(e => !string.IsNullOrWhiteSpace(e))
                 .Select(Helper.NormalizeEmail)
