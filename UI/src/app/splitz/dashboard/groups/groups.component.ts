@@ -248,9 +248,17 @@ export class GroupsComponent implements OnInit {
     this.splitzService.onUpdateExpense(expense).subscribe({
       next: () => {
         this.splitzService.show('Expense Updated Successfully!', 'success');
+        this.expenseDetailsCache.delete(expense.expenseId);
         this.fetchGroupData(this.groupId);
       },
       error: (error) => {
+        if (error?.status === 409) {
+          // Several payers stored, and the edit sent none (e.g. opened before they were added): start from fresh data
+          this.splitzService.show('This expense has several payers. Reopen it to edit.', 'error');
+          this.expenseDetailsCache.delete(expense.expenseId);
+          this.fetchGroupData(this.groupId);
+          return;
+        }
         this.splitzService.show(apiErrorMessage(error, 'Failed to update expense'), 'error');
         console.error('Error updating expense', error.error);
       }
@@ -400,6 +408,26 @@ export class GroupsComponent implements OnInit {
   getExpenseSplits(expenseId: number): any[] {
     return this.expenseDetailsCache.get(expenseId)?.splits || [];
   }
+
+  /** Every payer of the expense, when several paid (one payer is already shown on the row). */
+  getExpensePayers(expenseId: number): any[] {
+    const payments: any[] = this.expenseDetailsCache.get(expenseId)?.payments || [];
+    return payments.length > 1 ? payments : [];
+  }
+
+  /** "Paid by" on a list row: the primary payer, plus how many others paid. */
+  paidByLabel(expense: { paidBy: string; payerCount?: number }): string {
+    const others = (expense.payerCount ?? 1) - 1;
+    return this.formatName(expense.paidBy) + (others > 0 ? ` +${others}` : '');
+  }
+
+  /** "Paid By" in the CSV export: every payer and amount if loaded, else the primary payer +N. */
+  csvPaidBy(expense: { expenseId: number; paidBy: string; payerCount?: number }): string {
+    const payers = this.getExpensePayers(expense.expenseId);
+    if (payers.length) return payers.map(p => `${p.userName} ₹${p.amount.toFixed(2)}`).join('; ');
+    const others = (expense.payerCount ?? 1) - 1;
+    return (expense.paidBy || '') + (others > 0 ? ` +${others}` : '');
+  }
   closeExpenseMenu(): void {
     this.expandedExpenseMenu = null;
     this.expandedExpenseOverview = null;
@@ -454,7 +482,7 @@ export class GroupsComponent implements OnInit {
     const rows = this.expenses.map(expense => {
       const date = new Date(expense.createdAt + 'Z').toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' });
       const name = `"${(expense.name || '').replace(/"/g, '""')}"`;
-      const paidBy = `"${(expense.paidBy || '').replace(/"/g, '""')}"`;
+      const paidBy = `"${this.csvPaidBy(expense).replace(/"/g, '""')}"`;
       return [date, name, expense.amount, paidBy, expense.youOwe, expense.youLent].join(',');
     });
 
