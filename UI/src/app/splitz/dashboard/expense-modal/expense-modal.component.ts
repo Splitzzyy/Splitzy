@@ -5,7 +5,7 @@ import { SplitzService } from '../../services/splitz.service';
 import { OcrService } from '../../services/ocr.service';
 import { ExpenseCategory, SplitMember } from '../../splitz.model';
 import { categorizeExpense } from '../../utils/expense-categorizer.util';
-import { isSplitTotalAccepted, roundToPaise, splitEqually, toPaise } from '../../utils/split-amounts.util';
+import { isSplitTotalAccepted, MAX_AMOUNT, roundToPaise, splitEqually, toPaise } from '../../utils/split-amounts.util';
 
 @Component({
   selector: 'app-expense-modal',
@@ -220,7 +220,9 @@ export class ExpenseModalComponent implements OnInit {
   isValid(): boolean {
     const basicValid =
       this.amount > 0 &&
+      this.amount <= MAX_AMOUNT &&
       this.description.trim() !== '' &&
+      this.description.length <= 255 &&
       this.paidBy !== null &&
       this.splitMembers.some(m => m.isSelected);
 

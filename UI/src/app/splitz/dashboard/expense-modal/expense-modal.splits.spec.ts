@@ -59,4 +59,18 @@ describe('ExpenseModalComponent splits', () => {
     component.splitMembers[0].customAmount = 66.68;
     expect(component.isSplitValid()).toBeFalse();
   });
+
+  it('rejects amounts and descriptions the API cannot store', () => {
+    setUp(99_999_999.99, 2, [1, 2]);
+    expect(component.isValid()).toBeTrue();
+
+    component.amount = 100_000_000;
+    expect(component.isValid()).toBeFalse();
+
+    component.amount = 100;
+    component.description = 'x'.repeat(256);
+    expect(component.isValid()).toBeFalse();
+    component.description = 'x'.repeat(255);
+    expect(component.isValid()).toBeTrue();
+  });
 });

@@ -8,6 +8,7 @@ import { SettleupComponent } from '../settleup/settleup.component';
 import { AddMemberModalComponent } from '../add-member-modal/add-member-modal.component';
 import { LoaderComponent } from '../../loader/loader.component';
 import { ConfirmationModalComponent } from '../confirmation-modal/confirmation-modal.component';
+import { apiErrorMessage } from '../../utils/api-error.util';
 
 export interface Group {
   id: number;
@@ -235,7 +236,10 @@ export class GroupsComponent implements OnInit {
           this.splitzService.show('Expense saved offline. Will sync automatically.', 'info');
         }
       },
-      error: (error) => console.error('Error saving expense:', error)
+      error: (error) => {
+        console.error('Error saving expense:', error);
+        this.splitzService.show(apiErrorMessage(error, 'Failed to add expense. Please try again.'), 'error');
+      }
     });
   }
 
@@ -247,7 +251,7 @@ export class GroupsComponent implements OnInit {
         this.fetchGroupData(this.groupId);
       },
       error: (error) => {
-        this.splitzService.show(error.error, 'error');
+        this.splitzService.show(apiErrorMessage(error, 'Failed to update expense'), 'error');
         console.error('Error updating expense', error.error);
       }
     });
@@ -330,7 +334,7 @@ export class GroupsComponent implements OnInit {
         this.expandedExpenseMenu = null;
         this.fetchGroupData(this.groupId);
       },
-      error: () => this.splitzService.show('Failed to delete expense', 'error')
+      error: (error) => this.splitzService.show(apiErrorMessage(error, 'Failed to delete expense'), 'error')
     });
   }
 
