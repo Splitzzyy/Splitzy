@@ -89,18 +89,19 @@ export class TokenRefreshService {
     /**
      * Manually refresh token (e.g., when receiving 401 error)
      * Automatically retries failed requests
+     * @param rejectedToken the access token the failed request sent; a newer valid token stored meanwhile is reused
      */
-    refreshTokenManually(): Observable<any> {
-        return this.sharedRefresh();
+    refreshTokenManually(rejectedToken?: string | null): Observable<any> {
+        return this.sharedRefresh(rejectedToken);
     }
 
     /**
      * One refresh at a time. The refresh token rotates on every call, so a second request with the same cookie
      * would be rejected and log the user out: callers that arrive while a refresh is running share its result.
      */
-    private sharedRefresh(): Observable<any> {
+    private sharedRefresh(rejectedToken?: string | null): Observable<any> {
         if (!this.inFlightRefresh$) {
-            this.inFlightRefresh$ = this.refreshAcrossTabs().pipe(
+            this.inFlightRefresh$ = this.refreshAcrossTabs(rejectedToken).pipe(
                 finalize(() => this.inFlightRefresh$ = null),
                 shareReplay({ bufferSize: 1, refCount: false })
             );
@@ -113,13 +114,13 @@ export class TokenRefreshService {
      * timers fire together. Tabs take turns through a Web Lock; a tab that waited reuses the token another tab
      * stored meanwhile instead of sending the cookie that tab has just rotated.
      */
-    private refreshAcrossTabs(): Observable<any> {
+    private refreshAcrossTabs(rejectedToken?: string | null): Observable<any> {
         const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
         if (!locks) {
             return this.performTokenRefresh();
         }
 
-        const tokenBefore = this.tokenStorage.getToken();
+        const tokenBefore = rejectedToken ?? this.tokenStorage.getToken();
         return new Observable<any>(subscriber => {
             let release!: () => void;
             const held = new Promise<void>(resolve => (release = resolve));
@@ -165,6 +166,7 @@ export class TokenRefreshService {
                 // Stored here (not only by callers) so a tab waiting for the lock finds it
                 if (response?.accessToken) {
                     this.tokenStorage.setToken(response.accessToken);
+                    this.retryCount = 0;
                 }
             }),
             catchError(error => {

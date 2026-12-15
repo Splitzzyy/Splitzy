@@ -7,7 +7,7 @@ import { TokenStorageService } from '../splitz/services/token-storage.service';
 import { SplitzService } from '../splitz/services/splitz.service';
 import { ApiAvailabilityService } from '../splitz/services/api-availability.service';
 import { environment } from '../../environments/environment';
-import { sentRequests } from '../splitz/services/token-refresh.service.spec';
+import { sentRequests } from '../testing/http-testing';
 
 describe('authInterceptor', () => {
   const refreshUrl = `${environment.apiBaseUrl}${environment.endpoints.REFRESH}`;

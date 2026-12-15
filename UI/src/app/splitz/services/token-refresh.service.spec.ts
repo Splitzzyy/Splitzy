@@ -1,26 +1,12 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router } from '@angular/router';
 import { TokenRefreshService } from './token-refresh.service';
 import { TokenStorageService } from './token-storage.service';
 import { JwtDecoderService } from './jwt-decoder.service';
 import { environment } from '../../../environments/environment';
-
-/** Waits until the condition holds: the refresh runs inside a Web Lock, which is granted asynchronously. */
-export async function until(condition: () => boolean): Promise<void> {
-  for (let i = 0; i < 100 && !condition(); i++) await new Promise(resolve => setTimeout(resolve, 5));
-  expect(condition()).withContext('condition not reached').toBeTrue();
-}
-
-/** Waits for the refresh requests to be sent and takes them (match() removes what it returns). */
-export async function sentRequests(http: HttpTestingController, url: string): Promise<TestRequest[]> {
-  const requests: TestRequest[] = [];
-  await until(() => (requests.push(...http.match(url)), requests.length > 0));
-  await new Promise(resolve => setTimeout(resolve, 20)); // let any duplicate arrive too
-  requests.push(...http.match(url));
-  return requests;
-}
+import { sentRequests, until } from '../../testing/http-testing';
 
 describe('TokenRefreshService', () => {
   const url = `${environment.apiBaseUrl}${environment.endpoints.REFRESH}`;
@@ -117,6 +103,31 @@ describe('TokenRefreshService', () => {
     expect(received).toBe('fresh-from-other-tab');
     expect(pending().length).toBe(0);
   });
+
+  it('reuses a token another tab stored before the failed request asked to refresh', async () => {
+    token = 'fresh-from-other-tab'; // stored before this tab's request came back with 401 for 'old'
+    let received = '';
+
+    service.refreshTokenManually('old').subscribe(r => (received = r.accessToken));
+    await until(() => received !== '');
+
+    expect(received).toBe('fresh-from-other-tab');
+    expect(pending().length).withContext('no rotation needed').toBe(0);
+  });
+
+  it('keeps retrying transient failures over the app lifetime', async () => {
+    // Four refreshes over time, each hitting one 500 before succeeding: the retry budget is per refresh
+    for (let round = 1; round <= 4; round++) {
+      token = 'old';
+      let received = '';
+      service.refreshTokenManually().subscribe({ next: r => (received = r.accessToken), error: () => (received = 'error') });
+      (await sentRequests(http, url))[0].flush('down', { status: 500, statusText: 'Server Error' });
+      (await sentRequests(http, url, 3000))[0].flush({ accessToken: `t${round}` });
+      await until(() => received !== '');
+      expect(received).withContext(`round ${round}`).toBe(`t${round}`);
+    }
+    expect(storage.clearTokenAndCookies).not.toHaveBeenCalled();
+  }, 20000);
 
   it('refreshes itself after waiting when the other tab stored nothing new', async () => {
     let otherTabDone!: () => void;
