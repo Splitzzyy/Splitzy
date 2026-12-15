@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Observable, timer, Subscription, BehaviorSubject } from 'rxjs';
-import { switchMap, catchError, tap } from 'rxjs/operators';
+import { switchMap, catchError, tap, finalize, shareReplay } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
 import { JwtDecoderService } from './jwt-decoder.service';
 import { TokenStorageService } from './token-storage.service';
@@ -13,6 +13,7 @@ import { Router } from '@angular/router';
 export class TokenRefreshService {
     private refreshSubscription: Subscription | null = null;
     private refreshInProgress$ = new BehaviorSubject<boolean>(false);
+    private inFlightRefresh$: Observable<any> | null = null;
 
     private readonly REFRESH_BEFORE_EXPIRY = environment.REFRESH_BEFORE_EXPIRY;
     private readonly REFRESH_API_URL = `${environment.apiBaseUrl}${environment.endpoints.REFRESH}`;
@@ -52,13 +53,7 @@ export class TokenRefreshService {
         // First refresh after calculated interval, then every REFRESH_BEFORE_EXPIRY
         this.refreshSubscription = timer(refreshIn, this.REFRESH_BEFORE_EXPIRY)
             .pipe(
-                switchMap(() => {
-                    if (this.refreshInProgress$.value) {
-                        console.log('Refresh already in progress, skipping...');
-                        return new Observable(observer => observer.complete());
-                    }
-                    return this.performTokenRefresh();
-                }),
+                switchMap(() => this.sharedRefresh()),
                 catchError(error => {
                     console.error('Token refresh failed:', error);
                     this.handleRefreshError(error);
@@ -96,7 +91,21 @@ export class TokenRefreshService {
      * Automatically retries failed requests
      */
     refreshTokenManually(): Observable<any> {
-        return this.performTokenRefresh();
+        return this.sharedRefresh();
+    }
+
+    /**
+     * One refresh at a time. The refresh token rotates on every call, so a second request with the same cookie
+     * would be rejected and log the user out: callers that arrive while a refresh is running share its result.
+     */
+    private sharedRefresh(): Observable<any> {
+        if (!this.inFlightRefresh$) {
+            this.inFlightRefresh$ = this.performTokenRefresh().pipe(
+                finalize(() => this.inFlightRefresh$ = null),
+                shareReplay({ bufferSize: 1, refCount: false })
+            );
+        }
+        return this.inFlightRefresh$;
     }
 
     /**
