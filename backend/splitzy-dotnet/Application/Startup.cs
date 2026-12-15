@@ -44,14 +44,20 @@ namespace splitzy_dotnet.Application
             options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
             foreach (var network in new[]
                      {
-                         "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7",
-                         // The same IPv4 ranges as dual-stack sockets report them
-                         "::ffff:10.0.0.0/104", "::ffff:172.16.0.0/108", "::ffff:192.168.0.0/112"
+                         // The middleware matches IPv4-mapped addresses (::ffff:10.x) against these as well
+                         "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"
                      })
             {
                 options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
             }
         }
+
+        /// <summary>
+        /// The client IP for logs: the address UseForwardedHeaders resolved. Never the raw X-Forwarded-For header,
+        /// which still holds whatever the client sent on top of what the trusted proxy appended.
+        /// </summary>
+        public static string ClientIp(HttpContext context) =>
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
         /// <summary>Swagger, everywhere except Production.</summary>
         public static void UseApiDocs(WebApplication app)
@@ -393,11 +399,7 @@ namespace splitzy_dotnet.Application
                               ?? httpContext.User?.FindFirstValue("sub")
                               ?? "anonymous";
 
-                    // Real client IP — resolved correctly via UseForwardedHeaders above
-                    var clientIp =
-                        httpContext.Request.Headers["X-Forwarded-For"].FirstOrDefault()
-                        ?? httpContext.Connection.RemoteIpAddress?.ToString()
-                        ?? "unknown";
+                    var clientIp = ClientIp(httpContext);
 
                     diagnosticContext.Set("UserId", userId);
                     diagnosticContext.Set("ClientIp", clientIp);

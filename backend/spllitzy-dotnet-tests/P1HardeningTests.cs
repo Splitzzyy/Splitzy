@@ -54,7 +54,8 @@ namespace spllitzy_dotnet_tests
 
         // ---------- MQ-2: one connection for every message ----------
 
-        private static (RabbitMqProducer producer, Mock<IConnectionFactory> factory, Mock<IConnection> connection) Producer()
+        private static (RabbitMqProducer producer, Mock<IConnectionFactory> factory, Mock<IConnection> connection) Producer(
+            TimeSpan? failFastWindow = null)
         {
             var config = new Mock<ISplitzyConfig>();
             config.Setup(c => c.Messaging).Returns(Queues);
@@ -67,7 +68,8 @@ namespace spllitzy_dotnet_tests
             var factory = new Mock<IConnectionFactory>();
             factory.Setup(f => f.CreateConnectionAsync(It.IsAny<CancellationToken>())).ReturnsAsync(connection.Object);
 
-            return (new RabbitMqProducer(new Mock<ILogger<RabbitMqProducer>>().Object, config.Object, factory.Object), factory, connection);
+            return (new RabbitMqProducer(new Mock<ILogger<RabbitMqProducer>>().Object, config.Object, factory.Object, failFastWindow),
+                    factory, connection);
         }
 
         [Test]
@@ -94,9 +96,10 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
-        public async Task Producer_BrokerDown_FailsThenConnectsOnTheNextMessage()
+        public async Task Producer_BrokerDown_FailsThenConnectsOnceTheFailFastWindowPassed()
         {
-            var (producer, factory, _) = Producer();
+            // A failed connect is not cached for good: after the fail-fast window the next message connects
+            var (producer, factory, _) = Producer(TimeSpan.FromMilliseconds(50));
             var connection = await factory.Object.CreateConnectionAsync();
             factory.Reset();
             factory.SetupSequence(f => f.CreateConnectionAsync(It.IsAny<CancellationToken>()))
@@ -104,9 +107,36 @@ namespace spllitzy_dotnet_tests
                    .ReturnsAsync(connection);
 
             await Assert.ThrowsAsync<RabbitMQ.Client.Exceptions.BrokerUnreachableException>(() => producer.SendMessageAsync(new { n = 1 }));
+            await Task.Delay(100);
             await producer.SendMessageAsync(new { n = 2 });
 
             factory.Verify(f => f.CreateConnectionAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+        }
+
+        [Test]
+        public async Task Producer_BrokerUnreachable_ConcurrentSendsFailFast_InsteadOfQueueingConnects()
+        {
+            // Before: connects ran one after another, so the Nth request waited N connect timeouts
+            var (producer, factory, _) = Producer();
+            factory.Reset();
+            factory.Setup(f => f.CreateConnectionAsync(It.IsAny<CancellationToken>()))
+                   .Returns(async (CancellationToken _) =>
+                   {
+                       await Task.Delay(1000);
+                       throw new RabbitMQ.Client.Exceptions.BrokerUnreachableException(new Exception("down"));
+                   });
+
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var sends = Enumerable.Range(0, 5).Select(async i =>
+            {
+                try { await producer.SendMessageAsync(new { i }); }
+                catch (RabbitMQ.Client.Exceptions.BrokerUnreachableException) { return clock.ElapsedMilliseconds; }
+                return -1L;
+            });
+            var finishedAt = await Task.WhenAll(sends);
+
+            Assert.That(finishedAt, Has.All.InRange(0L, 1800L), "every send fails within about one connect timeout");
+            factory.Verify(f => f.CreateConnectionAsync(It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Test]
@@ -176,6 +206,7 @@ namespace spllitzy_dotnet_tests
 
             var items = (List<RecentActivityDTO>)((OkObjectResult)result).Value!;
             Assert.That(context.Lookups, Is.EqualTo(0), "Users/Groups looked up per row");
+            Assert.That(context.ChangeTracker.Entries(), Is.Empty, "the feed projects names; it loads no entities");
             Assert.That(items, Has.Count.EqualTo(10));
             Assert.That(items.Select(a => a.Actor), Is.All.EqualTo("Payer"));
             Assert.That(items.Select(a => a.GroupName), Is.All.EqualTo("Trip"));
@@ -251,6 +282,29 @@ namespace spllitzy_dotnet_tests
         public async Task ForwardedFor_FromPrivateProxy_GivesTheClientIp(string proxy)
         {
             Assert.That(await ClientIpSeen(proxy, "203.0.113.9"), Is.EqualTo("203.0.113.9"));
+        }
+
+        [TestCase("10.89.0.4", "6.6.6.6, 203.0.113.9", "203.0.113.9")]   // proxy appended the real IP to a forged one
+        [TestCase("198.51.100.20", "6.6.6.6", "198.51.100.20")]         // direct caller with a forged header
+        public async Task LoggedClientIp_IsTheResolvedAddress_NotTheRawHeader(string remoteIp, string forwardedFor, string expected)
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseTestServer();
+            builder.Services.Configure<ForwardedHeadersOptions>(Startup.ConfigureForwardedHeaders);
+            await using var app = builder.Build();
+            app.Use((context, next) =>
+            {
+                context.Connection.RemoteIpAddress = IPAddress.Parse(remoteIp);
+                return next();
+            });
+            app.UseForwardedHeaders();
+            app.MapGet("/ip", (Microsoft.AspNetCore.Http.HttpContext c) => Startup.ClientIp(c));
+            await app.StartAsync();
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/ip");
+            request.Headers.Add("X-Forwarded-For", forwardedFor);
+            var response = await app.GetTestClient().SendAsync(request);
+            Assert.That(await response.Content.ReadAsStringAsync(), Is.EqualTo(expected));
         }
 
         [Test]

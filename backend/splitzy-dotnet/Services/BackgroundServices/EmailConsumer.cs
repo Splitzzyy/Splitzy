@@ -152,7 +152,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
         {
             var target = NextQueue(emailEvent, _config.Messaging);
 
-            if (emailEvent is null || target == _config.Messaging.DeadLetterQueue)
+            if (target == _config.Messaging.DeadLetterQueue)
             {
                 _logger.LogWarning("Email moved to DEAD queue");
 
@@ -165,7 +165,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 return;
             }
 
-            emailEvent.RetryCount++;
+            emailEvent!.RetryCount++;
 
             _logger.LogWarning(
                 "Retrying email (Attempt {Retry}/{Max})",

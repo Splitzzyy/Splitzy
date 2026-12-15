@@ -31,7 +31,7 @@ namespace splitzy_dotnet.Services
             }
             catch (FormatException)
             {
-                return false; // not a hash, e.g. the random value set for Google sign-ins
+                return false; // not a hash, e.g. the Guid stored for Google sign-ups before #188
             }
 
             // Legacy unsalted SHA-256: exactly 32 bytes (PasswordHasher output is never that short)
