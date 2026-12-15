@@ -466,6 +466,22 @@ namespace spllitzy_dotnet_tests
             Assert.That(_context.ExpensePayers.Count(), Is.EqualTo(3));
         }
 
+        [TestCase(0)]
+        [TestCase(-50)]
+        public async Task BackfillExpensePayers_SkipsNonPositiveLegacyAmounts(decimal amount)
+        {
+            // Older APIs accepted such amounts; a payer row for them would break the paid_amount > 0 check and,
+            // since SaveChanges is all-or-nothing, also stop the other missing rows from being added
+            var bad = await AddLegacyDinnerAsync(_u[1]);
+            var legacy = await AddLegacyDinnerAsync(_u[2]);
+            var row = _context.Expenses.Single(e => e.ExpenseId == bad);
+            row.Amount = amount;
+            await _context.SaveChangesAsync();
+
+            Assert.That(splitzy_dotnet.Extensions.Helper.BackfillExpensePayers(_context), Is.EqualTo(1));
+            Assert.That(_context.ExpensePayers.AsNoTracking().Select(p => p.ExpenseId), Is.EqualTo(new[] { legacy }));
+        }
+
         // ---------- group summary ----------
 
         [Test]
