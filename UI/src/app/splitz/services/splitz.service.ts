@@ -16,11 +16,9 @@ export class SplitzService {
 
   private userIdSubject = new BehaviorSubject<string | null>(null);
   private tokenSubject = new BehaviorSubject<string | null>(null);
-  public userId$ = this.userIdSubject.asObservable();
   public token$ = this.tokenSubject.asObservable();
   private toasts$ = new BehaviorSubject<Toast[]>([]);
   private id = 0;
-  private groupWiseSummary: any;
 
   constructor(
     private http: HttpClient,
@@ -157,15 +155,9 @@ export class SplitzService {
       this.onGoogleLogin(googleLoginRequest).subscribe({
         next: (response) => {
           if (response.success == true && response?.data?.id) {
-            // Store received credentials from backend
-            localStorage.setItem('userId', response.data.id);
-            this.tokenStorageService.setToken(response.data.token);
-
-            this.userIdSubject.next(response.data.id);
-            this.tokenSubject.next(response.data.token);
-
-            // Start auto-refresh with new token
-            this.tokenRefreshService.startAutoRefresh();
+            // Store received credentials from backend; starts auto-refresh
+            this.setUserId(response.data.id);
+            this.setToken(response.data.token);
 
             this.router.navigateByUrl('/dashboard', { replaceUrl: true });
           }
