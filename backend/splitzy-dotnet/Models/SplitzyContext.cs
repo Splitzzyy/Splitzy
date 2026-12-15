@@ -19,6 +19,8 @@ public partial class SplitzyContext : DbContext
 
     public virtual DbSet<ExpenseSplit> ExpenseSplits { get; set; }
 
+    public virtual DbSet<ExpensePayer> ExpensePayers { get; set; }
+
     public virtual DbSet<Group> Groups { get; set; }
 
     public virtual DbSet<GroupMember> GroupMembers { get; set; }
@@ -289,6 +291,30 @@ public partial class SplitzyContext : DbContext
             entity.HasOne(d => d.User).WithMany(p => p.ExpenseSplits)
                 .HasForeignKey(d => d.UserId)
                 .HasConstraintName("expense_splits_user_id_fkey");
+        });
+
+        modelBuilder.Entity<ExpensePayer>(entity =>
+        {
+            entity.HasKey(e => new { e.ExpenseId, e.UserId }).HasName("expense_payers_pkey");
+
+            entity.ToTable("expense_payers");
+
+            entity.HasIndex(e => e.UserId, "ix_expense_payers_user_id");
+
+            entity.Property(e => e.ExpenseId).HasColumnName("expense_id");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.PaidAmount)
+                .HasPrecision(10, 2)
+                .HasColumnName("paid_amount");
+
+            entity.HasOne(d => d.Expense).WithMany(p => p.Payers)
+                .HasForeignKey(d => d.ExpenseId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("expense_payers_expense_id_fkey");
+
+            entity.HasOne(d => d.User).WithMany(p => p.ExpensePayments)
+                .HasForeignKey(d => d.UserId)
+                .HasConstraintName("expense_payers_user_id_fkey");
         });
 
         modelBuilder.Entity<Group>(entity =>
