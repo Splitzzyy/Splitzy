@@ -593,6 +593,10 @@ namespace splitzy_dotnet.Controllers
 
             user.PasswordHash = HashingService.HashPassword(request.NewPassword);
 
+            // Locked like Refresh, so a refresh can't issue a successor between loading and deleting the tokens
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await _context.LockUserAsync(userId);
+
             // Every session ends, rotated rows included: an old copy presented after the reset is just unknown,
             // so it can't trigger a reuse sweep that would log out the user's fresh logins
             _context.RefreshTokens.RemoveRange(await _context.RefreshTokens
@@ -602,6 +606,7 @@ namespace splitzy_dotnet.Controllers
             try
             {
                 await SaveDeletingTokensAsync();
+                await transaction.CommitAsync();
             }
             catch (DbUpdateConcurrencyException)
             {
@@ -730,18 +735,34 @@ namespace splitzy_dotnet.Controllers
             if (storedToken == null)
                 return RefreshRejected("Invalid refresh token");
 
+            // One refresh, reuse sweep or password reset per user at a time, and the token re-read under the lock:
+            // two requests with the same token can't both rotate it, and a reset can't miss a successor
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await _context.LockUserAsync(storedToken.UserId);
+            await _context.Entry(storedToken).ReloadAsync();
+            if (_context.Entry(storedToken).State == EntityState.Detached)
+                return RefreshRejected("Invalid refresh token"); // deleted meanwhile (logout, reset, sweep)
+
             // Only Refresh leaves revoked rows (logout, password reset and the sweep delete them), so this token was
             // rotated, and its ExpiresAt is the moment it was rotated
             if (storedToken.IsRevoked)
             {
-                if (storedToken.ExpiresAt >= DateTime.UtcNow - RefreshReuseGrace)
+                var now = DateTime.UtcNow;
+
+                // A rotation time is never in the future: this row was revoked before rotation times were recorded
+                // (logout or reset in an older release). Dead, but no proof of theft.
+                if (storedToken.ExpiresAt > now)
+                    return RefreshRejected("Invalid refresh token");
+
+                if (storedToken.ExpiresAt >= now - RefreshReuseGrace)
                 {
                     // Loser of a concurrent refresh: keep the cookie, the winner's response has just set the new one
                     _logger.LogInformation("Refresh token reused within the grace period. UserId={UserId}", storedToken.UserId);
                     return Unauthorized("Invalid refresh token");
                 }
 
-                await RevokeAllOnReuseAsync(storedToken.UserId);
+                await RevokeAllOnReuseAsync(storedToken);
+                await transaction.CommitAsync();
                 return RefreshRejected("Invalid refresh token");
             }
 
@@ -769,10 +790,11 @@ namespace splitzy_dotnet.Controllers
             try
             {
                 await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
             }
             catch (DbUpdateConcurrencyException)
             {
-                // The token was deleted meanwhile (logout, password reset or a sweep): no new session
+                // Logout deleted the token after the reload (it doesn't take the lock): no new session
                 return RefreshRejected("Invalid refresh token");
             }
 
@@ -802,15 +824,20 @@ namespace splitzy_dotnet.Controllers
         /// <summary>
         /// A rotated refresh token was presented again: a copy of it is in someone else's hands, so end every session of
         /// the user. Rows are deleted, so presenting any of them again is just an unknown token and sweeps nothing.
+        /// Access tokens already issued stay valid until they expire (Jwt:ExpiryMinutes); only refreshing stops.
+        /// Called by Refresh while it holds the user lock.
         /// </summary>
-        private async Task RevokeAllOnReuseAsync(int userId)
+        private async Task RevokeAllOnReuseAsync(RefreshToken presented)
         {
-            var tokens = await _context.RefreshTokens.Where(t => t.UserId == userId).ToListAsync();
+            var tokens = await _context.RefreshTokens.Where(t => t.UserId == presented.UserId).ToListAsync();
             _context.RefreshTokens.RemoveRange(tokens);
             await SaveDeletingTokensAsync();
 
-            _logger.LogWarning("Refresh token reuse detected: ended {Count} sessions. UserId={UserId}",
-                tokens.Count(t => !t.IsRevoked), userId);
+            _logger.LogWarning(
+                "Refresh token reuse detected: ended {Count} sessions. UserId={UserId} TokenId={TokenId} ClientIp={ClientIp} Platform={Platform}",
+                tokens.Count(t => !t.IsRevoked), presented.UserId, presented.Id,
+                HttpContext.Connection.RemoteIpAddress?.ToString(),
+                Request.Headers["X-Platform"].ToString() is { Length: > 0 } platform ? platform : "web");
         }
 
         /// <summary>
@@ -819,14 +846,15 @@ namespace splitzy_dotnet.Controllers
         /// </summary>
         private async Task SaveDeletingTokensAsync()
         {
-            while (true)
+            for (var attempt = 1; ; attempt++)
             {
                 try
                 {
                     await _context.SaveChangesAsync();
                     return;
                 }
-                catch (DbUpdateConcurrencyException ex) when (ex.Entries.All(e => e.Entity is RefreshToken && e.State == EntityState.Deleted))
+                catch (DbUpdateConcurrencyException ex) when (attempt < 3 && ex.Entries.Count > 0
+                    && ex.Entries.All(e => e.Entity is RefreshToken && e.State == EntityState.Deleted))
                 {
                     foreach (var entry in ex.Entries)
                         entry.State = EntityState.Detached;

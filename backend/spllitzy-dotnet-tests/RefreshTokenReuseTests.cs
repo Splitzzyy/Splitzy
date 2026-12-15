@@ -302,6 +302,70 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task ConcurrentRotation_OnlyOneWins()
+        {
+            AddToken(1, "a", TimeSpan.FromHours(1));
+            // Request 2 has read the token (still active) before request 1 rotates it
+            using var context2 = NewContext();
+            context2.RefreshTokens.Single(t => t.TokenHash == JWTService.HashToken("a"));
+
+            var first = await Refresh("a");
+            var second = await Refresh("a", NewController(context2)); // re-reads the token under the user lock
+
+            Assert.That(first, Is.InstanceOf<OkObjectResult>());
+            Assert.That(((UnauthorizedObjectResult)second).Value, Is.EqualTo("Invalid refresh token"));
+            using var check = NewContext();
+            Assert.That(check.RefreshTokens.Count(t => t.UserId == 1 && !t.IsRevoked), Is.EqualTo(1), "exactly one live session");
+            Assert.That(IsActive(NewRefreshToken(first)), Is.True, "the winner keeps its session");
+        }
+
+        [Test]
+        public async Task LegacyRevokedRow_DeletesCookie_AndSweepsNothing()
+        {
+            // Revoked by logout or reset in an older release: IsRevoked with its original, future expiry
+            AddToken(1, "legacy", TimeSpan.FromDays(2), rotatedAgo: TimeSpan.FromDays(-28));
+            AddToken(1, "phone", TimeSpan.FromHours(1));
+            var http = new DefaultHttpContext();
+            http.Request.Headers.Cookie = "refresh_token=legacy";
+            _auth.ControllerContext = new ControllerContext { HttpContext = http };
+
+            var result = await _auth.Refresh();
+
+            Assert.That(((UnauthorizedObjectResult)result).Value, Is.EqualTo("Invalid refresh token"));
+            Assert.That(http.Response.Headers.SetCookie.ToString(), Does.StartWith("refresh_token=;"), "the browser stops replaying it");
+            Assert.That(IsActive("phone"), Is.True, "no sweep");
+        }
+
+        [Test]
+        public async Task EndingSessions_NeverLeavesRevokedRows()
+        {
+            // IsRevoked means "rotated by Refresh"; every other ending must delete the row (see RefreshToken.IsRevoked)
+            var user = TestHelper.CreateTestUser("alice@example.com", "Alice");
+            user.PasswordHash = HashingService.HashPassword("oldpass1");
+            _context.Users.Add(user);
+            _context.SaveChanges();
+            AddToken(user.UserId, "phone", TimeSpan.FromHours(1));
+            AddToken(user.UserId, "web", TimeSpan.FromHours(1));
+            bool AnyRevoked() { using var c = NewContext(); return c.RefreshTokens.Any(t => t.IsRevoked); }
+
+            await Mobile(_auth).Logout(new MobileRefreshRequest { RefreshToken = "phone" });
+            Assert.That(AnyRevoked(), Is.False, "logout");
+
+            var reset = NewJwt().GeneratePasswordResetToken(user.UserId, user.PasswordHash);
+            _auth.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+            await _auth.ResetPassword(new ResetPasswordRequest { Token = reset, NewPassword = "newpass1" });
+            Assert.That(AnyRevoked(), Is.False, "password reset");
+
+            AddToken(user.UserId, "stolen", TimeSpan.FromHours(2), rotatedAgo: TimeSpan.FromHours(1));
+            AddToken(user.UserId, "tablet", TimeSpan.FromHours(1));
+            await Refresh("stolen");
+            Assert.That(AnyRevoked(), Is.False, "reuse sweep");
+        }
+
+        // A2 (a reset or sweep racing a rotation must not leave the new token alive) relies on LockUserAsync, a
+        // Postgres row lock; the in-memory provider has no locks, so that race can only be checked on Postgres.
+
+        [Test]
         public async Task Refresh_WhileTheTokenIsDeletedConcurrently_IssuesNoSession()
         {
             AddToken(1, "phone", TimeSpan.FromHours(1));
