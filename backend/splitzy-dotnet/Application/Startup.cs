@@ -88,24 +88,7 @@ namespace splitzy_dotnet.Application
             options.AddPolicy("per-user", context =>
             {
                 var userId = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
-                var key = userId is not null ? $"user:{userId}" : $"ip:{context.Connection.RemoteIpAddress}";
-
-                return RateLimitPartition.GetFixedWindowLimiter(
-                    key,
-                    _ => new FixedWindowRateLimiterOptions
-                    {
-                        PermitLimit = 60,
-                        Window = TimeSpan.FromMinutes(1),
-                        QueueLimit = 0
-                    });
-            });
-
-            // For testing purposes
-            options.AddFixedWindowLimiter("fixed", opt =>
-            {
-                opt.Window = TimeSpan.FromMinutes(1);
-                opt.PermitLimit = 5;
-                opt.QueueLimit = 0;
+                return PerMinute(userId is not null ? $"user:{userId}" : $"ip:{context.Connection.RemoteIpAddress}", 60);
             });
         }
 
@@ -113,8 +96,11 @@ namespace splitzy_dotnet.Application
         /// A fixed one-minute window per client IP (the real client IP: UseForwardedHeaders runs first).
         /// </summary>
         private static RateLimitPartition<string> PerClientIp(HttpContext context, int permitLimit) =>
+            PerMinute(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", permitLimit);
+
+        private static RateLimitPartition<string> PerMinute(string key, int permitLimit) =>
             RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                key,
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = permitLimit,

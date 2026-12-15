@@ -27,8 +27,7 @@
                 "input": "public"
               },
               "src/splitzy.png",
-              "src/assets",
-              "src/idb.js"
+              "src/assets"
             ],
             "styles": ["src/styles.css"],
             "scripts": []
