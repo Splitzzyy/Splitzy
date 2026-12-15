@@ -83,21 +83,20 @@ namespace splitzy_dotnet.Application
             // Token refresh: every signed-in client calls it, so looser than login
             options.AddPolicy("refresh", context => PerClientIp(context, 30));
 
-            // Per-user JWT-based limiter
+            // Per signed-in user (the access token's NameIdentifier; set only for a validated token), else per IP.
+            // The prefixes keep a user id and an IP out of each other's bucket.
             options.AddPolicy("per-user", context =>
             {
-                // JWT subject (best)
-                var userId =
-                    context.User.FindFirst("sub")?.Value
-                    ?? context.User.FindFirst("userId")?.Value
-                    ?? context.Connection.RemoteIpAddress?.ToString();
+                var userId = context.User.FindFirstValue(ClaimTypes.NameIdentifier);
+                var key = userId is not null ? $"user:{userId}" : $"ip:{context.Connection.RemoteIpAddress}";
 
                 return RateLimitPartition.GetFixedWindowLimiter(
-                    userId!,
+                    key,
                     _ => new FixedWindowRateLimiterOptions
                     {
                         PermitLimit = 60,
-                        Window = TimeSpan.FromMinutes(1)
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
                     });
             });
 
