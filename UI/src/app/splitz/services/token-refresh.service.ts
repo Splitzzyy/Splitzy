@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Observable, timer, Subscription, BehaviorSubject } from 'rxjs';
-import { switchMap, catchError, tap } from 'rxjs/operators';
+import { switchMap, catchError, tap, finalize, shareReplay } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
 import { JwtDecoderService } from './jwt-decoder.service';
 import { TokenStorageService } from './token-storage.service';
@@ -13,6 +13,7 @@ import { Router } from '@angular/router';
 export class TokenRefreshService {
     private refreshSubscription: Subscription | null = null;
     private refreshInProgress$ = new BehaviorSubject<boolean>(false);
+    private inFlightRefresh$: Observable<any> | null = null;
 
     private readonly REFRESH_BEFORE_EXPIRY = environment.REFRESH_BEFORE_EXPIRY;
     private readonly REFRESH_API_URL = `${environment.apiBaseUrl}${environment.endpoints.REFRESH}`;
@@ -52,13 +53,7 @@ export class TokenRefreshService {
         // First refresh after calculated interval, then every REFRESH_BEFORE_EXPIRY
         this.refreshSubscription = timer(refreshIn, this.REFRESH_BEFORE_EXPIRY)
             .pipe(
-                switchMap(() => {
-                    if (this.refreshInProgress$.value) {
-                        console.log('Refresh already in progress, skipping...');
-                        return new Observable(observer => observer.complete());
-                    }
-                    return this.performTokenRefresh();
-                }),
+                switchMap(() => this.sharedRefresh()),
                 catchError(error => {
                     console.error('Token refresh failed:', error);
                     this.handleRefreshError(error);
@@ -94,9 +89,63 @@ export class TokenRefreshService {
     /**
      * Manually refresh token (e.g., when receiving 401 error)
      * Automatically retries failed requests
+     * @param rejectedToken the access token the failed request sent; a newer valid token stored meanwhile is reused
      */
-    refreshTokenManually(): Observable<any> {
-        return this.performTokenRefresh();
+    refreshTokenManually(rejectedToken?: string | null): Observable<any> {
+        return this.sharedRefresh(rejectedToken);
+    }
+
+    /**
+     * One refresh at a time. The refresh token rotates on every call, so a second request with the same cookie
+     * would be rejected and log the user out: callers that arrive while a refresh is running share its result.
+     */
+    private sharedRefresh(rejectedToken?: string | null): Observable<any> {
+        if (!this.inFlightRefresh$) {
+            this.inFlightRefresh$ = this.refreshAcrossTabs(rejectedToken).pipe(
+                finalize(() => this.inFlightRefresh$ = null),
+                shareReplay({ bufferSize: 1, refCount: false })
+            );
+        }
+        return this.inFlightRefresh$;
+    }
+
+    /**
+     * Same rule across browser tabs: they share the cookie and the token in localStorage, and their auto-refresh
+     * timers fire together. Tabs take turns through a Web Lock; a tab that waited reuses the token another tab
+     * stored meanwhile instead of sending the cookie that tab has just rotated.
+     */
+    private refreshAcrossTabs(rejectedToken?: string | null): Observable<any> {
+        const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
+        if (!locks) {
+            return this.performTokenRefresh();
+        }
+
+        const tokenBefore = rejectedToken ?? this.tokenStorage.getToken();
+        return new Observable<any>(subscriber => {
+            let release!: () => void;
+            const held = new Promise<void>(resolve => (release = resolve));
+            let inner: Subscription | undefined;
+
+            locks.request('splitzy-token-refresh', () => {
+                if (subscriber.closed) {
+                    return;
+                }
+                const current = this.tokenStorage.getToken();
+                if (current && current !== tokenBefore
+                    && !this.jwtDecoder.isTokenExpired(current, this.REFRESH_BEFORE_EXPIRY / 1000)) {
+                    subscriber.next({ accessToken: current });
+                    subscriber.complete();
+                    return;
+                }
+                inner = this.performTokenRefresh().subscribe(subscriber);
+                return held;
+            });
+
+            return () => {
+                inner?.unsubscribe();
+                release();
+            };
+        });
     }
 
     /**
@@ -112,8 +161,13 @@ export class TokenRefreshService {
                 withCredentials: true
             }
         ).pipe(
-            tap(response => {
+            tap((response: any) => {
                 console.log('Token refresh response received', response);
+                // Stored here (not only by callers) so a tab waiting for the lock finds it
+                if (response?.accessToken) {
+                    this.tokenStorage.setToken(response.accessToken);
+                    this.retryCount = 0;
+                }
             }),
             catchError(error => {
                 console.error('Refresh API error:', error);
