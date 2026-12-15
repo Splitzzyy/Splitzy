@@ -2,6 +2,9 @@
 // Same rules as the API (Helper.AllocateSplits): round half away from zero, extra paise go to the first shares.
 
 /** Converts rupees to whole paise, rounding half up (1.005 → 101) despite floating-point error. */
+/** Largest amount the API stores (numeric(10,2) columns). */
+export const MAX_AMOUNT = 99_999_999.99;
+
 export function toPaise(rupees: number): number {
   return Math.round(Number(((rupees || 0) * 100).toFixed(6)));
 }

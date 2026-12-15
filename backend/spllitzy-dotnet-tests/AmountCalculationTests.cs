@@ -507,5 +507,197 @@ namespace spllitzy_dotnet_tests
                 Assert.That(dto.OweTo.Concat(dto.OwedFrom).All(p => p.Amount == Math.Round(p.Amount, 2)), Is.True);
             }
         }
+
+        // ---------- limits (numeric(10,2) holds at most 99,999,999.99) ----------
+
+        private const decimal Max = 99_999_999.99m;
+
+        [TestCase(100_000_000)]
+        [TestCase(99_999_999.995)] // rounds up to 100,000,000.00
+        [TestCase(1e12)]
+        public async Task AddExpense_AmountAboveMax_Rejected(decimal amount)
+        {
+            var result = await Expenses(_a).AddExpense(new CreateExpenseDto
+            {
+                GroupId = _group.GroupId, PaidByUserId = _a, Amount = amount, Name = "X",
+                SplitDetails = Splits((_b, amount))
+            });
+
+            Assert.That((result as BadRequestObjectResult)?.Value, Is.EqualTo("Amount cannot be more than 99,999,999.99"));
+            Assert.That(_context.Expenses.Any(), Is.False);
+        }
+
+        [Test]
+        public async Task AddExpense_MaxAmount_Accepted()
+        {
+            await AddAsync(Max, _a, NaiveEqual(Max, _a, _b, _c));
+
+            Assert.That(Balance(_b) + Balance(_c), Is.EqualTo(-Balance(_a)));
+            AssertBalancesConsistent();
+        }
+
+        [Test]
+        public async Task AddExpense_BalanceWouldPassMax_Rejected()
+        {
+            await AddAsync(Max, _a, Splits((_b, Max)));
+
+            var result = await Expenses(_a).AddExpense(new CreateExpenseDto
+            {
+                GroupId = _group.GroupId, PaidByUserId = _a, Amount = 1m, Name = "X",
+                SplitDetails = Splits((_b, 1m))
+            });
+
+            Assert.That((result as BadRequestObjectResult)?.Value, Is.EqualTo("This would take a balance past 99,999,999.99"));
+            Assert.That(_context.Expenses.Count(), Is.EqualTo(1));
+            Assert.That(Balance(_a), Is.EqualTo(Max));
+            AssertBalancesConsistent();
+        }
+
+        [Test]
+        public async Task AddExpense_BalanceComesBackIntoRange_Accepted()
+        {
+            await AddAsync(Max, _a, Splits((_b, Max)));
+            await AddAsync(Max, _b, Splits((_a, Max)));
+            await AddAsync(Max, _a, Splits((_b, Max)));
+
+            Assert.That(Balance(_a), Is.EqualTo(Max));
+            AssertBalancesConsistent();
+        }
+
+        [Test]
+        public async Task UpdateExpense_BalanceWouldPassMax_RejectedAndBalancesUntouched()
+        {
+            await AddAsync(Max, _a, Splits((_b, Max)));
+            var id = await AddAsync(10m, _a, Splits((_a, 10m)));
+
+            var result = await Expenses(_a).UpdateExpense(new UpdateExpenseDto
+            {
+                ExpenseId = id, GroupId = _group.GroupId, PaidByUserId = _a, Amount = 10m, Name = "X",
+                SplitDetails = Splits((_b, 10m))
+            });
+
+            Assert.That((result as BadRequestObjectResult)?.Value, Is.EqualTo("This would take a balance past 99,999,999.99"));
+            Assert.That(Balance(_a), Is.EqualTo(Max));
+            AssertBalancesConsistent();
+        }
+
+        [Test]
+        public async Task DeleteExpense_BalanceWouldPassMax_RejectedAndBalancesUntouched()
+        {
+            await AddAsync(90_000_000m, _a, Splits((_b, 90_000_000m)));
+            var id = await AddAsync(90_000_000m, _b, Splits((_a, 90_000_000m)));
+            await AddAsync(90_000_000m, _a, Splits((_b, 90_000_000m)));
+
+            // Undoing B's payment would leave A owed 180,000,000
+            var result = await Expenses(_a).DeleteExpense(id);
+
+            Assert.That((result as BadRequestObjectResult)?.Value, Is.EqualTo("This would take a balance past 99,999,999.99"));
+            Assert.That(_context.Expenses.Count(), Is.EqualTo(3));
+            Assert.That(Balance(_a), Is.EqualTo(90_000_000m));
+            AssertBalancesConsistent();
+        }
+
+        [Test]
+        public async Task Settle_AmountAboveMax_Rejected()
+        {
+            await AddAsync(Max, _a, Splits((_b, Max)));
+
+            var result = await Settle(_b).SettleUp(new SettleUpDTO
+            {
+                GroupId = _group.GroupId, PaidByUserId = _b, PaidToUserId = _a, Amount = 1_000_000_000m
+            });
+
+            Assert.That(result, Is.TypeOf<BadRequestObjectResult>());
+            Assert.That(_context.Settlements.Any(), Is.False);
+        }
+
+        // ---------- name, category, actor ----------
+
+        [Test]
+        public async Task AddExpense_NameAt255_Accepted_256_Rejected()
+        {
+            var ok = await Expenses(_a).AddExpense(new CreateExpenseDto
+            {
+                GroupId = _group.GroupId, PaidByUserId = _a, Amount = 10m, Name = new string('n', 255),
+                SplitDetails = Splits((_b, 10m))
+            });
+            var tooLong = await Expenses(_a).AddExpense(new CreateExpenseDto
+            {
+                GroupId = _group.GroupId, PaidByUserId = _a, Amount = 10m, Name = new string('n', 256),
+                SplitDetails = Splits((_b, 10m))
+            });
+
+            Assert.That(ok, Is.TypeOf<OkObjectResult>());
+            Assert.That((tooLong as BadRequestObjectResult)?.Value, Is.EqualTo("Name cannot be longer than 255 characters"));
+            Assert.That(_context.Expenses.Count(), Is.EqualTo(1));
+        }
+
+        [TestCase(-1)]
+        [TestCase(12)]
+        [TestCase(99)]
+        public async Task AddExpense_UnknownCategory_Rejected(int category)
+        {
+            var result = await Expenses(_a).AddExpense(new CreateExpenseDto
+            {
+                GroupId = _group.GroupId, PaidByUserId = _a, Amount = 10m, Name = "X",
+                Category = (ExpenseCategory)category, SplitDetails = Splits((_b, 10m))
+            });
+
+            Assert.That((result as BadRequestObjectResult)?.Value, Is.EqualTo("Invalid category"));
+            Assert.That(_context.Expenses.Any(), Is.False);
+        }
+
+        [Test]
+        public async Task AddExpense_EveryKnownCategory_Accepted()
+        {
+            foreach (var category in Enum.GetValues<ExpenseCategory>())
+            {
+                var result = await Expenses(_a).AddExpense(new CreateExpenseDto
+                {
+                    GroupId = _group.GroupId, PaidByUserId = _a, Amount = 10m, Name = "X",
+                    Category = category, SplitDetails = Splits((_b, 10m))
+                });
+                Assert.That(result, Is.TypeOf<OkObjectResult>(), category.ToString());
+            }
+        }
+
+        [Test]
+        public async Task UpdateExpense_LongNameOrUnknownCategory_RejectedAndUnchanged()
+        {
+            var id = await AddAsync(10m, _a, Splits((_b, 10m)));
+
+            var longName = await Expenses(_a).UpdateExpense(new UpdateExpenseDto
+            {
+                ExpenseId = id, GroupId = _group.GroupId, PaidByUserId = _a, Amount = 20m, Name = new string('n', 256),
+                SplitDetails = Splits((_b, 20m))
+            });
+            var badCategory = await Expenses(_a).UpdateExpense(new UpdateExpenseDto
+            {
+                ExpenseId = id, GroupId = _group.GroupId, PaidByUserId = _a, Amount = 20m, Name = "X",
+                Category = (ExpenseCategory)42, SplitDetails = Splits((_b, 20m))
+            });
+
+            Assert.That((longName as BadRequestObjectResult)?.Value, Is.EqualTo("Name cannot be longer than 255 characters"));
+            Assert.That((badCategory as BadRequestObjectResult)?.Value, Is.EqualTo("Invalid category"));
+            Assert.That(_context.Expenses.AsNoTracking().Single().Amount, Is.EqualTo(10m));
+            Assert.That(Balance(_a), Is.EqualTo(10m));
+        }
+
+        [Test]
+        public async Task AddExpense_ForAnotherPayer_RecordsCallerAsActor()
+        {
+            // B records an expense that A paid
+            var result = await Expenses(_b).AddExpense(new CreateExpenseDto
+            {
+                GroupId = _group.GroupId, PaidByUserId = _a, Amount = 30m, Name = "Taxi",
+                SplitDetails = NaiveEqual(30m, _a, _b, _c)
+            });
+
+            Assert.That(result, Is.TypeOf<OkObjectResult>());
+            var expense = _context.Expenses.AsNoTracking().Single();
+            Assert.That(expense.PaidByUserId, Is.EqualTo(_a));
+            Assert.That(expense.UpdatedByUserId, Is.EqualTo(_b));
+            Assert.That(_context.ActivityLogs.AsNoTracking().Single(l => l.ActionType == "AddExpense").UserId, Is.EqualTo(_b));
+        }
     }
 }
