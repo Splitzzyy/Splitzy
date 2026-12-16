@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -306,12 +307,11 @@ namespace spllitzy_dotnet_tests
             _context = TestHelper.CreateTestContext();
             await TestHelper.SeedTestDataAsync(_context); // users 1..3, all members of one group
             _groupId = _context.Groups.Single().GroupId;
-            var now = DateTime.UtcNow;
             _context.PushDevices.AddRange(
-                new PushDevice { InstallationId = Guid.NewGuid(), UserId = 1, Token = "phone-1", CreatedAt = now, UpdatedAt = now },
-                new PushDevice { InstallationId = Guid.NewGuid(), UserId = 2, Token = "phone-2", CreatedAt = now, UpdatedAt = now },
-                new PushDevice { InstallationId = Guid.NewGuid(), UserId = 3, Token = "phone-3", CreatedAt = now, UpdatedAt = now },
-                new PushDevice { InstallationId = Guid.NewGuid(), UserId = 3, Token = "tablet-3", CreatedAt = now, UpdatedAt = now });
+                new PushDevice { InstallationId = Guid.NewGuid(), UserId = 1, Token = "phone-1" },
+                new PushDevice { InstallationId = Guid.NewGuid(), UserId = 2, Token = "phone-2" },
+                new PushDevice { InstallationId = Guid.NewGuid(), UserId = 3, Token = "phone-3" },
+                new PushDevice { InstallationId = Guid.NewGuid(), UserId = 3, Token = "tablet-3" });
             await _context.SaveChangesAsync();
             _sender = new FakeFcmSender();
             _dispatcher = new PushDispatcher(_context, _sender, NullLogger<PushDispatcher>.Instance);
@@ -334,9 +334,10 @@ namespace spllitzy_dotnet_tests
         private IEnumerable<string> SentTokens => _sender.Sent.Select(s => s.Token).Order();
 
         [Test]
-        public async Task SendsToEveryDeviceOfTheRecipients_NeverTheActor()
+        public async Task SendsToEveryDeviceOfTheRecipients()
         {
-            var retry = await _dispatcher.DispatchAsync(Expense(1, 2, 3), CancellationToken.None);
+            // The notifier already left out the actor (PushNotifierTests)
+            var retry = await _dispatcher.DispatchAsync(Expense(2, 3), CancellationToken.None);
 
             Assert.That(retry, Is.Empty);
             Assert.That(SentTokens, Is.EqualTo(new[] { "phone-2", "phone-3", "tablet-3" }));
@@ -413,6 +414,39 @@ namespace spllitzy_dotnet_tests
             await _dispatcher.DispatchAsync(Expense(2, 3), CancellationToken.None);
 
             Assert.That(_context.PushDevices.Select(d => d.Token).Order(), Is.EqualTo(new[] { "phone-1", "phone-3", "tablet-3" }));
+        }
+
+        [Test]
+        public async Task UnregisteredToken_ReRegisteredMeanwhile_IsKept()
+        {
+            // The phone registered a new token while FCM rejected the old one: deleting the row would drop the
+            // fresh token, and the user would stop getting notifications without knowing
+            var db = Guid.NewGuid().ToString();
+            SplitzyContext NewContext() => new(new DbContextOptionsBuilder<SplitzyContext>()
+                .UseInMemoryDatabase(db).Options);
+            using var context = NewContext();
+            await TestHelper.SeedTestDataAsync(context);
+            context.PushDevices.Add(new PushDevice { InstallationId = Guid.NewGuid(), UserId = 2, Token = "old-token" });
+            await context.SaveChangesAsync();
+
+            var sender = new FakeFcmSender
+            {
+                Result = _ =>
+                {
+                    using var app = NewContext();
+                    app.PushDevices.Single().Token = "new-token";
+                    app.SaveChanges();
+                    return PushResult.Unregistered;
+                }
+            };
+            await new PushDispatcher(context, sender, NullLogger<PushDispatcher>.Instance).DispatchAsync(new PushEvent
+            {
+                Type = PushEventType.ExpenseAdded, ActorUserId = 1, RecipientUserIds = [2],
+                GroupId = context.Groups.Single().GroupId, ExpenseName = "Dinner", Amount = 10
+            }, CancellationToken.None);
+
+            using var check = NewContext();
+            Assert.That(check.PushDevices.Select(d => d.Token), Is.EqualTo(new[] { "new-token" }));
         }
 
         [Test]
@@ -692,6 +726,26 @@ namespace spllitzy_dotnet_tests
             Assert.That(pushEvent.Type, Is.EqualTo(PushEventType.ExpenseUpdated));
             Assert.That(pushEvent.RecipientUserIds.Distinct().Order(), Is.EqualTo(new[] { 1, 2, 3 }),
                 "user 2 was taken off it and user 3 put on it: both should know");
+        }
+
+        [Test]
+        public async Task UpdateExpense_WithoutPayerRows_NotifiesItsPayer()
+        {
+            // Expenses written before #187 (or with amount <= 0) can have no payer rows: PaidByUserId paid it all
+            var expense = TestHelper.CreateTestExpense(_groupId, 3, 100);
+            expense.Payers.Clear(); // the helper adds one, like every expense written since #187
+            _context.Expenses.Add(expense);
+            await _context.SaveChangesAsync();
+            _context.ExpenseSplits.Add(TestHelper.CreateTestExpenseSplit(expense.ExpenseId, 1, 100));
+            await _context.SaveChangesAsync();
+            var controller = As(new ExpenseController(_context, _push), 1);
+
+            await controller.UpdateExpense(new UpdateExpenseDto
+            {
+                ExpenseId = expense.ExpenseId, GroupId = _groupId, PaidByUserId = 1, Name = "Dinner", Amount = 100, SplitDetails = Split(1, 2)
+            });
+
+            Assert.That(_push.Events.Single().RecipientUserIds, Does.Contain(3), "user 3 paid it before the change");
         }
 
         [Test]

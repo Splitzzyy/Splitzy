@@ -145,10 +145,7 @@ namespace spllitzy_dotnet_tests
 
         private void AddPushDevice(int userId, string token)
         {
-            _context.PushDevices.Add(new PushDevice
-            {
-                InstallationId = Guid.NewGuid(), UserId = userId, Token = token, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow
-            });
+            _context.PushDevices.Add(new PushDevice { InstallationId = Guid.NewGuid(), UserId = userId, Token = token });
             _context.SaveChanges();
         }
 

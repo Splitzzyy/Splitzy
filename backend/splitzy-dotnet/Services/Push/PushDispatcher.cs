@@ -85,15 +85,13 @@ namespace splitzy_dotnet.Services.Push
             return retry;
         }
 
-        /// <summary>The recipients (never the actor) whose settings, membership and mutes allow this event.</summary>
+        /// <summary>
+        /// The recipients whose settings, membership and mutes allow this event. The notifier already left out the
+        /// actor and duplicates.
+        /// </summary>
         private async Task<List<int>> WantingAsync(PushEvent pushEvent, CancellationToken cancellationToken)
         {
-            var recipients = pushEvent.RecipientUserIds
-                .Where(id => id != pushEvent.ActorUserId)
-                .Distinct()
-                .ToList();
-            if (recipients.Count == 0)
-                return recipients;
+            var recipients = pushEvent.RecipientUserIds.ToList();
 
             var optedOut = (await db.NotificationSettings
                     .Where(s => recipients.Contains(s.UserId))

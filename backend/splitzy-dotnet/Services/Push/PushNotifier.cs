@@ -23,11 +23,7 @@ namespace splitzy_dotnet.Services.Push
             RetryQueue = string.IsNullOrEmpty(messaging.RetryQueue) ? messaging.RetryQueue : messaging.RetryQueue + Suffix,
             DeadLetterQueue = messaging.DeadLetterQueue + Suffix,
             RetryDelayTimeoutSeconds = messaging.RetryDelayTimeoutSeconds,
-            MaxRetryCount = messaging.MaxRetryCount,
-            HostName = messaging.HostName,
-            Port = messaging.Port,
-            UserName = messaging.UserName,
-            Password = messaging.Password
+            MaxRetryCount = messaging.MaxRetryCount
         };
     }
 

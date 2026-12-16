@@ -356,12 +356,6 @@ public partial class SplitzyContext : DbContext
                 .HasMaxLength(1024)
                 .IsConcurrencyToken()
                 .HasColumnName("token");
-            entity.Property(e => e.CreatedAt)
-                .HasColumnType("timestamp without time zone")
-                .HasColumnName("created_at");
-            entity.Property(e => e.UpdatedAt)
-                .HasColumnType("timestamp without time zone")
-                .HasColumnName("updated_at");
 
             entity.HasOne(d => d.User).WithMany()
                 .HasForeignKey(d => d.UserId)
@@ -382,9 +376,6 @@ public partial class SplitzyContext : DbContext
             entity.Property(e => e.Settlements).HasColumnName("settlements");
             entity.Property(e => e.Groups).HasColumnName("groups");
             entity.Property(e => e.Reminders).HasColumnName("reminders");
-            entity.Property(e => e.UpdatedAt)
-                .HasColumnType("timestamp without time zone")
-                .HasColumnName("updated_at");
 
             entity.HasOne(d => d.User).WithOne()
                 .HasForeignKey<NotificationSettings>(d => d.UserId)

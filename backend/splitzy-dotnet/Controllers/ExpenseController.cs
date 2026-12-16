@@ -248,7 +248,7 @@ namespace splitzy_dotnet.Controllers
 
             // Everyone involved before or after the change hears about it, including people taken off the expense
             var involved = expense.ExpenseSplits.Select(s => s.UserId)
-                .Concat(expense.Payers.Select(p => p.UserId))
+                .Concat(PayersOf(expense).Select(p => p.UserId))
                 .Concat(splits.Select(s => s.UserId))
                 .Concat(payments.Select(p => p.UserId))
                 .ToList();

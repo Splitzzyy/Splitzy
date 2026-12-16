@@ -45,7 +45,6 @@ namespace splitzy_dotnet.Controllers
                 return BadRequest("Invalid installation or token");
 
             var userId = HttpContext.GetCurrentUserId();
-            var now = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
 
             await using var tx = await _context.Database.BeginTransactionAsync();
             await _context.LockUserAsync(userId);
@@ -63,28 +62,22 @@ namespace splitzy_dotnet.Controllers
                 .ToListAsync();
 
             var device = rows.FirstOrDefault(d => d.InstallationId == installationId);
-            _context.PushDevices.RemoveRange(rows.Where(d => d != device));
-
-            if (device is null)
-            {
-                _context.PushDevices.Add(new PushDevice
-                {
-                    InstallationId = installationId,
-                    UserId = userId,
-                    Token = token,
-                    CreatedAt = now,
-                    UpdatedAt = now
-                });
-            }
-            else
-            {
-                device.UserId = userId;
-                device.Token = token;
-                device.UpdatedAt = now;
-            }
 
             try
             {
+                // Free the token in a save of its own: the insert or update below must not depend on EF ordering
+                // this delete before it against the unique token index
+                _context.PushDevices.RemoveRange(rows.Where(d => d != device));
+                await _context.SaveChangesAsync();
+
+                if (device is null)
+                    _context.PushDevices.Add(new PushDevice { InstallationId = installationId, UserId = userId, Token = token });
+                else
+                {
+                    device.UserId = userId;
+                    device.Token = token;
+                }
+
                 await _context.SaveChangesAsync();
                 await tx.CommitAsync();
             }
@@ -151,7 +144,6 @@ namespace splitzy_dotnet.Controllers
             settings.Settlements = request.Settlements;
             settings.Groups = request.Groups;
             settings.Reminders = request.Reminders;
-            settings.UpdatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
 
             await _context.SaveChangesAsync();
             await tx.CommitAsync();

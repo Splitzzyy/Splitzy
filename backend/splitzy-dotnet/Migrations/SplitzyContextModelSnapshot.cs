@@ -427,10 +427,6 @@ namespace splitzy_dotnet.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("settlements");
 
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("timestamp without time zone")
-                        .HasColumnName("updated_at");
-
                     b.HasKey("UserId")
                         .HasName("notification_settings_pkey");
 
@@ -446,10 +442,6 @@ namespace splitzy_dotnet.Migrations
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp without time zone")
-                        .HasColumnName("created_at");
-
                     b.Property<Guid>("InstallationId")
                         .HasColumnType("uuid")
                         .HasColumnName("installation_id");
@@ -460,10 +452,6 @@ namespace splitzy_dotnet.Migrations
                         .HasMaxLength(1024)
                         .HasColumnType("character varying(1024)")
                         .HasColumnName("token");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("timestamp without time zone")
-                        .HasColumnName("updated_at");
 
                     b.Property<int>("UserId")
                         .HasColumnType("integer")

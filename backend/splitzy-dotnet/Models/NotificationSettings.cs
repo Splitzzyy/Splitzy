@@ -20,7 +20,5 @@ public partial class NotificationSettings
     /// <summary>Payment reminders from people the user owes.</summary>
     public bool Reminders { get; set; } = true;
 
-    public DateTime UpdatedAt { get; set; }
-
     public virtual User User { get; set; } = null!;
 }

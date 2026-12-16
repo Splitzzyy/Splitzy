@@ -16,9 +16,5 @@ public partial class PushDevice
     /// <summary>FCM registration token of the installation.</summary>
     public string Token { get; set; } = null!;
 
-    public DateTime CreatedAt { get; set; }
-
-    public DateTime UpdatedAt { get; set; }
-
     public virtual User User { get; set; } = null!;
 }
