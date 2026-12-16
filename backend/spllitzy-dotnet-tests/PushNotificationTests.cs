@@ -9,7 +9,10 @@ using splitzy_dotnet.Models;
 using splitzy_dotnet.Services.BackgroundServices;
 using splitzy_dotnet.Services.Interfaces;
 using splitzy_dotnet.Services.Push;
+using Microsoft.AspNetCore.Http;
+using System.IdentityModel.Tokens.Jwt;
 using System.Net;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 
@@ -114,6 +117,61 @@ namespace spllitzy_dotnet_tests
                 Is.InstanceOf<BadRequestObjectResult>());
             Assert.That(await _controller.RegisterDevice(Guid.Empty, Token("t")), Is.InstanceOf<BadRequestObjectResult>());
             Assert.That(_context.PushDevices.Count(), Is.Zero);
+        }
+
+        /// <summary>The caller with an access token issued at <paramref name="issuedAt"/> (no iat claim when null).</summary>
+        private NotificationsController WithToken(int userId, DateTimeOffset? issuedAt)
+        {
+            var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, userId.ToString()) };
+            if (issuedAt is { } at)
+                claims.Add(new Claim(JwtRegisteredClaimNames.Iat, at.ToUnixTimeSeconds().ToString()));
+            return new NotificationsController(_context)
+            {
+                ControllerContext = new ControllerContext
+                {
+                    HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "Test")) }
+                }
+            };
+        }
+
+        private async Task RevokeSessionsAsync(int userId, DateTime at)
+        {
+            _context.Users.Single(u => u.UserId == userId).SessionsRevokedAt = at;
+            await _context.SaveChangesAsync();
+        }
+
+        [Test]
+        public async Task RegisterDevice_WithAnAccessTokenFromBeforeARevocation_IsRefused()
+        {
+            // Password reset or token reuse ended the session, but its access token is valid until it expires:
+            // it must not register a phone that would keep receiving the user's notifications afterwards
+            var revoked = new DateTime(2026, 12, 16, 10, 0, 0);
+            await RevokeSessionsAsync(1, revoked);
+
+            var result = await WithToken(1, new DateTimeOffset(revoked, TimeSpan.Zero).AddMinutes(-5)).RegisterDevice(Guid.NewGuid(), Token("t"));
+
+            Assert.That(result, Is.InstanceOf<UnauthorizedObjectResult>());
+            Assert.That(_context.PushDevices.Count(), Is.Zero);
+        }
+
+        [Test]
+        public async Task RegisterDevice_AfterARevocation_NeedsATokenWithIssueTime()
+        {
+            await RevokeSessionsAsync(1, new DateTime(2026, 12, 16, 10, 0, 0));
+
+            Assert.That(await WithToken(1, null).RegisterDevice(Guid.NewGuid(), Token("t")), Is.InstanceOf<UnauthorizedObjectResult>());
+        }
+
+        [Test]
+        public async Task RegisterDevice_WithAnAccessTokenFromAfterTheRevocation_Works()
+        {
+            var revoked = new DateTime(2026, 12, 16, 10, 0, 0, 400);
+            await RevokeSessionsAsync(1, revoked);
+
+            // Signed in again in the same second: iat has whole seconds, so this counts as after
+            var result = await WithToken(1, new DateTimeOffset(revoked, TimeSpan.Zero)).RegisterDevice(Guid.NewGuid(), Token("t"));
+
+            Assert.That(result, Is.InstanceOf<NoContentResult>());
         }
 
         [Test]
@@ -373,6 +431,23 @@ namespace spllitzy_dotnet_tests
             pushEvent.DeviceIds = retry;
             Assert.That(await _dispatcher.DispatchAsync(pushEvent, CancellationToken.None), Is.Empty);
             Assert.That(SentTokens, Is.EqualTo(new[] { "tablet-3" }), "the others already have it: no duplicate");
+        }
+
+        [Test]
+        public async Task SenderException_RetriesOnlyThatDevice()
+        {
+            // The others were sent already: failing the whole event would deliver it to them twice
+            var sender = new Mock<IFcmSender>();
+            sender.Setup(s => s.SendAsync(It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(PushResult.Sent);
+            sender.Setup(s => s.SendAsync("phone-2", It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new IOException("service account key unreadable"));
+            var dispatcher = new PushDispatcher(_context, sender.Object, NullLogger<PushDispatcher>.Instance);
+
+            var retry = await dispatcher.DispatchAsync(Expense(2, 3), CancellationToken.None);
+
+            Assert.That(retry, Is.EqualTo(new[] { _context.PushDevices.Single(d => d.Token == "phone-2").Id }));
+            sender.Verify(s => s.SendAsync("tablet-3", It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Test]

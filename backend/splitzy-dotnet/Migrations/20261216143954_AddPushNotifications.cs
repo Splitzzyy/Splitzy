@@ -12,6 +12,12 @@ namespace splitzy_dotnet.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddColumn<DateTime>(
+                name: "sessions_revoked_at",
+                table: "users",
+                type: "timestamp without time zone",
+                nullable: true);
+
             migrationBuilder.AddColumn<bool>(
                 name: "notifications_muted",
                 table: "group_members",
@@ -90,6 +96,10 @@ namespace splitzy_dotnet.Migrations
 
             migrationBuilder.DropTable(
                 name: "push_devices");
+
+            migrationBuilder.DropColumn(
+                name: "sessions_revoked_at",
+                table: "users");
 
             migrationBuilder.DropColumn(
                 name: "notifications_muted",

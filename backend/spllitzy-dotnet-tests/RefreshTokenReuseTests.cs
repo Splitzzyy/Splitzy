@@ -10,6 +10,7 @@ using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using splitzy_dotnet.Services;
 using splitzy_dotnet.Services.Interfaces;
+using System.IdentityModel.Tokens.Jwt;
 using System.Text.Json;
 
 namespace spllitzy_dotnet_tests
@@ -157,6 +158,31 @@ namespace spllitzy_dotnet_tests
             return fresh.PushDevices.Select(d => d.Token).OrderBy(t => t).ToList();
         }
 
+        private void AddUser(int userId)
+        {
+            var user = TestHelper.CreateTestUser($"user{userId}@example.com", $"User {userId}");
+            user.UserId = userId;
+            _context.Users.Add(user);
+            _context.SaveChanges();
+        }
+
+        private DateTime? RevokedAt(int userId)
+        {
+            using var fresh = NewContext();
+            return fresh.Users.Single(u => u.UserId == userId).SessionsRevokedAt;
+        }
+
+        [Test]
+        public void AccessTokens_CarryTheirIssueTime()
+        {
+            var before = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            var token = new JwtSecurityTokenHandler().ReadJwtToken(NewJwt().GenerateAccessToken(1));
+
+            Assert.That(long.Parse(token.Claims.Single(c => c.Type == JwtRegisteredClaimNames.Iat).Value),
+                Is.InRange(before, DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+        }
+
         [Test]
         public async Task Reuse_AlsoStopsPushNotificationsToTheUsersPhones()
         {
@@ -166,9 +192,12 @@ namespace spllitzy_dotnet_tests
             AddPushDevice(1, "thief-phone");
             AddPushDevice(2, "other-user-phone");
 
+            AddUser(1);
+
             await Refresh("stolen");
 
             Assert.That(PushTokens(), Is.EqualTo(new[] { "other-user-phone" }));
+            Assert.That(RevokedAt(1), Is.Not.Null, "the thief's still-valid access token can't register a phone again");
         }
 
         [Test]
@@ -187,6 +216,7 @@ namespace spllitzy_dotnet_tests
                 Is.InstanceOf<OkObjectResult>());
 
             Assert.That(PushTokens(), Is.EqualTo(new[] { "someone-else" }));
+            Assert.That(RevokedAt(user.UserId), Is.Not.Null);
         }
 
         [Test]

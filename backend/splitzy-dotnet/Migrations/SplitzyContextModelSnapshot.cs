@@ -604,6 +604,10 @@ namespace splitzy_dotnet.Migrations
                         .HasColumnType("text")
                         .HasColumnName("password_hash");
 
+                    b.Property<DateTime?>("SessionsRevokedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("sessions_revoked_at");
+
                     b.HasKey("UserId")
                         .HasName("users_pkey");
 

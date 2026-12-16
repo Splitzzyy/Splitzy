@@ -12,7 +12,7 @@ using splitzy_dotnet.Models;
 namespace splitzy_dotnet.Migrations
 {
     [DbContext(typeof(SplitzyContext))]
-    [Migration("20261216143023_AddPushNotifications")]
+    [Migration("20261216143954_AddPushNotifications")]
     partial class AddPushNotifications
     {
         /// <inheritdoc />
@@ -606,6 +606,10 @@ namespace splitzy_dotnet.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("text")
                         .HasColumnName("password_hash");
+
+                    b.Property<DateTime?>("SessionsRevokedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("sessions_revoked_at");
 
                     b.HasKey("UserId")
                         .HasName("users_pkey");

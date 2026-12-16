@@ -607,6 +607,7 @@ namespace splitzy_dotnet.Controllers
             _context.PushDevices.RemoveRange(await _context.PushDevices
                 .Where(d => d.UserId == userId)
                 .ToListAsync());
+            user.SessionsRevokedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
 
             try
             {
@@ -837,10 +838,13 @@ namespace splitzy_dotnet.Controllers
         {
             var tokens = await _context.RefreshTokens.Where(t => t.UserId == presented.UserId).ToListAsync();
             _context.RefreshTokens.RemoveRange(tokens);
-            // A stolen session may have registered a phone for push notifications: stop them too
+            // A stolen session may have registered a phone for push notifications: stop them too, and keep its
+            // still-valid access token from registering one again
             _context.PushDevices.RemoveRange(await _context.PushDevices
                 .Where(d => d.UserId == presented.UserId)
                 .ToListAsync());
+            if (await _context.Users.FindAsync(presented.UserId) is { } user)
+                user.SessionsRevokedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
             await SaveDeletingTokensAsync();
 
             _logger.LogWarning(

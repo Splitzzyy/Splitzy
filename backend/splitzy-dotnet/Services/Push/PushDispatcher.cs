@@ -55,7 +55,19 @@ namespace splitzy_dotnet.Services.Push
                 if (pushEvent.ExpenseId is int expense)
                     data["expenseId"] = expense.ToString(CultureInfo.InvariantCulture);
 
-                switch (await sender.SendAsync(device.Token, data, cancellationToken))
+                PushResult result;
+                try
+                {
+                    result = await sender.SendAsync(device.Token, data, cancellationToken);
+                }
+                catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    // Only this device is tried again: the devices already sent to must not get it twice
+                    logger.LogWarning(ex, "Push send failed. DeviceId={DeviceId} EventId={EventId}", device.Id, pushEvent.EventId);
+                    result = PushResult.Retry;
+                }
+
+                switch (result)
                 {
                     case PushResult.Unregistered:
                         unregistered.Add(device);

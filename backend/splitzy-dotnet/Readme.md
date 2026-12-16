@@ -97,7 +97,9 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
   - Events: an expense added or changed (to everyone on it, before or after the change), a settle-up (to both parties), being added to a group (to added users with an account) and a payment reminder (to the person who owes). Never to the person who did it.
   - Recipients' settings and group mutes are checked when the event is sent; former members of the group get nothing.
   - Messages are FCM data messages with `eventId`, `type`, `userId`, `title`, `body` and, where they apply, `groupId` and `expenseId`. `eventId` is the same on every delivery, so the app can collapse a notification delivered twice.
-  - A password reset or a detected refresh-token reuse deletes the user's devices: each phone registers again after signing in.
+  - A password reset or a detected refresh-token reuse deletes the user's devices and records when (`users.sessions_revoked_at`). An access token issued before that stays valid until it expires, but registering a device with it returns `401`, so an ended session can't start receiving notifications again. Access tokens carry `iat` for this.
+  - What the app must do: register on sign-in and whenever the token changes, call `DELETE` before signing out, show a notification only if its `userId` is the signed-in user (a phone can stay registered when it signed out offline), and collapse notifications with the same `eventId`.
+  - Registering a token takes it over from any account that had it (one row per token, for account switches on a shared phone). FCM tokens are never returned by the API.
 
 ---
 
@@ -168,7 +170,7 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
 
 ### Notifications
 
-- **PUT** `/api/Notifications/devices/{installationId}` – `{ "token": "<FCM registration token>" }`. Registers this app installation (a GUID the app keeps) for the caller, or updates its token. An installation or token registered by another account before now belongs to the caller.
+- **PUT** `/api/Notifications/devices/{installationId}` – `{ "token": "<FCM registration token>" }`. Registers this app installation (a GUID the app keeps) for the caller, or updates its token. An installation or token registered by another account before now belongs to the caller. `401` when the access token was issued before the user's sessions were ended (sign in again); `409` when another account registered the same installation or token at the same moment (retry).
 - **DELETE** `/api/Notifications/devices/{installationId}` – stop notifications to this installation (call it before signing out).
 - **GET** `/api/Notifications/settings` – `{ "expenses": true, "settlements": true, "groups": true, "reminders": true, "mutedGroupIds": [] }`; everything is on until changed.
 - **PUT** `/api/Notifications/settings` – same body; `mutedGroupIds` is ignored.

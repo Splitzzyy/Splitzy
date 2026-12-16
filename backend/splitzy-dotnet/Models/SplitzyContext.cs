@@ -480,6 +480,9 @@ public partial class SplitzyContext : DbContext
             // Concurrency token: a write based on a stale password hash (e.g. a login rehash racing a
             // password reset, or two resets with the same link) fails instead of overwriting the newer one.
             entity.Property(e => e.PasswordHash).HasColumnName("password_hash").IsConcurrencyToken();
+            entity.Property(e => e.SessionsRevokedAt)
+                .HasColumnType("timestamp without time zone")
+                .HasColumnName("sessions_revoked_at");
             // No DB default: EF omits a bool equal to its CLR default (false) on insert,
             // so a default of true would silently mark every new user verified.
             entity.Property(e => e.IsEmailVerified)
