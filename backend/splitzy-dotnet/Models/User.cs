@@ -17,6 +17,12 @@ public partial class User
     // false = placeholder created by a group invite; no password, cannot log in until claimed
     public bool IsRegistered { get; set; } = true;
 
+    /// <summary>
+    /// When every session of the user was last ended (password reset, refresh token reuse). Access tokens issued
+    /// before it stay valid until they expire, but can no longer register a phone for push notifications.
+    /// </summary>
+    public DateTime? SessionsRevokedAt { get; set; }
+
     public virtual ICollection<ActivityLog> ActivityLogs { get; set; } = new List<ActivityLog>();
 
     public virtual ICollection<ExpenseSplit> ExpenseSplits { get; set; } = new List<ExpenseSplit>();

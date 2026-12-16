@@ -10,6 +10,7 @@ using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using splitzy_dotnet.Services;
 using splitzy_dotnet.Services.Interfaces;
+using System.IdentityModel.Tokens.Jwt;
 using System.Text.Json;
 
 namespace spllitzy_dotnet_tests
@@ -140,6 +141,79 @@ namespace spllitzy_dotnet_tests
             Assert.That(Row("laptop"), Is.Null);
             Assert.That(Row("stolen"), Is.Null, "swept rows are deleted, so they can't trigger another sweep");
             Assert.That(IsActive("other-user"), Is.True, "other users are not affected");
+        }
+
+        private void AddPushDevice(int userId, string token)
+        {
+            _context.PushDevices.Add(new PushDevice { InstallationId = Guid.NewGuid(), UserId = userId, Token = token });
+            _context.SaveChanges();
+        }
+
+        private List<string> PushTokens()
+        {
+            using var fresh = NewContext();
+            return fresh.PushDevices.Select(d => d.Token).OrderBy(t => t).ToList();
+        }
+
+        private void AddUser(int userId)
+        {
+            var user = TestHelper.CreateTestUser($"user{userId}@example.com", $"User {userId}");
+            user.UserId = userId;
+            _context.Users.Add(user);
+            _context.SaveChanges();
+        }
+
+        private DateTime? RevokedAt(int userId)
+        {
+            using var fresh = NewContext();
+            return fresh.Users.Single(u => u.UserId == userId).SessionsRevokedAt;
+        }
+
+        [Test]
+        public void AccessTokens_CarryTheirIssueTime()
+        {
+            var before = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+            var token = new JwtSecurityTokenHandler().ReadJwtToken(NewJwt().GenerateAccessToken(1));
+
+            Assert.That(long.Parse(token.Claims.Single(c => c.Type == JwtRegisteredClaimNames.Iat).Value),
+                Is.InRange(before, DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+        }
+
+        [Test]
+        public async Task Reuse_AlsoStopsPushNotificationsToTheUsersPhones()
+        {
+            // A stolen session may have registered the thief's phone for the victim's notifications
+            AddToken(1, "stolen", TimeSpan.FromHours(2), rotatedAgo: TimeSpan.FromHours(1));
+            AddPushDevice(1, "victim-phone");
+            AddPushDevice(1, "thief-phone");
+            AddPushDevice(2, "other-user-phone");
+
+            AddUser(1);
+
+            await Refresh("stolen");
+
+            Assert.That(PushTokens(), Is.EqualTo(new[] { "other-user-phone" }));
+            Assert.That(RevokedAt(1), Is.Not.Null, "the thief's still-valid access token can't register a phone again");
+        }
+
+        [Test]
+        public async Task PasswordReset_AlsoStopsPushNotificationsToTheUsersPhones()
+        {
+            var user = TestHelper.CreateTestUser("alice@example.com", "Alice");
+            user.PasswordHash = HashingService.HashPassword("oldpass1");
+            _context.Users.Add(user);
+            _context.SaveChanges();
+            AddPushDevice(user.UserId, "alice-phone");
+            AddPushDevice(user.UserId + 1, "someone-else");
+            var resetToken = NewJwt().GeneratePasswordResetToken(user.UserId, user.PasswordHash);
+            _auth.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+
+            Assert.That(await _auth.ResetPassword(new ResetPasswordRequest { Token = resetToken, NewPassword = "newpass1" }),
+                Is.InstanceOf<OkObjectResult>());
+
+            Assert.That(PushTokens(), Is.EqualTo(new[] { "someone-else" }));
+            Assert.That(RevokedAt(user.UserId), Is.Not.Null);
         }
 
         [Test]

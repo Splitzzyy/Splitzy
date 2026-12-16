@@ -6,6 +6,7 @@ using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using splitzy_dotnet.Services.Interfaces;
+using splitzy_dotnet.Services.Push;
 
 namespace splitzy_dotnet.Controllers
 {
@@ -18,12 +19,15 @@ namespace splitzy_dotnet.Controllers
         private readonly SplitzyContext _context;
         private readonly IMessageProducer _messageProducer;
         private readonly ILogger<DashboardController> _logger;
+        private readonly IPushNotifier _push;
 
-        public DashboardController(SplitzyContext context, IMessageProducer messageProducer, ILogger<DashboardController> logger)
+        public DashboardController(SplitzyContext context, IMessageProducer messageProducer, ILogger<DashboardController> logger,
+            IPushNotifier? push = null)
         {
             _context = context;
             _messageProducer = messageProducer;
             _logger = logger;
+            _push = push ?? NoPushNotifier.Instance;
         }
 
         /// <summary>
@@ -328,6 +332,14 @@ namespace splitzy_dotnet.Controllers
                     ToEmail = owedUser.Email,
                     TemplateType = "Reminder",
                     Payload = new { UserName = owedUser.Name, Amount = amountOwed, OwedTo = owedToUser.Name }
+                });
+
+                await _push.NotifyAsync(new PushEvent
+                {
+                    Type = PushEventType.Reminder,
+                    ActorUserId = userId,
+                    RecipientUserIds = [owedUser.UserId],
+                    Amount = amountOwed
                 });
 
                 return Ok(new { success = true, message = "Reminder sent", amount = amountOwed });

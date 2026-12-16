@@ -23,7 +23,7 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 - **📸 Smart Receipt Scanning**: AI-powered OCR to automatically extract expense details from receipts
 - **📤 Export to Excel**: Download group expenses to CSV/Excel for offline records
 - **🔔 Smart Reminders**: Send gentle notifications to remind friends about pending settlements
-- **📧 Notifications**: Email reminders for pending expenses and settlements
+- **📧 Notifications**: Email reminders for pending expenses and settlements, and push notifications on Android for new or changed expenses, settle-ups, being added to a group and reminders (each kind and each group can be muted)
 
 ## Technology Stack
 
@@ -43,7 +43,7 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 ### Backend Services
 - RESTful API built on ASP.NET Core 10
 - Entity Framework Core for data persistence (migrations applied at startup)
-- RabbitMQ queue for email notifications
+- RabbitMQ queues for email and push notifications (push is sent through Firebase Cloud Messaging)
 - JWT-based authentication with refresh token support
 - Comprehensive logging and error handling
 
