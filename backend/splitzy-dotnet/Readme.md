@@ -48,6 +48,7 @@ cd Splitzy/backend/splitzy-dotnet
    - `OtpJwt:Key`
    - `MessagingService:*` (RabbitMQ host, port, credentials and queue names)
    - `Email:*` (SMTP sender) and `Google:ClientId`
+   - `Push:*` (optional, push notifications to the Android app through Firebase Cloud Messaging): `Push:Enabled` (default `false`), `Push:ProjectId` (Firebase project id) and `Push:CredentialsFile` (path of the Firebase service account key; a secret, mount it). When enabled, startup fails unless the project id is set and the key file exists.
    - Set the frontend URLs under `App`: `FrontendBaseUrl` (used for links in emails) and `AllowedOrigins` (CORS). They can also be set with environment variables, e.g. `App__FrontendBaseUrl=https://splitzy.example.com` and `App__AllowedOrigins__0=https://splitzy.example.com`. Note that arrays merge by index across config files, so an override file should list every origin.
 
    Environment variables use `__` as the separator, e.g. `Postgres__ConnectionString`.
@@ -92,6 +93,13 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
   - Reusing a key for a different request returns `422`.
   - Only successful (2xx) responses are stored; a rejected or failed request releases its key, so it can be retried.
   - Requests without the header behave as before. Clients opt in by sending a key and reusing it when they resend the same request.
+- **Push notifications** (when `Push:Enabled`): after the change is saved, the API queues an event on RabbitMQ (the email queues of `MessagingService` with a `.push` suffix, same retries and dead-letter queue as emails), and a consumer on every replica sends it through FCM. RabbitMQ hands each event to one replica, so it is sent once; a retry goes only to the devices whose delivery failed.
+  - Events: an expense added or changed (to everyone on it, before or after the change), a settle-up (to both parties), being added to a group (to added users with an account) and a payment reminder (to the person who owes). Never to the person who did it.
+  - Recipients' settings and group mutes are checked when the event is sent; former members of the group get nothing.
+  - Messages are FCM data messages with `eventId`, `type`, `userId`, `title`, `body` and, where they apply, `groupId` and `expenseId`. `eventId` is the same on every delivery, so the app can collapse a notification delivered twice.
+  - A password reset or a detected refresh-token reuse deletes the user's devices and records when (`users.sessions_revoked_at`). An access token issued before that stays valid until it expires, but registering a device with it returns `401`, so an ended session can't start receiving notifications again. Access tokens carry `iat` for this.
+  - What the app must do: register on sign-in and whenever the token changes, call `DELETE` before signing out, show a notification only if its `userId` is the signed-in user (a phone can stay registered when it signed out offline), and collapse notifications with the same `eventId`.
+  - Registering a token takes it over from any account that had it (one row per token, for account switches on a shared phone). FCM tokens are never returned by the API.
 
 ---
 
@@ -159,6 +167,14 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
 - **PUT** `/api/Expense/UpdateExpense` – same body plus `expenseId`; `groupId` must be the expense's group.
 - **DELETE** `/api/Expense/DeleteExpense/{expenseId}`
 - **POST** `/api/Settleup/settle-up` – `{ "groupId": 1, "paidByUserId": 1, "paidToUserId": 2, "amount": 600 }`
+
+### Notifications
+
+- **PUT** `/api/Notifications/devices/{installationId}` – `{ "token": "<FCM registration token>" }`. Registers this app installation (a GUID the app keeps) for the caller, or updates its token. An installation or token registered by another account before now belongs to the caller. `401` when the access token was issued before the user's sessions were ended (sign in again); `409` when another account registered the same installation or token at the same moment (retry).
+- **DELETE** `/api/Notifications/devices/{installationId}` – stop notifications to this installation (call it before signing out).
+- **GET** `/api/Notifications/settings` – `{ "expenses": true, "settlements": true, "groups": true, "reminders": true, "mutedGroupIds": [] }`; everything is on until changed.
+- **PUT** `/api/Notifications/settings` – same body; `mutedGroupIds` is ignored.
+- **PUT** `/api/Notifications/groups/{groupId}/mute` – `{ "muted": true }`; `404` unless the caller is a member.
 
 ---
 

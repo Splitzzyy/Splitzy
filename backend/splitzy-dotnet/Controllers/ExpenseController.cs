@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
+using splitzy_dotnet.Services.Push;
 using System.Text.Json;
 
 namespace splitzy_dotnet.Controllers
@@ -16,10 +17,12 @@ namespace splitzy_dotnet.Controllers
     public class ExpenseController : ControllerBase
     {
         private readonly SplitzyContext _context;
+        private readonly IPushNotifier _push;
 
-        public ExpenseController(SplitzyContext context)
+        public ExpenseController(SplitzyContext context, IPushNotifier? push = null)
         {
             _context = context;
+            _push = push ?? NoPushNotifier.Instance;
         }
 
         /// <summary>
@@ -123,6 +126,17 @@ namespace splitzy_dotnet.Controllers
 
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
+
+            await _push.NotifyAsync(new PushEvent
+            {
+                Type = PushEventType.ExpenseAdded,
+                ActorUserId = callerId,
+                RecipientUserIds = splits.Select(s => s.UserId).Concat(payments.Select(p => p.UserId)).ToList(),
+                GroupId = dto.GroupId,
+                ExpenseId = expense.ExpenseId,
+                ExpenseName = expense.Name,
+                Amount = expense.Amount
+            });
 
             return Ok(new
             {
@@ -232,6 +246,13 @@ namespace splitzy_dotnet.Controllers
             if (!await TryApplyBalanceChangesAsync(expense.GroupId, Reversal(expense).Concat(Changes(payments, splits))))
                 return BadRequest(BalanceLimitError);
 
+            // Everyone involved before or after the change hears about it, including people taken off the expense
+            var involved = expense.ExpenseSplits.Select(s => s.UserId)
+                .Concat(PayersOf(expense).Select(p => p.UserId))
+                .Concat(splits.Select(s => s.UserId))
+                .Concat(payments.Select(p => p.UserId))
+                .ToList();
+
             expense.Name = dto.Name;
             expense.Amount = amount;
             expense.PaidByUserId = dto.PaidByUserId;
@@ -271,6 +292,17 @@ namespace splitzy_dotnet.Controllers
 
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
+
+            await _push.NotifyAsync(new PushEvent
+            {
+                Type = PushEventType.ExpenseUpdated,
+                ActorUserId = userId,
+                RecipientUserIds = involved,
+                GroupId = expense.GroupId,
+                ExpenseId = expense.ExpenseId,
+                ExpenseName = expense.Name,
+                Amount = amount
+            });
 
             return Ok(new { message = "Expense updated successfully" });
         }

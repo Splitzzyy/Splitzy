@@ -91,14 +91,16 @@ public sealed class RabbitMqProducer : IMessageProducer, IAsyncDisposable
         }
     }
 
-    public async Task SendMessageAsync<T>(T message)
+    public Task SendMessageAsync<T>(T message) => SendMessageAsync(message, _config.Messaging.MainQueue);
+
+    public async Task SendMessageAsync<T>(T message, string queue)
     {
         try
         {
             var connection = await GetConnectionAsync();
             await using var channel = await connection.CreateChannelAsync();
 
-            await channel.QueueDeclareAsync(queue: _config.Messaging.MainQueue,
+            await channel.QueueDeclareAsync(queue: queue,
                                             durable: true,
                                             exclusive: false,
                                             autoDelete: false,
@@ -113,12 +115,12 @@ public sealed class RabbitMqProducer : IMessageProducer, IAsyncDisposable
             };
 
             await channel.BasicPublishAsync(exchange: "",
-                                            routingKey: _config.Messaging.MainQueue,
+                                            routingKey: queue,
                                             mandatory: false,
                                             basicProperties: properties,
                                             body: body);
 
-            _logger.LogInformation("Message published to " + _config.Messaging.MainQueue);
+            _logger.LogInformation("Message published to {Queue}", queue);
         }
         catch (Exception ex)
         {

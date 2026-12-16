@@ -197,7 +197,7 @@ namespace splitzy_dotnet.Migrations
 
                     b.HasIndex(new[] { "UserId" }, "ix_expense_payers_user_id");
 
-                    b.ToTable("expense_payers", t =>
+                    b.ToTable("expense_payers", null, t =>
                         {
                             t.HasCheckConstraint("expense_payers_paid_amount_positive", "paid_amount > 0");
                         });
@@ -343,6 +343,10 @@ namespace splitzy_dotnet.Migrations
                         .HasColumnName("joined_at")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<bool>("NotificationsMuted")
+                        .HasColumnType("boolean")
+                        .HasColumnName("notifications_muted");
+
                     b.Property<int>("UserId")
                         .HasColumnType("integer")
                         .HasColumnName("user_id");
@@ -399,6 +403,72 @@ namespace splitzy_dotnet.Migrations
                     b.HasIndex("CreatedAt");
 
                     b.ToTable("idempotency_keys", (string)null);
+                });
+
+            modelBuilder.Entity("splitzy_dotnet.Models.NotificationSettings", b =>
+                {
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("user_id");
+
+                    b.Property<bool>("Expenses")
+                        .HasColumnType("boolean")
+                        .HasColumnName("expenses");
+
+                    b.Property<bool>("Groups")
+                        .HasColumnType("boolean")
+                        .HasColumnName("groups");
+
+                    b.Property<bool>("Reminders")
+                        .HasColumnType("boolean")
+                        .HasColumnName("reminders");
+
+                    b.Property<bool>("Settlements")
+                        .HasColumnType("boolean")
+                        .HasColumnName("settlements");
+
+                    b.HasKey("UserId")
+                        .HasName("notification_settings_pkey");
+
+                    b.ToTable("notification_settings", (string)null);
+                });
+
+            modelBuilder.Entity("splitzy_dotnet.Models.PushDevice", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<Guid>("InstallationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("installation_id");
+
+                    b.Property<string>("Token")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("token");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("push_devices_pkey");
+
+                    b.HasIndex(new[] { "UserId" }, "ix_push_devices_user_id");
+
+                    b.HasIndex(new[] { "InstallationId" }, "push_devices_installation_id_key")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "Token" }, "push_devices_token_key")
+                        .IsUnique();
+
+                    b.ToTable("push_devices", (string)null);
                 });
 
             modelBuilder.Entity("splitzy_dotnet.Models.RefreshToken", b =>
@@ -521,6 +591,10 @@ namespace splitzy_dotnet.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("text")
                         .HasColumnName("password_hash");
+
+                    b.Property<DateTime?>("SessionsRevokedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("sessions_revoked_at");
 
                     b.HasKey("UserId")
                         .HasName("users_pkey");
@@ -697,6 +771,30 @@ namespace splitzy_dotnet.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("idempotency_keys_user_id_fkey");
+                });
+
+            modelBuilder.Entity("splitzy_dotnet.Models.NotificationSettings", b =>
+                {
+                    b.HasOne("splitzy_dotnet.Models.User", "User")
+                        .WithOne()
+                        .HasForeignKey("splitzy_dotnet.Models.NotificationSettings", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("notification_settings_user_id_fkey");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("splitzy_dotnet.Models.PushDevice", b =>
+                {
+                    b.HasOne("splitzy_dotnet.Models.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("push_devices_user_id_fkey");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("splitzy_dotnet.Models.RefreshToken", b =>
