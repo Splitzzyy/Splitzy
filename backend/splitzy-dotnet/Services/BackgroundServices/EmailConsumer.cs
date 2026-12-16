@@ -147,14 +147,18 @@ namespace splitzy_dotnet.Services.BackgroundServices
         /// reached or it cannot be read. Without a retry queue configured, retries go straight back to the main
         /// queue.
         /// </summary>
-        public static string NextQueue(EmailMessage? emailEvent, MessagingSettings messaging)
+        public static string NextQueue(EmailMessage? emailEvent, MessagingSettings messaging) =>
+            NextQueueAfter(emailEvent?.RetryCount, messaging);
+
+        /// <summary>Same as <see cref="NextQueue"/> for any message: <paramref name="retryCount"/> is null when it cannot be read.</summary>
+        public static string NextQueueAfter(int? retryCount, MessagingSettings messaging)
         {
-            if (emailEvent is null || emailEvent.RetryCount >= messaging.MaxRetryCount)
+            if (retryCount is null || retryCount >= messaging.MaxRetryCount)
                 return messaging.DeadLetterQueue;
 
             return string.IsNullOrEmpty(messaging.RetryQueue)
                 ? messaging.MainQueue
-                : RetryQueueName(emailEvent.RetryCount + 1, messaging);
+                : RetryQueueName(retryCount.Value + 1, messaging);
         }
 
         /// <summary>Declares the retry queue of every attempt: TTL = that attempt's delay, then back to the main queue.</summary>

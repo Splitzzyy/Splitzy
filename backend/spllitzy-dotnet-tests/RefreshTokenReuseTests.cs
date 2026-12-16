@@ -142,6 +142,53 @@ namespace spllitzy_dotnet_tests
             Assert.That(IsActive("other-user"), Is.True, "other users are not affected");
         }
 
+        private void AddPushDevice(int userId, string token)
+        {
+            _context.PushDevices.Add(new PushDevice
+            {
+                InstallationId = Guid.NewGuid(), UserId = userId, Token = token, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow
+            });
+            _context.SaveChanges();
+        }
+
+        private List<string> PushTokens()
+        {
+            using var fresh = NewContext();
+            return fresh.PushDevices.Select(d => d.Token).OrderBy(t => t).ToList();
+        }
+
+        [Test]
+        public async Task Reuse_AlsoStopsPushNotificationsToTheUsersPhones()
+        {
+            // A stolen session may have registered the thief's phone for the victim's notifications
+            AddToken(1, "stolen", TimeSpan.FromHours(2), rotatedAgo: TimeSpan.FromHours(1));
+            AddPushDevice(1, "victim-phone");
+            AddPushDevice(1, "thief-phone");
+            AddPushDevice(2, "other-user-phone");
+
+            await Refresh("stolen");
+
+            Assert.That(PushTokens(), Is.EqualTo(new[] { "other-user-phone" }));
+        }
+
+        [Test]
+        public async Task PasswordReset_AlsoStopsPushNotificationsToTheUsersPhones()
+        {
+            var user = TestHelper.CreateTestUser("alice@example.com", "Alice");
+            user.PasswordHash = HashingService.HashPassword("oldpass1");
+            _context.Users.Add(user);
+            _context.SaveChanges();
+            AddPushDevice(user.UserId, "alice-phone");
+            AddPushDevice(user.UserId + 1, "someone-else");
+            var resetToken = NewJwt().GeneratePasswordResetToken(user.UserId, user.PasswordHash);
+            _auth.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+
+            Assert.That(await _auth.ResetPassword(new ResetPasswordRequest { Token = resetToken, NewPassword = "newpass1" }),
+                Is.InstanceOf<OkObjectResult>());
+
+            Assert.That(PushTokens(), Is.EqualTo(new[] { "someone-else" }));
+        }
+
         [Test]
         public async Task Reuse_LogsPlatformWithoutLineBreaks()
         {

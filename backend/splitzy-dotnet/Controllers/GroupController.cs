@@ -6,6 +6,7 @@ using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using splitzy_dotnet.Services.Interfaces;
+using splitzy_dotnet.Services.Push;
 using System.ComponentModel.DataAnnotations;
 using static splitzy_dotnet.DTO.GroupDTO;
 
@@ -20,12 +21,15 @@ namespace splitzy_dotnet.Controllers
         private readonly SplitzyContext _context;
         private readonly ILogger<GroupController> _logger;
         private readonly IMessageProducer _messageProducer;
+        private readonly IPushNotifier _push;
 
-        public GroupController(SplitzyContext context, ILogger<GroupController> logger, IMessageProducer messageProducer)
+        public GroupController(SplitzyContext context, ILogger<GroupController> logger, IMessageProducer messageProducer,
+            IPushNotifier? push = null)
         {
             _context = context;
             _logger = logger;
             _messageProducer = messageProducer;
+            _push = push ?? NoPushNotifier.Instance;
         }
 
         /// <summary>
@@ -210,6 +214,16 @@ namespace splitzy_dotnet.Controllers
             }
         }
 
+        /// <summary>Push to the added users who have an account; placeholders get the invitation email only.</summary>
+        private Task PushAddedUsersAsync(IEnumerable<User> users, int groupId, int addedByUserId) =>
+            _push.NotifyAsync(new PushEvent
+            {
+                Type = PushEventType.AddedToGroup,
+                ActorUserId = addedByUserId,
+                RecipientUserIds = users.Where(u => u.IsRegistered).Select(u => u.UserId).ToList(),
+                GroupId = groupId
+            });
+
         private static EmailMessage GroupNotification(User user, string groupName, string addedBy) =>
             user.IsRegistered
                 ? new EmailMessage
@@ -283,6 +297,7 @@ namespace splitzy_dotnet.Controllers
                 await tx.CommitAsync();
 
                 await NotifyAddedUsersAsync(members.Where(u => u != creator), group.Name, creator.Name);
+                await PushAddedUsersAsync(members, group.GroupId, creatorUserId);
 
                 return Ok(new
                 {
@@ -565,6 +580,7 @@ namespace splitzy_dotnet.Controllers
                     _logger.LogInformation("Users added to group {GroupId}: {UserIds}", groupId, string.Join(", ", newUsers.Select(u => u.UserId)));
 
                     await NotifyAddedUsersAsync(newUsers, group.Name, currentUser.Name);
+                    await PushAddedUsersAsync(newUsers, groupId, userId);
 
                     return Ok(new
                     {

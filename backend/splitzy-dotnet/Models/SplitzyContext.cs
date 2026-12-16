@@ -38,6 +38,10 @@ public partial class SplitzyContext : DbContext
 
     public DbSet<IdempotencyKey> IdempotencyKeys { get; set; }
 
+    public DbSet<PushDevice> PushDevices { get; set; }
+
+    public DbSet<NotificationSettings> NotificationSettings { get; set; }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<EmailVerification>(entity =>
@@ -334,6 +338,60 @@ public partial class SplitzyContext : DbContext
                 .HasColumnName("name");
         });
 
+        modelBuilder.Entity<PushDevice>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("push_devices_pkey");
+
+            entity.ToTable("push_devices");
+
+            entity.HasIndex(e => e.InstallationId, "push_devices_installation_id_key").IsUnique();
+            entity.HasIndex(e => e.Token, "push_devices_token_key").IsUnique();
+            entity.HasIndex(e => e.UserId, "ix_push_devices_user_id");
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.InstallationId).HasColumnName("installation_id");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            // A delete or update of a row whose token changed meanwhile fails instead of touching the new token
+            entity.Property(e => e.Token)
+                .HasMaxLength(1024)
+                .IsConcurrencyToken()
+                .HasColumnName("token");
+            entity.Property(e => e.CreatedAt)
+                .HasColumnType("timestamp without time zone")
+                .HasColumnName("created_at");
+            entity.Property(e => e.UpdatedAt)
+                .HasColumnType("timestamp without time zone")
+                .HasColumnName("updated_at");
+
+            entity.HasOne(d => d.User).WithMany()
+                .HasForeignKey(d => d.UserId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("push_devices_user_id_fkey");
+        });
+
+        modelBuilder.Entity<NotificationSettings>(entity =>
+        {
+            entity.HasKey(e => e.UserId).HasName("notification_settings_pkey");
+
+            entity.ToTable("notification_settings");
+
+            entity.Property(e => e.UserId)
+                .ValueGeneratedNever()
+                .HasColumnName("user_id");
+            entity.Property(e => e.Expenses).HasColumnName("expenses");
+            entity.Property(e => e.Settlements).HasColumnName("settlements");
+            entity.Property(e => e.Groups).HasColumnName("groups");
+            entity.Property(e => e.Reminders).HasColumnName("reminders");
+            entity.Property(e => e.UpdatedAt)
+                .HasColumnType("timestamp without time zone")
+                .HasColumnName("updated_at");
+
+            entity.HasOne(d => d.User).WithOne()
+                .HasForeignKey<NotificationSettings>(d => d.UserId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("notification_settings_user_id_fkey");
+        });
+
         modelBuilder.Entity<GroupMember>(entity =>
         {
             entity.HasKey(e => e.Id).HasName("group_members_pkey");
@@ -347,6 +405,7 @@ public partial class SplitzyContext : DbContext
                 .HasColumnType("timestamp without time zone")
                 .HasColumnName("joined_at");
             entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.NotificationsMuted).HasColumnName("notifications_muted");
 
             // A user is a member of a group at most once
             entity.HasIndex(e => new { e.GroupId, e.UserId })

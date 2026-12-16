@@ -603,6 +603,10 @@ namespace splitzy_dotnet.Controllers
             _context.RefreshTokens.RemoveRange(await _context.RefreshTokens
                 .Where(t => t.UserId == userId)
                 .ToListAsync());
+            // ...and no phone keeps receiving their notifications: each installation registers again after login
+            _context.PushDevices.RemoveRange(await _context.PushDevices
+                .Where(d => d.UserId == userId)
+                .ToListAsync());
 
             try
             {
@@ -833,6 +837,10 @@ namespace splitzy_dotnet.Controllers
         {
             var tokens = await _context.RefreshTokens.Where(t => t.UserId == presented.UserId).ToListAsync();
             _context.RefreshTokens.RemoveRange(tokens);
+            // A stolen session may have registered a phone for push notifications: stop them too
+            _context.PushDevices.RemoveRange(await _context.PushDevices
+                .Where(d => d.UserId == presented.UserId)
+                .ToListAsync());
             await SaveDeletingTokensAsync();
 
             _logger.LogWarning(
@@ -843,7 +851,8 @@ namespace splitzy_dotnet.Controllers
         }
 
         /// <summary>
-        /// SaveChanges that skips refresh tokens a concurrent request already deleted: they are gone either way.
+        /// SaveChanges that skips refresh tokens and push devices a concurrent request already deleted (or a push
+        /// device re-registered with a new token): they are gone or someone else's change wins either way.
         /// Any other conflict (such as the user's password hash) is rethrown.
         /// </summary>
         private async Task SaveDeletingTokensAsync()
@@ -856,7 +865,7 @@ namespace splitzy_dotnet.Controllers
                     return;
                 }
                 catch (DbUpdateConcurrencyException ex) when (attempt < 3 && ex.Entries.Count > 0
-                    && ex.Entries.All(e => e.Entity is RefreshToken && e.State == EntityState.Deleted))
+                    && ex.Entries.All(e => (e.Entity is RefreshToken or PushDevice) && e.State == EntityState.Deleted))
                 {
                     foreach (var entry in ex.Entries)
                         entry.State = EntityState.Detached;

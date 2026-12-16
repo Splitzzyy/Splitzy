@@ -15,6 +15,7 @@ using splitzy_dotnet.Models;
 using splitzy_dotnet.Services;
 using splitzy_dotnet.Services.BackgroundServices;
 using splitzy_dotnet.Services.Interfaces;
+using splitzy_dotnet.Services.Push;
 using System.Reflection;
 using System.Security.Claims;
 using System.Text;
@@ -149,6 +150,7 @@ namespace splitzy_dotnet.Application
             services.Configure<EmailSettings>(_config.GetSection("Email"));
             services.Configure<MessagingSettings>(_config.GetSection("MessagingService"));
             services.Configure<AppSettings>(_config.GetSection("App"));
+            services.Configure<PushSettings>(_config.GetSection("Push"));
 
             var appSettings = _config.GetSection("App").Get<AppSettings>();
             if (string.IsNullOrWhiteSpace(appSettings?.FrontendBaseUrl))
@@ -160,6 +162,22 @@ namespace splitzy_dotnet.Application
 
             // Email templates are created with `new` throughout the code base, so give them the site URL once here.
             splitzy_dotnet.Templates.EmailTemplateBase.SiteUrl = appSettings.FrontendUrl("");
+
+            // Push notifications (FCM). Controllers always queue through the notifier, which does nothing while
+            // push is disabled; the sending side only exists when it is enabled.
+            services.AddSingleton<IPushNotifier, PushNotifier>();
+            var pushSettings = _config.GetSection("Push").Get<PushSettings>() ?? new PushSettings();
+            if (pushSettings.Enabled)
+            {
+                if (string.IsNullOrWhiteSpace(pushSettings.ProjectId) || !File.Exists(pushSettings.CredentialsFile))
+                    throw new InvalidOperationException(
+                        "Push:Enabled requires Push:ProjectId and an existing Push:CredentialsFile.");
+
+                services.AddSingleton<IFcmAccessTokenSource, GoogleFcmAccessTokenSource>();
+                services.AddHttpClient<IFcmSender, FcmSender>(client => client.Timeout = TimeSpan.FromSeconds(15));
+                services.AddScoped<PushDispatcher>();
+                services.AddHostedService<PushConsumer>();
+            }
 
             // ============================
             // MW Instrumentation

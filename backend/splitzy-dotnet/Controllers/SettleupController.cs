@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
+using splitzy_dotnet.Services.Push;
 
 namespace splitzy_dotnet.Controllers
 {
@@ -15,10 +16,12 @@ namespace splitzy_dotnet.Controllers
     public class SettleupController : ControllerBase
     {
         private readonly SplitzyContext _context;
+        private readonly IPushNotifier _push;
 
-        public SettleupController(SplitzyContext context)
+        public SettleupController(SplitzyContext context, IPushNotifier? push = null)
         {
             _context = context;
+            _push = push ?? NoPushNotifier.Instance;
         }
 
         [HttpPost("settle-up")]
@@ -105,6 +108,17 @@ namespace splitzy_dotnet.Controllers
 
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
+
+            await _push.NotifyAsync(new PushEvent
+            {
+                Type = PushEventType.SettledUp,
+                ActorUserId = HttpContext.GetCurrentUserId(),
+                RecipientUserIds = [dto.PaidByUserId, dto.PaidToUserId],
+                GroupId = dto.GroupId,
+                Amount = amount,
+                PaidByUserId = dto.PaidByUserId,
+                PaidToUserId = dto.PaidToUserId
+            });
 
             return Ok(new
             {
