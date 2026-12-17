@@ -8,6 +8,37 @@ How it works and why it's built this way: [`Arch/outage-alerts.md`](../../Arch/o
 
 Role `deployer` needs `get`/`patch` on `cronjobs/splitzy-watchdog` (apiGroup `batch`), so that "Build and Deploy (production)" can keep the image in step with the API.
 
+## Least-privilege settings
+
+The CronJob mounts the secret `splitzy-watchdog-settings`, not the API's `splitzy-appsettings`. The secret holds key `appsettings.Production.json` with this shape:
+
+```json
+{
+  "Email": { "Address": "...", "Token": "..." },
+  "App": { "FrontendBaseUrl": "...", "AllowedOrigins": "..." },
+  "Postgres": { "ConnectionString": "Host=...;Port=5432;Database=splitzy;Username=splitzy_watchdog;Password=..." }
+}
+```
+
+`Email` and `App` are copied from `splitzy-appsettings`. The connection string is the API's, with only the username and password changed.
+
+Set up the database role once, as a superuser. Set its password without putting it on a command line or in a log, for example as a SCRAM verifier:
+
+```sql
+CREATE ROLE splitzy_watchdog LOGIN PASSWORD '<SCRAM-SHA-256 verifier>';
+GRANT CONNECT ON DATABASE splitzy TO splitzy_watchdog;
+GRANT USAGE ON SCHEMA public TO splitzy_watchdog;
+GRANT SELECT (email, is_registered, is_email_verified) ON public.users TO splitzy_watchdog;
+```
+
+Create the secret from a file, then delete the file:
+
+```sh
+kubectl -n splitzy create secret generic splitzy-watchdog-settings --from-file=appsettings.Production.json=<file>
+```
+
+To roll back, point the CronJob's `appsettings` volume back at `splitzy-appsettings`.
+
 ## Apply or update
 
 The manifest holds a placeholder image. Always render it with the image the API runs now:

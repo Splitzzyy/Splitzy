@@ -119,7 +119,10 @@ The run stops itself at 45 s. The Job's `activeDeadlineSeconds` is 50, and `conc
   - `api-from-watchdog`: to the API on 8080
   - `postgres-from-watchdog`: to Postgres on 5432
 - **RBAC:** Role `deployer` gains `get`/`patch` on `cronjobs/splitzy-watchdog`, by name. That's just enough for CI to keep the image tag in step.
-- **Secrets:** SMTP and DB credentials come from the existing secret `splitzy-appsettings`. Nothing new is in git.
+- **Least privilege:** the watchdog mounts its own secret, `splitzy-watchdog-settings`. It holds only `Email`, `App` and a connection string for the Postgres role `splitzy_watchdog`.
+  - That role can connect, use schema `public`, and `SELECT` three columns of `users`: `email`, `is_registered` and `is_email_verified`. It can't read password hashes or other tables, and it can't write anything.
+  - The API's `splitzy-appsettings` (JWT signing keys, the API's DB account, RabbitMQ, FCM) isn't mounted.
+  - Nothing secret is in git. The SQL and the secret's shape are in the [runbook](../deploy/k8s/README.md#least-privilege-settings).
 - **Owner alert:** uses only `GITHUB_TOKEN` (`contents: read`, `issues: write`). The owner login is a repo variable, not hardcoded.
 
 ## Failure modes and limits

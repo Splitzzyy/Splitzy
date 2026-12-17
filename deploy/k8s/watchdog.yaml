@@ -4,7 +4,9 @@
 #   2 passing checks    -> one "Splitzy is back up" email to the same people
 # State (and the cached recipient emails) lives on the PVC below, so it works while the database is down.
 #
-# No secrets here: SMTP settings and the DB connection string come from the existing secret splitzy-appsettings.
+# No secrets here: SMTP settings and a read-only DB login come from the secret splitzy-watchdog-settings, which
+# holds only Email, App and Postgres.ConnectionString (role splitzy_watchdog). The API's splitzy-appsettings
+# (signing keys, the API's DB account, RabbitMQ, FCM) is not mounted. See deploy/k8s/README.md.
 # The state file holds users' email addresses: the volume is node-local and only this CronJob mounts it.
 #
 # Not covered: the ryzen7 node, power or the home network going down. The control plane runs there, so no job is
@@ -94,7 +96,7 @@ spec:
           volumes:
             - name: appsettings
               secret:
-                secretName: splitzy-appsettings
+                secretName: splitzy-watchdog-settings
             - name: state
               persistentVolumeClaim:
                 claimName: splitzy-watchdog-state
