@@ -1,6 +1,8 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using splitzy_dotnet.DTO;
 using splitzy_dotnet.Models;
+using System.Text.Json;
 
 namespace splitzy_dotnet.Extensions
 {
@@ -92,6 +94,73 @@ namespace splitzy_dotnet.Extensions
             db.ExpensePayers.AddRange(missing);
             db.SaveChanges();
             return missing.Count;
+        }
+
+        /// <summary>
+        /// #200: APIs older than #186 saved shares that missed the amount by up to a paisa each (100 / 3 saved as
+        /// 33.33 × 3 = 99.99) and still credited the payer the full amount, so the group's balances stopped adding
+        /// up to zero. For each such expense this hands out the missing paise the way <see cref="AllocateSplits"/>
+        /// does today and moves the same paise in the group's balances, one expense per transaction. Expenses off
+        /// by more than rounding explains are logged and left alone. Run at startup; normally finds nothing.
+        /// Returns how many expenses it repaired.
+        /// </summary>
+        public static async Task<int> RepairSplitRemainders(this SplitzyContext db, ILogger logger)
+        {
+            var mismatched = await db.ExpenseSplits
+                .GroupBy(s => new { s.ExpenseId, s.Expense.Amount })
+                .Where(g => g.Sum(s => s.OwedAmount) != g.Key.Amount)
+                .Select(g => g.Key.ExpenseId)
+                .ToListAsync();
+
+            var repaired = 0;
+            foreach (var expenseId in mismatched)
+            {
+                await using var tx = await db.Database.BeginTransactionAsync();
+
+                // Same lock as the expense endpoints; then re-read, as a live pod may have changed it meanwhile
+                var groupId = await db.Expenses.Where(e => e.ExpenseId == expenseId).Select(e => (int?)e.GroupId).FirstOrDefaultAsync();
+                if (groupId == null)
+                    continue;
+                await db.LockGroupAsync(groupId.Value);
+
+                var expense = await db.Expenses.Include(e => e.ExpenseSplits).FirstOrDefaultAsync(e => e.ExpenseId == expenseId);
+                if (expense == null || expense.ExpenseSplits.Sum(s => s.OwedAmount) == expense.Amount)
+                    continue;
+
+                var rows = expense.ExpenseSplits.ToList();
+                var shares = AllocateSplits(expense.Amount, rows.Select(s => new SplitDetailDto { UserId = s.UserId, Amount = s.OwedAmount }));
+                if (shares == null)
+                {
+                    logger.LogWarning("Expense {ExpenseId}: shares miss the amount by more than rounding; not repaired", expenseId);
+                    continue;
+                }
+
+                // A share that grows by a paisa lowers its user's balance by a paisa
+                var changes = rows.Zip(shares, (row, share) => (row.UserId, Change: row.OwedAmount - share.Amount))
+                    .GroupBy(c => c.UserId)
+                    .ToDictionary(g => g.Key, g => g.Sum(c => c.Change));
+                var userIds = changes.Keys.ToList();
+                var balances = await db.GroupBalances
+                    .Where(b => b.GroupId == expense.GroupId && userIds.Contains(b.UserId))
+                    .ToDictionaryAsync(b => b.UserId);
+
+                foreach (var (userId, change) in changes.Where(c => c.Value != 0))
+                {
+                    if (!balances.TryGetValue(userId, out var balance))
+                        db.GroupBalances.Add(balance = new GroupBalance { GroupId = expense.GroupId, UserId = userId });
+                    balance.NetBalance = Normalize(balance.NetBalance + change);
+                }
+
+                foreach (var (row, share) in rows.Zip(shares))
+                    row.OwedAmount = share.Amount;
+                expense.SplitPer = JsonSerializer.Serialize(shares);
+
+                await db.SaveChangesAsync();
+                await tx.CommitAsync();
+                repaired++;
+            }
+
+            return repaired;
         }
     }
 }

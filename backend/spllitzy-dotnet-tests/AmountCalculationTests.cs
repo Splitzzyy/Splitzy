@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using System.Text.Json;
 using splitzy_dotnet.Controllers;
 using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
@@ -373,6 +375,225 @@ namespace spllitzy_dotnet_tests
             await Expenses(_a).DeleteExpense(second);
 
             Assert.That(new[] { Balance(_a), Balance(_b), Balance(_c) }, Is.All.EqualTo(0m));
+        }
+
+        /// <summary>
+        /// #200: hundreds of random fractional adds (100/3, 10/7 ...), edits, deletes and partial settlements
+        /// through the real endpoints; the group stays zero-sum and consistent after every step.
+        /// </summary>
+        [Test]
+        public async Task RandomAddsEditsDeletesAndSettlements_StayZeroSumAfterEveryStep()
+        {
+            var rng = new Random(200);
+            var users = new[] { _a, _b, _c };
+            decimal RandomAmount() => rng.Next(1, 100_000) / (rng.Next(2) == 0 ? 100m : 3m); // some > 2 decimals
+
+            List<SplitDetailDto> RandomSplits(decimal amount)
+            {
+                var sharing = users.Where(_ => rng.Next(3) > 0).DefaultIfEmpty(_b).ToArray();
+                return NaiveEqual(Helper.Normalize(amount), sharing);
+            }
+
+            for (var step = 0; step < 300; step++)
+            {
+                var ids = _context.Expenses.Select(e => e.ExpenseId).ToList();
+                var caller = users[rng.Next(3)];
+                switch (rng.Next(4))
+                {
+                    case 0 when ids.Count > 0:
+                        var amount = RandomAmount();
+                        Assert.That(await Expenses(caller).UpdateExpense(new UpdateExpenseDto
+                        {
+                            ExpenseId = ids[rng.Next(ids.Count)], GroupId = _group.GroupId, PaidByUserId = caller,
+                            Amount = amount, Name = "Edited", SplitDetails = RandomSplits(amount)
+                        }), Is.TypeOf<OkObjectResult>());
+                        break;
+                    case 1 when ids.Count > 0:
+                        Assert.That(await Expenses(caller).DeleteExpense(ids[rng.Next(ids.Count)]), Is.TypeOf<OkObjectResult>());
+                        break;
+                    case 2:
+                        var debtor = users.FirstOrDefault(u => Balance(u) < 0);
+                        var creditor = users.FirstOrDefault(u => Balance(u) > 0);
+                        if (debtor == 0 || creditor == 0)
+                            break;
+                        var max = Math.Min(-Balance(debtor), Balance(creditor));
+                        var pay = rng.Next(2) == 0 ? max : Math.Max(0.01m, Helper.Normalize(max / 3));
+                        Assert.That(await Settle(debtor).SettleUp(new SettleUpDTO
+                        {
+                            GroupId = _group.GroupId, PaidByUserId = debtor, PaidToUserId = creditor, Amount = pay
+                        }), Is.TypeOf<OkObjectResult>());
+                        break;
+                    default:
+                        var added = RandomAmount();
+                        await AddAsync(added, caller, RandomSplits(added));
+                        break;
+                }
+
+                AssertBalancesConsistent();
+            }
+        }
+
+        // ---------- #200: repairing splits saved by the API before #186 ----------
+
+        /// <summary>
+        /// Writes an expense the way the API did before #186: shares stored as sent (allowed to miss the amount by
+        /// ±0.01), payer credited the full amount, every share debited, so the group no longer sums to zero.
+        /// </summary>
+        private async Task<int> AddLegacyAsync(int groupId, decimal amount, int paidBy, params (int user, decimal owed)[] shares)
+        {
+            var expense = new Expense
+            {
+                Name = "Legacy", Amount = amount, GroupId = groupId, PaidByUserId = paidBy, UpdatedByUserId = paidBy,
+                SplitPer = "[]", CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
+            };
+            _context.Expenses.Add(expense);
+            await _context.SaveChangesAsync();
+
+            _context.ExpenseSplits.AddRange(shares.Select(s => new ExpenseSplit { ExpenseId = expense.ExpenseId, UserId = s.user, OwedAmount = s.owed }));
+            _context.ExpensePayers.Add(new ExpensePayer { ExpenseId = expense.ExpenseId, UserId = paidBy, PaidAmount = amount });
+
+            var changes = shares.Select(s => (s.user, change: -s.owed)).Append((paidBy, amount))
+                .GroupBy(c => c.Item1, c => c.Item2);
+            foreach (var (user, change) in changes.Select(g => (g.Key, g.Sum())))
+            {
+                var balance = _context.GroupBalances.SingleOrDefault(b => b.GroupId == groupId && b.UserId == user);
+                if (balance == null)
+                    _context.GroupBalances.Add(balance = new GroupBalance { GroupId = groupId, UserId = user });
+                balance.NetBalance += change;
+            }
+            await _context.SaveChangesAsync();
+            _context.ChangeTracker.Clear();
+            return expense.ExpenseId;
+        }
+
+        private Task<int> RepairAsync() => _context.RepairSplitRemainders(NullLogger.Instance);
+
+        private decimal GroupSum(int groupId) =>
+            _context.GroupBalances.AsNoTracking().Where(b => b.GroupId == groupId).Sum(b => b.NetBalance);
+
+        private Dictionary<int, decimal> Shares(int expenseId) =>
+            _context.ExpenseSplits.AsNoTracking().Where(s => s.ExpenseId == expenseId).ToDictionary(s => s.UserId, s => s.OwedAmount);
+
+        private GroupController Groups(int caller)
+        {
+            var controller = new GroupController(_context, new Mock<ILogger<GroupController>>().Object, new Mock<IMessageProducer>().Object);
+            TestHelper.SetCaller(controller, caller);
+            return controller;
+        }
+
+        [Test]
+        public async Task Repair_LegacyThirds_GroupSumsToZero()
+        {
+            var id = await AddLegacyAsync(_group.GroupId, 100m, _a, (_a, 33.33m), (_b, 33.33m), (_c, 33.33m));
+            Assert.That(GroupSum(_group.GroupId), Is.EqualTo(0.01m), "precondition: the reported drift");
+
+            Assert.That(await RepairAsync(), Is.EqualTo(1));
+
+            // The paisa goes where AllocateSplits puts it today: largest share, then lowest user id
+            Assert.That(Shares(id), Is.EqualTo(new Dictionary<int, decimal> { [_a] = 33.34m, [_b] = 33.33m, [_c] = 33.33m }));
+            Assert.That(new[] { Balance(_a), Balance(_b), Balance(_c) }, Is.EqualTo(new[] { 66.66m, -33.33m, -33.33m }));
+            Assert.That(JsonSerializer.Deserialize<List<SplitDetailDto>>(_context.Expenses.AsNoTracking().Single(e => e.ExpenseId == id).SplitPer)!
+                .Select(s => (s.UserId, s.Amount)), Is.EquivalentTo(new[] { (_a, 33.34m), (_b, 33.33m), (_c, 33.33m) }));
+            AssertBalancesConsistent();
+        }
+
+        [Test]
+        public async Task Repair_SplitsAboveAmount_GroupSumsToZero()
+        {
+            await AddLegacyAsync(_group.GroupId, 200m, _b, (_a, 66.67m), (_b, 66.67m), (_c, 66.67m)); // 200.01
+            Assert.That(GroupSum(_group.GroupId), Is.EqualTo(-0.01m));
+
+            Assert.That(await RepairAsync(), Is.EqualTo(1));
+
+            AssertBalancesConsistent();
+        }
+
+        [Test]
+        public async Task Repair_SecondRun_ChangesNothing()
+        {
+            await AddLegacyAsync(_group.GroupId, 100m, _a, (_a, 33.33m), (_b, 33.33m), (_c, 33.33m));
+            await AddLegacyAsync(_group.GroupId, 10m, _c, (_a, 3.33m), (_b, 3.33m), (_c, 3.33m));
+            Assert.That(await RepairAsync(), Is.EqualTo(2));
+            var after = new[] { Balance(_a), Balance(_b), Balance(_c) };
+
+            Assert.That(await RepairAsync(), Is.Zero);
+            Assert.That(new[] { Balance(_a), Balance(_b), Balance(_c) }, Is.EqualTo(after));
+        }
+
+        [Test]
+        public async Task Repair_MismatchBeyondRounding_LeftUntouched_OthersStillRepaired()
+        {
+            var bad = await AddLegacyAsync(_group.GroupId, 100m, _a, (_a, 33m), (_b, 33m), (_c, 33m)); // off by 1.00
+            var otherGroup = TestHelper.CreateTestGroup("Other");
+            _context.Groups.Add(otherGroup);
+            await _context.SaveChangesAsync();
+            var good = await AddLegacyAsync(otherGroup.GroupId, 100m, _b, (_a, 33.33m), (_b, 33.33m), (_c, 33.33m));
+            var before = new[] { Balance(_a), Balance(_b), Balance(_c) };
+
+            Assert.That(await RepairAsync(), Is.EqualTo(1));
+
+            Assert.That(Shares(bad), Is.EqualTo(new Dictionary<int, decimal> { [_a] = 33m, [_b] = 33m, [_c] = 33m }));
+            Assert.That(new[] { Balance(_a), Balance(_b), Balance(_c) }, Is.EqualTo(before));
+            Assert.That(Shares(good).Values.Sum(), Is.EqualTo(100m));
+            Assert.That(GroupSum(otherGroup.GroupId), Is.Zero);
+        }
+
+        [Test]
+        public async Task Repair_GroupWithoutDrift_Untouched()
+        {
+            var clean = await AddAsync(100m, _a, NaiveEqual(100m, _a, _b, _c));
+            await AddAsync(298.09m, _b, NaiveEqual(298.09m, _a, _b, _c));
+            var otherGroup = TestHelper.CreateTestGroup("Drifted");
+            _context.Groups.Add(otherGroup);
+            await _context.SaveChangesAsync();
+            await AddLegacyAsync(otherGroup.GroupId, 100m, _a, (_a, 33.33m), (_b, 33.33m), (_c, 33.33m));
+            var before = new[] { Balance(_a), Balance(_b), Balance(_c) };
+            var sharesBefore = Shares(clean);
+
+            Assert.That(await RepairAsync(), Is.EqualTo(1));
+
+            Assert.That(new[] { Balance(_a), Balance(_b), Balance(_c) }, Is.EqualTo(before));
+            Assert.That(Shares(clean), Is.EqualTo(sharesBefore));
+            AssertBalancesConsistent();
+        }
+
+        [Test]
+        public async Task Repair_ThenEditAndDelete_StayExact()
+        {
+            var id = await AddLegacyAsync(_group.GroupId, 100m, _a, (_a, 33.33m), (_b, 33.33m), (_c, 33.33m));
+            await RepairAsync();
+
+            var update = await Expenses(_b).UpdateExpense(new UpdateExpenseDto
+            {
+                ExpenseId = id, GroupId = _group.GroupId, PaidByUserId = _b, Amount = 10m, Name = "Edited",
+                SplitDetails = NaiveEqual(10m, _a, _b, _c)
+            });
+            Assert.That(update, Is.TypeOf<OkObjectResult>());
+            AssertBalancesConsistent();
+
+            Assert.That(await Expenses(_c).DeleteExpense(id), Is.TypeOf<OkObjectResult>());
+            Assert.That(new[] { Balance(_a), Balance(_b), Balance(_c) }, Is.All.EqualTo(0m));
+        }
+
+        [Test]
+        public async Task Repair_StuckGroup_CanSettleToZeroAndBeDeleted()
+        {
+            await AddLegacyAsync(_group.GroupId, 100m, _a, (_a, 33.33m), (_b, 33.33m), (_c, 33.33m));
+            foreach (var debtor in new[] { _b, _c })
+                Assert.That(await Settle(debtor).SettleUp(new SettleUpDTO
+                {
+                    GroupId = _group.GroupId, PaidByUserId = debtor, PaidToUserId = _a, Amount = 33.33m
+                }), Is.TypeOf<OkObjectResult>());
+
+            // Stuck: A is owed 0.01 that nobody owes, so the group can't be deleted
+            Assert.That(Balance(_a), Is.EqualTo(0.01m));
+            Assert.That(await Groups(_a).DeleteGroup(_group.GroupId), Is.TypeOf<BadRequestObjectResult>());
+
+            await RepairAsync();
+
+            Assert.That(new[] { Balance(_a), Balance(_b), Balance(_c) }, Is.All.EqualTo(0m));
+            AssertBalancesConsistent();
+            Assert.That(await Groups(_a).DeleteGroup(_group.GroupId), Is.TypeOf<OkObjectResult>());
         }
 
         // ---------- Settle up ----------
