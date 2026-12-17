@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -573,6 +574,29 @@ namespace spllitzy_dotnet_tests
 
             Assert.That(await Expenses(_c).DeleteExpense(id), Is.TypeOf<OkObjectResult>());
             Assert.That(new[] { Balance(_a), Balance(_b), Balance(_c) }, Is.All.EqualTo(0m));
+        }
+
+        [Test]
+        public async Task Repair_KeepsBalanceWrittenMeanwhileByAnotherPod()
+        {
+            await AddLegacyAsync(_group.GroupId, 100m, _a, (_a, 33.33m), (_b, 33.33m), (_c, 33.33m));
+            // The repair's context already tracks these rows (as after repairing an earlier expense in this group)
+            _ = _context.GroupBalances.Where(b => b.GroupId == _group.GroupId).ToList();
+
+            // A live pod settles B's debt in between
+            using var live = new SplitzyContext((DbContextOptions<SplitzyContext>)_context.GetService<IDbContextOptions>());
+            var settle = new SettleupController(live);
+            TestHelper.SetCaller(settle, _b);
+            Assert.That(await settle.SettleUp(new SettleUpDTO
+            {
+                GroupId = _group.GroupId, PaidByUserId = _b, PaidToUserId = _a, Amount = 33.33m
+            }), Is.TypeOf<OkObjectResult>());
+
+            Assert.That(await RepairAsync(), Is.EqualTo(1));
+
+            // 66.67 − 33.33 settled − 0.01 repaired; the settlement must not be lost
+            Assert.That(new[] { Balance(_a), Balance(_b), Balance(_c) }, Is.EqualTo(new[] { 33.33m, 0m, -33.33m }));
+            AssertBalancesConsistent();
         }
 
         [Test]

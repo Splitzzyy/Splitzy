@@ -115,6 +115,9 @@ namespace splitzy_dotnet.Extensions
             var repaired = 0;
             foreach (var expenseId in mismatched)
             {
+                // Forget rows loaded for earlier expenses: a tracked balance is not refreshed by a query, so a
+                // live pod's write since then would be overwritten
+                db.ChangeTracker.Clear();
                 await using var tx = await db.Database.BeginTransactionAsync();
 
                 // Same lock as the expense endpoints; then re-read, as a live pod may have changed it meanwhile
