@@ -113,11 +113,6 @@ namespace splitzy_dotnet.Services
             X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.OfflineRevocation;
 
         /// <summary>
-        /// Soft-fail revocation, like browsers: the SMTP certificate is accepted when its only problem is that its
-        /// revocation status couldn't be fetched (Gmail's certificates list only a CRL over plain HTTP, no OCSP).
-        /// A revoked, expired, untrusted or wrong-host certificate is still rejected.
-        /// </summary>
-        /// <summary>
         /// A problem with one address only, that retrying won't fix: the server refused the recipient for good (5xx on
         /// RCPT) or the address can't be parsed. Everything else (connection, auth, sender, message, 4xx) is not.
         /// </summary>
@@ -128,6 +123,11 @@ namespace splitzy_dotnet.Services
             _ => false
         };
 
+        /// <summary>
+        /// Soft-fail revocation, like browsers: the SMTP certificate is accepted when its only problem is that its
+        /// revocation status couldn't be fetched (Gmail's certificates list only a CRL over plain HTTP, no OCSP).
+        /// A revoked, expired, untrusted or wrong-host certificate is still rejected.
+        /// </summary>
         public static bool IsOnlyRevocationUnknown(SslPolicyErrors errors, IEnumerable<X509ChainStatusFlags> chainStatus) =>
             errors == SslPolicyErrors.RemoteCertificateChainErrors
             && chainStatus.Any()
