@@ -40,6 +40,8 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 
 ## Architecture
 
+Design notes (outage alerts, balance repair, recent activity): [`Arch/`](Arch/README.md).
+
 ### Backend Services
 - RESTful API built on ASP.NET Core 10
 - Entity Framework Core for data persistence (migrations applied at startup)
