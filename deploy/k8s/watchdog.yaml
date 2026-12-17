@@ -119,3 +119,27 @@ spec:
       ports:
         - port: 8080
           protocol: TCP
+---
+# The database namespace denies ingress by default and postgres-clients admits only splitzy-api (and pg-backup), so
+# without this the watchdog's recipient refresh is refused and it silently keeps an old list.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-from-watchdog
+  namespace: database
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: splitzy
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: splitzy-watchdog
+      ports:
+        - port: 5432
+          protocol: TCP
