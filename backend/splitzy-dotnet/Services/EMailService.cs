@@ -40,7 +40,7 @@ namespace splitzy_dotnet.Services
             }
         }
 
-        public async Task SendToEachAsync(IReadOnlyCollection<string> recipients, string subject, string html, Func<string, Task> onSent)
+        public async Task SendToEachAsync(IReadOnlyCollection<string> recipients, string subject, string html, Func<string, Task> onSent, Func<string, Task> onRejected)
         {
             if (recipients.Count == 0)
                 return;
@@ -51,8 +51,18 @@ namespace splitzy_dotnet.Services
                 await ConnectAsync(smtp);
                 foreach (var to in recipients)
                 {
-                    using var message = NewMessage(to, subject, html);
-                    await smtp.SendAsync(message);
+                    try
+                    {
+                        using var message = NewMessage(to, subject, html);
+                        await smtp.SendAsync(message);
+                    }
+                    catch (Exception ex) when (IsRecipientRejection(ex))
+                    {
+                        // MailKit resets the transaction after a refused RCPT; the connection stays usable
+                        _logger.LogWarning("Email recipient refused: {Error}", ex.GetType().Name);
+                        await onRejected(to);
+                        continue;
+                    }
                     await onSent(to);
                 }
             }
@@ -107,6 +117,17 @@ namespace splitzy_dotnet.Services
         /// revocation status couldn't be fetched (Gmail's certificates list only a CRL over plain HTTP, no OCSP).
         /// A revoked, expired, untrusted or wrong-host certificate is still rejected.
         /// </summary>
+        /// <summary>
+        /// A problem with one address only, that retrying won't fix: the server refused the recipient for good (5xx on
+        /// RCPT) or the address can't be parsed. Everything else (connection, auth, sender, message, 4xx) is not.
+        /// </summary>
+        public static bool IsRecipientRejection(Exception ex) => ex switch
+        {
+            ParseException => true,
+            SmtpCommandException { ErrorCode: SmtpErrorCode.RecipientNotAccepted } c => (int)c.StatusCode >= 500,
+            _ => false
+        };
+
         public static bool IsOnlyRevocationUnknown(SslPolicyErrors errors, IEnumerable<X509ChainStatusFlags> chainStatus) =>
             errors == SslPolicyErrors.RemoteCertificateChainErrors
             && chainStatus.Any()

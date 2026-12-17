@@ -24,6 +24,8 @@ namespace splitzy_dotnet.Services
         public List<string> Recipients { get; init; } = [];
         public List<string> DownSentTo { get; init; } = [];
         public List<string> UpSentTo { get; init; } = [];
+        /// <summary>Addresses the mail server refused for good: never retried, never sent the up email.</summary>
+        public List<string> Rejected { get; init; } = [];
         /// <summary>Passing probes in a row since the last failure.</summary>
         public int Passes { get; init; }
         /// <summary>The daily cap was reached when it opened: nobody is emailed about it.</summary>
@@ -90,10 +92,10 @@ namespace splitzy_dotnet.Services
             return (state, capped || state.Recipients.Count == 0 ? WatchdogAction.None : WatchdogAction.SendDown);
         }
 
-        public static List<string> DownPending(WatchdogIncident incident) => incident.Recipients.Except(incident.DownSentTo).ToList();
+        public static List<string> DownPending(WatchdogIncident incident) => incident.Recipients.Except(incident.DownSentTo).Except(incident.Rejected).ToList();
 
         /// <summary>The up email goes only to people who got the down email.</summary>
-        public static List<string> UpPending(WatchdogIncident incident) => incident.DownSentTo.Except(incident.UpSentTo).ToList();
+        public static List<string> UpPending(WatchdogIncident incident) => incident.DownSentTo.Except(incident.UpSentTo).Except(incident.Rejected).ToList();
 
         public static WatchdogState Closed(WatchdogState state) => state with { FailingSince = null, Incident = null };
     }
@@ -175,7 +177,7 @@ namespace splitzy_dotnet.Services
                 ? (ServiceDownTemplate.Subject, new ServiceDownTemplate().Build(incident.Since))
                 : (ServiceUpTemplate.Subject, new ServiceUpTemplate().Build(incident.Since, incident.RecoveredAt ?? nowUtc));
 
-            var sent = 0;
+            int sent = 0, rejected = 0;
             try
             {
                 await mailer.SendToEachAsync(targets, subject, html, to =>
@@ -187,6 +189,12 @@ namespace splitzy_dotnet.Services
                     };
                     store.Save(state); // a crash or the job deadline mid-loop never resends to these
                     sent++;
+                    return Task.CompletedTask;
+                }, to =>
+                {
+                    state = state with { Incident = state.Incident! with { Rejected = [.. state.Incident!.Rejected, to] } };
+                    store.Save(state);
+                    rejected++;
                     return Task.CompletedTask;
                 });
             }
@@ -201,7 +209,7 @@ namespace splitzy_dotnet.Services
                 state = WatchdogPolicy.Closed(state);
                 store.Save(state);
             }
-            logger.LogInformation("Watchdog: {Action} sent to {Sent} recipients", action, sent);
+            logger.LogInformation("Watchdog: {Action} sent to {Sent} recipients, {Rejected} refused", action, sent, rejected);
             return true;
         }
 

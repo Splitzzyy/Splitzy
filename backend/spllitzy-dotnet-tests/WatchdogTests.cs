@@ -172,17 +172,26 @@ namespace spllitzy_dotnet_tests
         private sealed class FakeMailer : IEmailService
         {
             public readonly List<(string To, string Subject, string Html)> Sent = [];
-            public int FailAfter = int.MaxValue; // throw once this many messages went out in this call
+            public readonly List<string> Attempts = [];
+            public int FailAfter = int.MaxValue; // connection drops once this many messages went out in this call
+            public readonly HashSet<string> Rejects = []; // the server refuses these addresses (permanent)
 
             public Task SendAsync(string to, string subject, string html) => throw new NotSupportedException();
 
-            public async Task SendToEachAsync(IReadOnlyCollection<string> recipients, string subject, string html, Func<string, Task> onSent)
+            public async Task SendToEachAsync(IReadOnlyCollection<string> recipients, string subject, string html,
+                Func<string, Task> onSent, Func<string, Task> onRejected)
             {
                 var sentInThisCall = 0;
                 foreach (var to in recipients)
                 {
                     if (sentInThisCall++ == FailAfter)
                         throw new IOException("SMTP connection dropped");
+                    Attempts.Add(to);
+                    if (Rejects.Contains(to))
+                    {
+                        await onRejected(to);
+                        continue;
+                    }
                     Sent.Add((to, subject, html));
                     await onSent(to);
                 }
@@ -261,6 +270,40 @@ namespace spllitzy_dotnet_tests
             Assert.That(down, Is.EquivalentTo(Four), "each verified user exactly once");
             Assert.That(up, Is.EquivalentTo(Four), "each verified user exactly once");
             Assert.That(new WatchdogStateFile(StatePath, NullLogger.Instance).Load().Incident, Is.Null, "incident closed");
+        }
+
+        [Test]
+        public async Task Runner_RejectedAddress_IsSkippedForGood_OthersGetExactlyOneDownAndUp()
+        {
+            await RunMinutesAsync("+", 0);
+            _mailer.Rejects.Add("b@x.in"); // e.g. Gmail 550 on RCPT, or a malformed stored address
+            await RunMinutesAsync("------", 1); // down email at minute 6
+            await RunMinutesAsync("---", 7); // still down: nothing to retry
+
+            Assert.That(_mailer.Attempts.Count(a => a == "b@x.in"), Is.EqualTo(1), "never retried");
+            await RunMinutesAsync("++++", 10);
+
+            var down = _mailer.Sent.Where(s => s.Subject == ServiceDownTemplate.Subject).Select(s => s.To);
+            var up = _mailer.Sent.Where(s => s.Subject == ServiceUpTemplate.Subject).Select(s => s.To);
+            Assert.That(down, Is.EquivalentTo(new[] { "a@x.in", "c@x.in", "d@x.in" }), "the ones after the rejected address too, once");
+            Assert.That(up, Is.EquivalentTo(new[] { "a@x.in", "c@x.in", "d@x.in" }), "only those who got the down email");
+            Assert.That(new WatchdogStateFile(StatePath, NullLogger.Instance).Load().Incident, Is.Null, "incident closed");
+        }
+
+        [Test]
+        public async Task Runner_ConnectionFailure_AbortsTheRun_AndTheRestAreRetried()
+        {
+            await RunMinutesAsync("+", 0);
+            _mailer.FailAfter = 1;
+            _healthy = false;
+            for (var m = 1; m <= 6; m++)
+                await Runner().RunOnceAsync(At(m));
+            Assert.That(await Runner().RunOnceAsync(At(7)), Is.False, "failed run is reported (non-zero exit)");
+            Assert.That(_mailer.Attempts, Has.Count.EqualTo(2), "one message per run, then the connection drops");
+
+            _mailer.FailAfter = int.MaxValue;
+            await Runner().RunOnceAsync(At(8));
+            Assert.That(_mailer.Sent.Select(s => s.To), Is.EquivalentTo(Four));
         }
 
         [Test]
