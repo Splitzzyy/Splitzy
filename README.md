@@ -43,6 +43,8 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 ### Backend Services
 - RESTful API built on ASP.NET Core 10
 - Entity Framework Core for data persistence (migrations applied at startup)
+- Startup balance repair (`Helper.RepairSplitRemainders`): fixes legacy split rounding so every group's balances net to zero; idempotent, so it is a no-op once repaired (#200)
+- Recent activity entries carry `groupId` and `expenseId`, so clients can open the item (#203)
 - RabbitMQ queues for email and push notifications (push is sent through Firebase Cloud Messaging)
 - JWT-based authentication with refresh token support
 - Comprehensive logging and error handling
@@ -71,7 +73,8 @@ feature/fix branch ──PR──▶ beta ──PR (after testing)──▶ main
 | Pipeline | Trigger | Purpose |
 |----------|---------|---------|
 | **PR Build** (`pr-build.yml`) | Pull requests to `main` and `beta` | Branch policy (only `beta` → `main`), backend build and tests, UI build |
-| **Build and Deploy** (`build_and_deploy.yml`) | Push to `main`, manual | Builds changed images with podman on the server and restarts their Quadlet units |
+| **Build and Deploy** (`build_and_deploy.yml`) | Push to `main`, manual | Builds changed images on a self-hosted runner in the cluster, pushes them to Docker Hub and rolls them out with `kubectl set image` (rolled back if the rollout fails) |
+| **Uptime** (`uptime.yml`) | Every 5 minutes, manual | Owner-only outage alert from GitHub (see [outage alerts](deploy/k8s/README.md)) |
 | **Dev Deploy** (`ui-dev-deploy.yml`) | Push to `dev` / `grv/dev`, manual | Builds and restarts the dev web UI |
 
 ## Security
@@ -83,12 +86,15 @@ feature/fix branch ──PR──▶ beta ──PR (after testing)──▶ main
 
 ## Deployment
 
-Rootless podman on a self-hosted server, with every container a systemd service defined as a Quadlet unit, reached through a Cloudflare Tunnel. A self-hosted GitHub Actions runner builds images locally and restarts the units with [`deploy/deploy.sh`](deploy/deploy.sh); the app units live in [`deploy/quadlet/`](deploy/quadlet/). Server setup, configuration and the domain migration are documented in [`deploy/README.md`](deploy/README.md).
+A two-node k3s cluster on self-hosted hardware, reached through a Cloudflare Tunnel: Cloudflare → `cloudflared` → `splitzy-ui` (nginx) → `splitzy-api`. Each namespace denies ingress by default and admits only the callers it needs.
 
-- `splitzy-ui`: nginx serving the Angular app and forwarding `/api/*` to the API
-- `splitzy-api`: ASP.NET Core API
-- `splitzy-ui-dev`: dev build of the web UI, deployed from the `dev` branch
-- PostgreSQL and RabbitMQ on an internal podman network shared only with the API
+- `splitzy`: `splitzy-ui` (nginx serving the Angular app and forwarding `/api/*` to the API), `splitzy-api` (ASP.NET Core API), `cloudflared`
+- `database`: PostgreSQL (StatefulSet)
+- `messaging`: RabbitMQ (StatefulSet)
+
+Self-hosted GitHub Actions runners in the cluster build the images and roll them out (see CI/CD above).
+
+**Outage alerts:** a watchdog CronJob emails verified users when Splitzy has been down for 5 minutes and again when it is back, and a GitHub workflow alerts the owner if the whole setup is unreachable. Details, apply steps and the test procedure: [`deploy/k8s/README.md`](deploy/k8s/README.md).
 
 ### Beta Environment
 - `beta` branch, served at https://splitzy-beta.aarshiv.in next to production
