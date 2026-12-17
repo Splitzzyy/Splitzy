@@ -214,6 +214,9 @@ namespace splitzy_dotnet.Services
         }
 
         /// <summary>One query, emails only. OnlyTo (manual test) replaces the list without touching the DB.</summary>
+        // In production this runs as the Postgres role splitzy_watchdog, which can SELECT only email, is_registered and
+        // is_email_verified on users. A new column here needs a matching GRANT (deploy/k8s/README.md), or production
+        // refuses the query and the runner silently keeps its cached list. The in-memory tests can't catch this.
         private async Task<List<string>> LoadRecipientsAsync(CancellationToken ct) =>
             string.IsNullOrWhiteSpace(options.OnlyTo)
                 ? await db.Users.AsNoTracking().Where(u => u.IsRegistered && u.IsEmailVerified).Select(u => u.Email).ToListAsync(ct)
