@@ -74,5 +74,13 @@ run "fail ok" "7"
 check "2 attempts" "$(curl_calls)" 2
 check "closed" "$(gh_calls '^issue close 7')" 1
 
+echo "owner not configured -> fails before probing or touching issues"
+printf 'ok\n' > "$stub/curl_results"; : > "$stub/open_issue"; : > "$stub/gh.log"; : > "$stub/curl.log"
+if STUB="$stub" PATH="$stub:$PATH" UPTIME_OWNER="" UPTIME_RETRY_DELAY=0 bash "$script" > "$stub/out" 2>&1; then status=0; else status=1; fi
+check "exits non-zero" "$status" 1
+check "says why" "$(grep -c 'UPTIME_OWNER is not set' "$stub/out")" 1
+check "no probe" "$(curl_calls)" 0
+check "no gh call" "$(wc -l < "$stub/gh.log" | tr -d ' ')" 0
+
 if [ "$failures" -gt 0 ]; then echo "$failures check(s) failed"; exit 1; fi
 echo "all checks passed"
