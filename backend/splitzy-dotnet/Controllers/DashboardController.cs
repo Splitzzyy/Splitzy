@@ -165,6 +165,8 @@ namespace splitzy_dotnet.Controllers
                     .Take(20)
                     .Select(e => new
                     {
+                        e.ExpenseId,
+                        e.GroupId,
                         e.PaidByUserId,
                         e.Amount,
                         e.Name,
@@ -198,7 +200,9 @@ namespace splitzy_dotnet.Controllers
                         {
                             Type = impactAmount >= 0 ? "get_back" : "owe",
                             Amount = Math.Abs(impactAmount)
-                        }
+                        },
+                        GroupId = expense.GroupId,
+                        ExpenseId = expense.ExpenseId
                     });
                 }
 
@@ -208,6 +212,8 @@ namespace splitzy_dotnet.Controllers
                     .Take(20)
                     .Select(a => new
                     {
+                        a.GroupId,
+                        a.ExpenseId,
                         a.UserId,
                         a.ActionType,
                         a.Description,
@@ -252,7 +258,10 @@ namespace splitzy_dotnet.Controllers
                         {
                             Type = "info",
                             Amount = log.Amount ?? 0
-                        }
+                        },
+                        GroupId = log.GroupId,
+                        // Null once the expense is deleted (activity_log.expense_id is ON DELETE SET NULL)
+                        ExpenseId = log.ExpenseId
                     });
                 }
 
