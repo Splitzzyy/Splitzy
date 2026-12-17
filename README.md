@@ -62,10 +62,10 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 
 ## Branching
 
-All work merges into `beta` first. Only `beta` can be merged into `main`: the PR Build check fails for any other source branch. `main` deploys to production, so `beta` is tested in the [beta environment](BETA.md) before it is promoted.
+All work merges into `beta` first. Only `beta` can be merged into `main`: the PR Build check fails for any other source branch. `main` deploys to production, so `beta` collects and tests the changes (every PR runs the build and tests) before it is promoted.
 
 ```
-feature/fix branch ──PR──▶ beta ──PR (after testing)──▶ main ──▶ production
+feature/fix branch ──PR──▶ beta ──PR (promotion)──▶ main ──▶ production
 ```
 
 ## CI/CD Pipelines
@@ -75,7 +75,6 @@ feature/fix branch ──PR──▶ beta ──PR (after testing)──▶ main
 | **PR Build** (`pr-build.yml`) | Pull requests to `main` and `beta` | Branch policy (only `beta` → `main`), backend build and tests, UI build |
 | **Build and Deploy** (`build_and_deploy.yml`) | Push to `main`, manual | Builds changed images on a self-hosted runner in the cluster, pushes them to Docker Hub and rolls them out with `kubectl set image` (rolled back if the rollout fails) |
 | **Uptime** (`uptime.yml`) | Every 5 minutes, manual | Owner-only outage alert from GitHub (see [outage alerts](deploy/k8s/README.md)) |
-| **Dev Deploy** (`ui-dev-deploy.yml`) | Push to `dev` / `grv/dev`, manual | Builds and restarts the dev web UI |
 
 ## Security
 
@@ -96,10 +95,9 @@ Self-hosted GitHub Actions runners in the cluster build the images and roll them
 
 **Outage alerts:** a watchdog CronJob emails verified users when Splitzy has been down for 5 minutes and again when it is back, and a GitHub workflow alerts the owner if the whole setup is unreachable. Details, apply steps and the test procedure: [`deploy/k8s/README.md`](deploy/k8s/README.md).
 
-### Beta Environment
-- `beta` branch, served at https://splitzy-beta.aarshiv.in next to production
-- Own database (`splitzy_beta`, a copy of production) and RabbitMQ queues on the shared servers
-- Setup, testing checklist and promotion steps: [BETA.md](BETA.md)
+### Beta
+- `beta` is the integration and test branch that every PR targets; there is no deployed beta site
+- Promotion is a `beta` → `main` PR; merging it deploys to production
 
 ## Roadmap
 
