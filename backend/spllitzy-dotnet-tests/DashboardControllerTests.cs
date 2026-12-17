@@ -148,5 +148,54 @@ namespace spllitzy_dotnet_tests
             Assert.That(item.ExpenseId, Is.Null);
             Assert.That((item.Actor, item.GroupName, item.Impact.Amount), Is.EqualTo(("Friend", "Flat", 50m)));
         }
+
+        // ---------- FEED-2: a deleted expense's "added" entry isn't hidden by a same-named expense ----------
+
+        /// <summary>What Postgres does on delete: activity_log.expense_id is ON DELETE SET NULL.</summary>
+        private async Task DeleteExpenseAsSetNullAsync(int caller, int expenseId)
+        {
+            Assert.That(await Expenses(caller).DeleteExpense(expenseId), Is.TypeOf<OkObjectResult>());
+            foreach (var log in _context.ActivityLogs.Where(a => a.ExpenseId == expenseId))
+                log.ExpenseId = null;
+            await _context.SaveChangesAsync();
+        }
+
+        [Test]
+        public async Task RecentActivity_DeletedExpense_KeepsItsAddedEntry_WhenAnotherHasTheSameName()
+        {
+            var (me, friend, groupId) = await SeedGroupAsync();
+            var first = await AddExpenseAsync(groupId, me, friend, "Dinner");
+            var second = await AddExpenseAsync(groupId, friend, me, "Dinner");
+            await DeleteExpenseAsSetNullAsync(friend, first);
+
+            var dinners = (await RecentAsync()).Where(a => a.ExpenseName == "Dinner").ToList();
+
+            Assert.That(dinners.Select(a => (a.Action, a.Actor, a.ExpenseId)), Is.EquivalentTo(new (string, string, int?)[]
+            {
+                ("added", "Friend", second), // the remaining expense, once (its own log is deduplicated)
+                ("added", "You", null),      // the deleted one's history, no longer hidden
+                ("deleted", "Friend", null)
+            }));
+        }
+
+        [Test]
+        public async Task RecentActivity_DeletedExpense_SameNameInAnotherGroup_KeepsItsAddedEntry()
+        {
+            var (me, friend, groupId) = await SeedGroupAsync();
+            var other = TestHelper.CreateTestGroup("Trip");
+            _context.Groups.Add(other);
+            await _context.SaveChangesAsync();
+            _context.AddRange(
+                TestHelper.CreateTestGroupMember(other.GroupId, me),
+                TestHelper.CreateTestGroupMember(other.GroupId, friend));
+            await _context.SaveChangesAsync();
+            await AddExpenseAsync(groupId, me, friend, "Dinner");
+            var deleted = await AddExpenseAsync(other.GroupId, me, friend, "Dinner");
+            await DeleteExpenseAsSetNullAsync(friend, deleted);
+
+            var added = (await RecentAsync()).Where(a => a.Action == "added").ToList();
+
+            Assert.That(added.Select(a => a.GroupName), Is.EquivalentTo(new[] { "Flat", "Trip" }));
+        }
     }
 }

@@ -224,17 +224,16 @@ namespace splitzy_dotnet.Controllers
                     })
                     .ToListAsync();
 
+                // An AddExpense log repeats its expense's row; skip it only when that row is in the feed. Every
+                // AddExpense log is written with its ExpenseId, and the id is cleared only when the expense is
+                // deleted (ON DELETE SET NULL), so a log without one has no row and is kept.
+                var expenseIdsInFeed = expenses.Select(e => e.ExpenseId).ToHashSet();
+
                 foreach (var log in logs)
                 {
                     var groupName = log.GroupName ?? "";
 
-                    bool isAlreadyAdded = activities.Any(a =>
-                        a.Action == "added" &&
-                        a.ExpenseName == log.Description &&
-                        a.GroupName == groupName
-                    );
-
-                    if (log.ActionType == "AddExpense" && isAlreadyAdded)
+                    if (log.ActionType == "AddExpense" && log.ExpenseId is int id && expenseIdsInFeed.Contains(id))
                         continue;
 
                     string actorName = log.UserId == userId
