@@ -473,6 +473,21 @@ namespace splitzy_dotnet.Application
                     scope.ServiceProvider.GetRequiredService<ILogger<Program>>()
                         .LogError(ex, "Backfilling expense payers failed on startup");
                 }
+
+                try
+                {
+                    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+                    var repaired = scope.ServiceProvider.GetRequiredService<SplitzyContext>()
+                        .RepairSplitRemainders(logger).GetAwaiter().GetResult();
+                    if (repaired > 0)
+                        logger.LogWarning("Repaired split rounding (#200) on {Count} expenses saved by an older API", repaired);
+                }
+                catch (Exception ex)
+                {
+                    // Not fatal: each expense is repaired in its own transaction; the next start picks up the rest
+                    scope.ServiceProvider.GetRequiredService<ILogger<Program>>()
+                        .LogError(ex, "Repairing split rounding failed on startup");
+                }
             }
         }
     }
