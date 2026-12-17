@@ -1,0 +1,43 @@
+name: Uptime (owner alert)
+
+# OPS-5: checks the public API from GitHub every 5 minutes and opens an issue assigned to the owner when Splitzy has
+# been unreachable for 3 checks about a minute apart; closes it when Splitzy is back. Covers the node, power or home
+# network going down, which the in-cluster watchdog (deploy/k8s/watchdog.yaml) can't see. Owner only: no user emails.
+# GitHub runs schedules from the default branch only, often late, and pauses them after 60 days without repo activity.
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+# One run at a time, so overlapping runs can't open two issues
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+env:
+  OWNER: rghvgrv
+
+jobs:
+  probe:
+    name: Probe and alert
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout scripts
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Probe and alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UPTIME_OWNER: ${{ env.OWNER }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash .github/scripts/uptime.sh

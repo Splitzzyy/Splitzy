@@ -46,6 +46,10 @@ jobs:
         with:
           fetch-depth: 2
 
+      # OPS-5: the uptime alert script's tests (stubbed curl/gh, instant)
+      - name: Test uptime script
+        run: bash .github/scripts/uptime.test.sh
+
       - name: Detect changed paths
         id: filter
         run: |
