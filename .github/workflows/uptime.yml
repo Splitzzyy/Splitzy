@@ -19,9 +19,6 @@ concurrency:
   group: uptime
   cancel-in-progress: false
 
-env:
-  OWNER: rghvgrv
-
 jobs:
   probe:
     name: Probe and alert
@@ -38,6 +35,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          UPTIME_OWNER: ${{ env.OWNER }}
+          # GitHub login that the issue is assigned to: repository variable (Settings > Variables); the run fails if unset
+          UPTIME_OWNER: ${{ vars.UPTIME_OWNER }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash .github/scripts/uptime.sh

@@ -2,7 +2,8 @@ name: Build and Deploy (production)
 
 # Builds images on the self-hosted runner "splitzy-build" (Docker-in-Docker on the k3s cluster),
 # pushes them to Docker Hub and rolls them out with the runner "splitzy-deploy", whose Kubernetes
-# access is limited to updating splitzy-api / splitzy-ui in namespace splitzy.
+# access is limited to updating splitzy-api / splitzy-ui in namespace splitzy, plus get/patch on
+# cronjob/splitzy-watchdog to keep the outage watchdog's image in step (deploy/k8s/README.md).
 #
 # The runner group of splitzy-deploy only accepts this file on refs/heads/main.
 # Never add pull_request / pull_request_target triggers: these jobs run on the cluster,
