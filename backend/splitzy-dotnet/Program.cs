@@ -3,6 +3,14 @@ using Serilog;
 using Serilog.Events;
 using Serilog.Sinks.OpenTelemetry;
 using splitzy_dotnet.Application;
+using splitzy_dotnet.Services;
+
+// OPS-4: the outage watchdog (a CronJob) runs one check with the same image and exits; it never builds the API host
+if (WatchdogProgram.IsWatchdog(args))
+{
+    Environment.ExitCode = await WatchdogProgram.RunAsync(args);
+    return;
+}
 
 try
 {

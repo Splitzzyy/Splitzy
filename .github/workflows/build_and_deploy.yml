@@ -137,6 +137,18 @@ jobs:
             ~/kubectl -n splitzy rollout status deploy/splitzy-ui --timeout=2m
           fi
 
+      # OPS-4: the outage watchdog runs the API image, so it follows each API deploy. Until deploy/k8s/watchdog.yaml
+      # and the Role change are applied this step only warns; it never fails (or rolls back) the deploy.
+      - name: Update watchdog image
+        if: env.DEPLOY_API == 'true'
+        continue-on-error: true
+        run: |
+          if ~/kubectl -n splitzy get cronjob/splitzy-watchdog >/dev/null 2>&1; then
+            ~/kubectl -n splitzy set image cronjob/splitzy-watchdog watchdog="$REGISTRY/splitzy-api:${GITHUB_SHA::12}"
+          else
+            echo "::warning::cronjob/splitzy-watchdog not found or not allowed: apply deploy/k8s/watchdog.yaml and the deployer Role change (OPS-4)"
+          fi
+
       - name: Roll back on failure
         if: failure()
         run: |
