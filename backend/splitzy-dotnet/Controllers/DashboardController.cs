@@ -165,6 +165,8 @@ namespace splitzy_dotnet.Controllers
                     .Take(20)
                     .Select(e => new
                     {
+                        e.ExpenseId,
+                        e.GroupId,
                         e.PaidByUserId,
                         e.Amount,
                         e.Name,
@@ -198,7 +200,9 @@ namespace splitzy_dotnet.Controllers
                         {
                             Type = impactAmount >= 0 ? "get_back" : "owe",
                             Amount = Math.Abs(impactAmount)
-                        }
+                        },
+                        GroupId = expense.GroupId,
+                        ExpenseId = expense.ExpenseId
                     });
                 }
 
@@ -208,6 +212,8 @@ namespace splitzy_dotnet.Controllers
                     .Take(20)
                     .Select(a => new
                     {
+                        a.GroupId,
+                        a.ExpenseId,
                         a.UserId,
                         a.ActionType,
                         a.Description,
@@ -218,17 +224,16 @@ namespace splitzy_dotnet.Controllers
                     })
                     .ToListAsync();
 
+                // An AddExpense log repeats its expense's row; skip it only when that row is in the feed. Every
+                // AddExpense log is written with its ExpenseId, and the id is cleared only when the expense is
+                // deleted (ON DELETE SET NULL), so a log without one has no row and is kept.
+                var expenseIdsInFeed = expenses.Select(e => e.ExpenseId).ToHashSet();
+
                 foreach (var log in logs)
                 {
                     var groupName = log.GroupName ?? "";
 
-                    bool isAlreadyAdded = activities.Any(a =>
-                        a.Action == "added" &&
-                        a.ExpenseName == log.Description &&
-                        a.GroupName == groupName
-                    );
-
-                    if (log.ActionType == "AddExpense" && isAlreadyAdded)
+                    if (log.ActionType == "AddExpense" && log.ExpenseId is int id && expenseIdsInFeed.Contains(id))
                         continue;
 
                     string actorName = log.UserId == userId
@@ -252,7 +257,10 @@ namespace splitzy_dotnet.Controllers
                         {
                             Type = "info",
                             Amount = log.Amount ?? 0
-                        }
+                        },
+                        GroupId = log.GroupId,
+                        // Null once the expense is deleted (activity_log.expense_id is ON DELETE SET NULL)
+                        ExpenseId = log.ExpenseId
                     });
                 }
 

@@ -1,0 +1,97 @@
+# OPS-4: outage emails. Every minute, the API image runs one check (`--watchdog`) and exits:
+#   healthy  = the public API answers through Cloudflare + the UI's nginx  AND  the API's /health (database) answers in-cluster
+#   down for 5 minutes  -> one "Splitzy is down" email to every registered, verified user
+#   2 passing checks    -> one "Splitzy is back up" email to the same people
+# State (and the cached recipient emails) lives on the PVC below, so it works while the database is down.
+#
+# No secrets here: SMTP settings and the DB connection string come from the existing secret splitzy-appsettings.
+# The state file holds users' email addresses: the volume is node-local and only this CronJob mounts it.
+#
+# Not covered: the ryzen7 node, power or the home network going down. The control plane runs there, so no job is
+# scheduled, and no email could leave anyway.
+#
+# Apply (see the OPS-4 PR for the full steps):
+#   kubectl apply -f deploy/k8s/watchdog.yaml
+#   kubectl -n splitzy set image cronjob/splitzy-watchdog \
+#     watchdog="$(kubectl -n splitzy get deploy splitzy-api -o jsonpath='{.spec.template.spec.containers[0].image}')"
+# After that, CI keeps the image in step with splitzy-api.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: splitzy-watchdog-state
+  namespace: splitzy
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 10Mi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: splitzy-watchdog
+  namespace: splitzy
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # Probes time out after 10 s and the run stops itself at 45 s; state is saved after every email, so a
+      # job killed here never emails anyone twice
+      activeDeadlineSeconds: 50
+      ttlSecondsAfterFinished: 600
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1654
+            runAsGroup: 1654
+            fsGroup: 1654
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: watchdog
+              # Set to the splitzy-api image on apply; CI updates it on every API deploy
+              image: docker.io/rghvgrv/splitzy-api:set-on-apply
+              args: ["--watchdog"]
+              env:
+                - name: Watchdog__ProbeUrls__0
+                  value: https://splitzy.aarshiv.in/api/AppVersion/android
+                - name: Watchdog__ProbeUrls__1
+                  value: http://splitzy-api.splitzy.svc.cluster.local:8080/health
+                - name: Watchdog__StateFile
+                  value: /state/watchdog.json
+                # Manual test only: email just this address instead of every user. Leave empty.
+                - name: Watchdog__OnlyTo
+                  value: ""
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 96Mi
+                limits:
+                  cpu: 500m
+                  memory: 256Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: appsettings
+                  mountPath: /app/appsettings.Production.json
+                  subPath: appsettings.Production.json
+                  readOnly: true
+                - name: state
+                  mountPath: /state
+          volumes:
+            - name: appsettings
+              secret:
+                secretName: splitzy-appsettings
+            - name: state
+              persistentVolumeClaim:
+                claimName: splitzy-watchdog-state

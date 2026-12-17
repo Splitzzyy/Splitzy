@@ -283,8 +283,8 @@ namespace spllitzy_dotnet_tests
             expense.ExpenseSplits.Add(new ExpenseSplit { UserId = friend.UserId, OwedAmount = 50 });
             context.Add(expense);
             context.AddRange(
-                // Same expense as the row above: must not be listed twice
-                new ActivityLog { GroupId = group.GroupId, UserId = me.UserId, ActionType = "AddExpense", Description = "Rent", CreatedAt = DateTime.UtcNow.AddMinutes(-2) },
+                // Same expense as the row above: must not be listed twice (AddExpense logs always carry the ExpenseId)
+                new ActivityLog { GroupId = group.GroupId, UserId = me.UserId, ActionType = "AddExpense", Description = "Rent", CreatedAt = DateTime.UtcNow.AddMinutes(-2), Expense = expense },
                 new ActivityLog { GroupId = group.GroupId, UserId = friend.UserId, ActionType = "DeleteExpense", Description = "Snacks", CreatedAt = DateTime.UtcNow.AddMinutes(-1) });
             await context.SaveChangesAsync();
             context.ChangeTracker.Clear();

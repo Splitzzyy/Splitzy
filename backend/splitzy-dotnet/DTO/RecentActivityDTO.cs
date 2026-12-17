@@ -8,6 +8,10 @@
         public string GroupName { get; set; } = string.Empty;
         public DateTime? CreatedAt { get; set; }
         public ActivityImpact Impact { get; set; }
+        /// <summary>Group of the row, for opening it from the feed.</summary>
+        public int? GroupId { get; set; }
+        /// <summary>Expense of the row; null for settle-ups and deleted expenses.</summary>
+        public int? ExpenseId { get; set; }
     }
     public class ActivityImpact
     {
