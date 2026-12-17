@@ -37,6 +37,8 @@ Create the secret from a file, then delete the file:
 kubectl -n splitzy create secret generic splitzy-watchdog-settings --from-file=appsettings.Production.json=<file>
 ```
 
+If the recipient query in `Services/Watchdog.cs` changes, update the GRANT to match. Otherwise production refuses the query and the job logs `could not refresh recipients`.
+
 To roll back, point the CronJob's `appsettings` volume back at `splitzy-appsettings`.
 
 ## Apply or update

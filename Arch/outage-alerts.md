@@ -133,6 +133,7 @@ The run stops itself at 45 s. The Job's `activeDeadlineSeconds` is 50, and `conc
 
 **Known limits:**
 - **Start-up race:** k3s's policy controller admits a new pod's IP about 1 s after it starts. The watchdog probes after about 3 s of startup. A rare failed run is harmless, since only 5 continuous minutes of failure send email.
+- **Grant tied to the query:** the role `splitzy_watchdog` can read only `email`, `is_registered` and `is_email_verified` on `users`. If the recipient query starts using another column, production refuses it, and the runner quietly keeps its cached list. Update the GRANT with the query; the in-memory tests can't catch a missing one.
 - **Policies outside this repo:** the namespace policies are managed by kustomize. If that ever prunes unknown objects, the two watchdog policies go with them.
 - **SMTP down during an outage:** the down email is retried every minute until it's sent or the incident ends.
 - **Owner alert:** GitHub's cron runs late (expect the alert 10–25 min into an outage) and only from `main`. It's paused after 60 days with no repo activity. Cloudflare bot protection could block runners, which would open a false issue.
