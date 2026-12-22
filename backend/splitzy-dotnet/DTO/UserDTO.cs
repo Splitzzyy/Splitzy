@@ -75,6 +75,8 @@ namespace splitzy_dotnet.DTO
 
     public class AddUsersToGroupRequest
     {
+        // Stops oversized lists (also of duplicates) before any work; the limit of 50 different emails has its own message
+        [MaxLength(500)]
         public List<string> UserEmails { get; set; } = new();
     }
 

@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography;
+﻿using System.ComponentModel.DataAnnotations;
+using System.Security.Cryptography;
 using Google.Apis.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -34,27 +35,33 @@ namespace splitzy_dotnet.Controllers
             ILogger<AuthController> logger,
             IMessageProducer messageProducer,
             ISplitzyConfig config,
-            IMemoryCache? cache = null)
+            IMemoryCache cache)
         {
             _context = context;
             _jWTService = jWTService;
             _logger = logger;
             _messageProducer = messageProducer;
             _config = config;
-            _cache = cache ?? new MemoryCache(new MemoryCacheOptions());
+            _cache = cache;
         }
 
         /// <summary>One password-reset or verification email per account in this time, whatever IP asks for it.</summary>
         // ponytail: in memory, so each replica allows one; store it in the database if that ever matters
         private static readonly TimeSpan EmailCooldown = TimeSpan.FromMinutes(2);
 
+        private static readonly object CooldownLock = new();
+
         /// <summary>False while the account's last email of this kind is within the cooldown; otherwise starts a new one.</summary>
         private bool TryStartEmailCooldown((string Kind, int UserId) key)
         {
-            if (_cache.TryGetValue(key, out _))
-                return false;
-            _cache.Set(key, true, EmailCooldown);
-            return true;
+            // One step, so of several requests at once only one starts the cooldown
+            lock (CooldownLock)
+            {
+                if (_cache.TryGetValue(key, out _))
+                    return false;
+                _cache.Set(key, true, EmailCooldown);
+                return true;
+            }
         }
 
         /// <summary>
@@ -1010,7 +1017,7 @@ namespace splitzy_dotnet.Controllers
         [AllowAnonymous]
         [EnableRateLimiting("login")]
         [HttpPost("resend-verification")]
-        public async Task<IActionResult> ResendVerification(string email)
+        public async Task<IActionResult> ResendVerification([MaxLength(150)] string email)
         {
             email = Helper.NormalizeEmail(email ?? "");
             var user = await _context.Users.FirstOrDefaultAsync(x => x.Email == email);

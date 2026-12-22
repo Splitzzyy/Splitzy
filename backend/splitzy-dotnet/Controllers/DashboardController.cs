@@ -339,26 +339,28 @@ namespace splitzy_dotnet.Controllers
                 return BadRequest(new { success = false, message = "This person does not owe you anything" });
 
             // The last reminder to this person is a row in the idempotency table: it is shared by all replicas, unique
-            // per (creditor, debtor), and cleaned up after the same 24 hours
-            var reminderKey = $"reminder:{request.OwedUserId}";
-            var reminder = await _context.IdempotencyKeys.FindAsync(userId, reminderKey);
-            // 400, not 429: the Android app answers any 429 by blocking all of its requests for a minute
-            var alreadyReminded = BadRequest(new { success = false, message = "You already reminded this person in the last 24 hours" });
+            // per (creditor, debtor), and cleaned up after the same 24 hours. The leading space keeps it apart from
+            // the clients' own keys: the Idempotency-Key header is trimmed.
+            var reminderKey = $" reminder:{request.OwedUserId}";
+            IdempotencyKey? reminder;
 
-            if (reminder?.CreatedAt > DateTime.UtcNow - ReminderCooldown)
-                return alreadyReminded;
-
-            if (reminder == null)
-                _context.IdempotencyKeys.Add(reminder = new IdempotencyKey { UserId = userId, Key = reminderKey, RequestHash = "" });
-            reminder.CreatedAt = DateTime.UtcNow;
-
-            try
+            // Locked, so of several requests at once only one sees that the cooldown is over
+            await using (var transaction = await _context.Database.BeginTransactionAsync())
             {
+                await _context.LockUserAsync(userId);
+                var now = DateTime.UtcNow;
+                reminder = await _context.IdempotencyKeys.FindAsync(userId, reminderKey);
+
+                // 400, not 429: the Android app answers any 429 by blocking all of its requests for a minute
+                if (reminder?.CreatedAt > now - ReminderCooldown)
+                    return BadRequest(new { success = false, message = "You already reminded this person in the last 24 hours" });
+
+                if (reminder == null)
+                    _context.IdempotencyKeys.Add(reminder = new IdempotencyKey { UserId = userId, Key = reminderKey, RequestHash = "" });
+                reminder.CreatedAt = now;
+
                 await _context.SaveChangesAsync();
-            }
-            catch (DbUpdateException)
-            {
-                return alreadyReminded; // a concurrent request sent it (primary key conflict)
+                await transaction.CommitAsync();
             }
 
             try
@@ -369,7 +371,25 @@ namespace splitzy_dotnet.Controllers
                     TemplateType = "Reminder",
                     Payload = new { UserName = owedUser.Name, Amount = amountOwed, OwedTo = owedToUser.Name }
                 });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to queue reminder. OwedUserId={OwedUserId}", request.OwedUserId);
+                try
+                {
+                    _context.IdempotencyKeys.Remove(reminder); // nothing was sent: allow another try
+                    await _context.SaveChangesAsync();
+                }
+                catch (Exception undoError)
+                {
+                    _logger.LogError(undoError, "Failed to undo the reminder cooldown. OwedUserId={OwedUserId}", request.OwedUserId);
+                }
+                return StatusCode(500, new { success = false, message = "Failed to send reminder" });
+            }
 
+            // The email is queued, so from here on the reminder counts as sent
+            try
+            {
                 await _push.NotifyAsync(new PushEvent
                 {
                     Type = PushEventType.Reminder,
@@ -377,16 +397,13 @@ namespace splitzy_dotnet.Controllers
                     RecipientUserIds = [owedUser.UserId],
                     Amount = amountOwed
                 });
-
-                return Ok(new { success = true, message = "Reminder sent", amount = amountOwed });
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to queue reminder. OwedUserId={OwedUserId}", request.OwedUserId);
-                _context.IdempotencyKeys.Remove(reminder); // nothing was sent: allow another try
-                await _context.SaveChangesAsync();
-                return StatusCode(500, new { success = false, message = "Failed to send reminder" });
+                _logger.LogError(ex, "Failed to queue reminder push. OwedUserId={OwedUserId}", request.OwedUserId);
             }
+
+            return Ok(new { success = true, message = "Reminder sent", amount = amountOwed });
         }
     }
 }

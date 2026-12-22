@@ -101,7 +101,7 @@ namespace spllitzy_dotnet_tests
 
         // ---------- MQ-3: retried and dead-lettered messages survive a broker restart ----------
 
-        [TestCase(typeof(EmailConsumer), "{\"TemplateType\":\"WelcomeGoogle\",\"Payload\":{\"UserName\":\"Ann\"}}", "retry.3000ms")]
+        [TestCase(typeof(EmailConsumer), "{\"ToEmail\":\"ann@example.com\",\"TemplateType\":\"WelcomeGoogle\",\"Payload\":{\"UserName\":\"Ann\"}}", "retry.3000ms")]
         [TestCase(typeof(EmailConsumer), "not json", "dead")]
         [TestCase(typeof(PushConsumer), "{}", "retry.push.3000ms")]
         [TestCase(typeof(PushConsumer), "not json", "dead.push")]

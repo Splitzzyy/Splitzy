@@ -1,10 +1,12 @@
-﻿using RabbitMQ.Client;
+﻿using MailKit.Security;
+using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using RabbitMQ.Client.Exceptions;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using splitzy_dotnet.Services.Interfaces;
 using splitzy_dotnet.Templates;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 
@@ -47,8 +49,16 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 AutomaticRecoveryEnabled = true
             };
 
-            _connection = await ConnectWithRetryAsync(factory, _logger, stoppingToken);
-            _channel = await _connection.CreateChannelAsync(cancellationToken: stoppingToken);
+            _connection = await ConnectWithRetryAsync(factory, _logger, channel => StartConsumingAsync(channel, stoppingToken), stoppingToken);
+
+            _logger.LogInformation("EmailConsumer started. Listening to {Queue}", _config.Messaging.MainQueue);
+
+            await Task.Delay(Timeout.Infinite, stoppingToken);
+        }
+
+        private async Task StartConsumingAsync(IChannel channel, CancellationToken stoppingToken)
+        {
+            _channel = channel; // before consuming: messages can arrive at once
 
             // QoS: max 5 unacked messages for backpressure 
             await _channel.BasicQosAsync(0, 5, false);
@@ -83,10 +93,6 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 autoAck: false,
                 consumer: consumer
             );
-
-            _logger.LogInformation("EmailConsumer started. Listening to {Queue}", _config.Messaging.MainQueue);
-
-            await Task.Delay(Timeout.Infinite, stoppingToken);
         }
 
         private async Task OnMessageReceived(object sender, BasicDeliverEventArgs ea)
@@ -111,9 +117,11 @@ namespace splitzy_dotnet.Services.BackgroundServices
             }
             catch (Exception ex)
             {
-                // An SMTP or address error text can contain the recipient's address: log only its type
-                _logger.LogError(ex is MailKit.Net.Smtp.SmtpCommandException or MimeKit.ParseException ? null : ex,
-                    "Email processing failed: {Error}", ex.GetType().Name);
+                // Any other error text can contain the recipient's address: log only where it happened
+                if (ex is UnusableEmailException or SslHandshakeException or AuthenticationException or SocketException)
+                    _logger.LogError(ex, "Email processing failed: {Error}", ex.GetType().Name);
+                else
+                    _logger.LogError("Email processing failed: {Error}{NewLine}{StackTrace}", ex.GetType().Name, Environment.NewLine, ex.StackTrace);
 
                 // Retrying can't fix an unusable message: null sends it to the dead-letter queue
                 await HandleRetryOrDeadQueue(ex is UnusableEmailException ? null : emailEvent, ea.Body);
@@ -122,27 +130,42 @@ namespace splitzy_dotnet.Services.BackgroundServices
             }
         }
 
-        /// <summary>A message no retry can fix: unknown template or missing fields.</summary>
+        /// <summary>A message no retry can fix: unknown template, no valid recipient or missing fields.</summary>
         private sealed class UnusableEmailException(string message) : Exception(message);
 
         private static readonly TimeSpan MaxConnectDelay = TimeSpan.FromSeconds(30);
 
         /// <summary>
-        /// Connects, waiting 2, 4, 8 … 30 s between attempts, until the broker is up or the host stops. An exception
-        /// leaving ExecuteAsync would stop the whole API.
+        /// Connects and runs <paramref name="start"/> (declare queues, consume) on a new channel, waiting 2, 4, 8 … 30 s
+        /// between attempts, until both work or the host stops. An exception leaving ExecuteAsync would stop the whole API.
         /// </summary>
-        public static async Task<IConnection> ConnectWithRetryAsync(
-            IConnectionFactory factory, ILogger logger, CancellationToken stoppingToken, TimeSpan? firstDelay = null)
+        public static async Task<IConnection> ConnectWithRetryAsync(IConnectionFactory factory, ILogger logger,
+            Func<IChannel, Task> start, CancellationToken stoppingToken, TimeSpan? firstDelay = null)
         {
             for (var delay = firstDelay ?? TimeSpan.FromSeconds(2); ; delay = delay * 2 < MaxConnectDelay ? delay * 2 : MaxConnectDelay)
             {
+                IConnection? connection = null;
                 try
                 {
-                    return await factory.CreateConnectionAsync(stoppingToken);
+                    connection = await factory.CreateConnectionAsync(stoppingToken);
+                    await start(await connection.CreateChannelAsync(cancellationToken: stoppingToken));
+                    return connection;
                 }
-                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                catch (Exception ex)
                 {
-                    logger.LogError(ex, "Could not connect to RabbitMQ; next attempt in {Delay}", delay);
+                    try
+                    {
+                        if (connection is not null)
+                            await connection.DisposeAsync(); // or it would reconnect by itself next to the new one
+                    }
+                    catch (Exception disposeError)
+                    {
+                        logger.LogWarning(disposeError, "Could not close the failed RabbitMQ connection");
+                    }
+
+                    if (stoppingToken.IsCancellationRequested)
+                        throw;
+                    logger.LogError(ex, "Could not start consuming from RabbitMQ; next attempt in {Delay}", delay);
                 }
                 await Task.Delay(delay, stoppingToken);
             }
@@ -277,6 +300,9 @@ namespace splitzy_dotnet.Services.BackgroundServices
 
         private async Task HandleEmailProcessing(EmailMessage msg)
         {
+            if (string.IsNullOrWhiteSpace(msg.ToEmail) || !MimeKit.MailboxAddress.TryParse(msg.ToEmail, out _))
+                throw new UnusableEmailException("Email recipient missing or malformed");
+
             string htmlContent = string.Empty;
             string subject = string.Empty;
 

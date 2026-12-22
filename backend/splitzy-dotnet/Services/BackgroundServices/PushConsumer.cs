@@ -46,8 +46,16 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 AutomaticRecoveryEnabled = true
             };
 
-            _connection = await EmailConsumer.ConnectWithRetryAsync(factory, _logger, stoppingToken);
-            _channel = await _connection.CreateChannelAsync(cancellationToken: stoppingToken);
+            _connection = await EmailConsumer.ConnectWithRetryAsync(factory, _logger, channel => StartConsumingAsync(channel, stoppingToken), stoppingToken);
+
+            _logger.LogInformation("PushConsumer started. Listening to {Queue}", _queues.MainQueue);
+
+            await Task.Delay(Timeout.Infinite, stoppingToken);
+        }
+
+        private async Task StartConsumingAsync(IChannel channel, CancellationToken stoppingToken)
+        {
+            _channel = channel; // before consuming: messages can arrive at once
             await _channel.BasicQosAsync(0, 5, false);
 
             foreach (var queue in new[] { _queues.MainQueue, _queues.DeadLetterQueue })
@@ -61,10 +69,6 @@ namespace splitzy_dotnet.Services.BackgroundServices
             consumer.ReceivedAsync += OnMessageReceived;
             await _channel.BasicConsumeAsync(queue: _queues.MainQueue, autoAck: false, consumer: consumer,
                 cancellationToken: stoppingToken);
-
-            _logger.LogInformation("PushConsumer started. Listening to {Queue}", _queues.MainQueue);
-
-            await Task.Delay(Timeout.Infinite, stoppingToken);
         }
 
         private async Task OnMessageReceived(object sender, BasicDeliverEventArgs ea)

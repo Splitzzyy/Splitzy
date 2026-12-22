@@ -20,6 +20,7 @@ using splitzy_dotnet.Models;
 using splitzy_dotnet.Services;
 using splitzy_dotnet.Services.BackgroundServices;
 using splitzy_dotnet.Services.Interfaces;
+using splitzy_dotnet.Services.Push;
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
 using System.Text;
@@ -56,7 +57,7 @@ namespace spllitzy_dotnet_tests
             });
             _log = new Recorder<AuthController>();
             _jwt = new JWTService(NullLogger<JWTService>.Instance, _config.Object);
-            _auth = new AuthController(_context, _jwt, _log, _producer.Object, _config.Object)
+            _auth = new AuthController(_context, _jwt, _log, _producer.Object, _config.Object, new MemoryCache(new MemoryCacheOptions()))
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };
@@ -157,6 +158,14 @@ namespace spllitzy_dotnet_tests
                 Name = new string('n', name), Email = new string('e', email - 6) + "@ex.in", Password = new string('p', password)
             }), Is.EqualTo(valid));
 
+        [Test]
+        public void NewPasswords_CannotBeOnlySpaces()
+        {
+            var spaces = new string(' ', 8);
+            Assert.That(IsValid(new SignupRequestDTO { Name = "Ann", Email = "a@ex.in", Password = spaces }), Is.False);
+            Assert.That(IsValid(new ResetPasswordRequest { Token = "t", NewPassword = spaces }), Is.False);
+        }
+
         [TestCase(7, false)]
         [TestCase(8, true)]
         [TestCase(128, true)]
@@ -176,9 +185,20 @@ namespace spllitzy_dotnet_tests
             var tooLong = new string('e', 145) + "@ex.in";
             Assert.That(IsValid(new LoginRequestDTO { Email = tooLong, Password = "x" }), Is.False);
             Assert.That(IsValid(new ForgetPasswordRequestUser { Email = tooLong }), Is.False);
+            Assert.That(typeof(AuthController).GetMethod(nameof(AuthController.ResendVerification))!.GetParameters()[0]
+                .GetCustomAttribute<MaxLengthAttribute>()?.Length, Is.EqualTo(150));
         }
 
         // ---------- #213: invites per request ----------
+
+        [TestCase(500, true)]
+        [TestCase(501, false)]
+        public void InviteLists_AreLimitedBeforeTheyAreProcessed_AlsoWithDuplicates(int count, bool valid)
+        {
+            var emails = Enumerable.Repeat("a@ex.in", count).ToList();
+            Assert.That(IsValid(new GroupDTO.CreateGroupRequest { GroupName = "Trip", UserEmails = emails }), Is.EqualTo(valid));
+            Assert.That(IsValid(new AddUsersToGroupRequest { UserEmails = emails }), Is.EqualTo(valid));
+        }
 
         [TestCase(50, true)]
         [TestCase(51, false)]
@@ -320,10 +340,110 @@ namespace spllitzy_dotnet_tests
             Assert.That(await Remind(ids[1]), Is.EqualTo(400));
             Assert.That(await Remind(ids[2]), Is.EqualTo(200), "another person is unaffected");
 
-            (await _context.IdempotencyKeys.SingleAsync(k => k.Key == $"reminder:{ids[1]}")).CreatedAt = DateTime.UtcNow.AddHours(-25);
+            (await _context.IdempotencyKeys.SingleAsync(k => k.Key.EndsWith($"reminder:{ids[1]}"))).CreatedAt = DateTime.UtcNow.AddHours(-25);
             await _context.SaveChangesAsync();
             Assert.That(await Remind(ids[1]), Is.EqualTo(200));
             _producer.Verify(p => p.SendMessageAsync(It.IsAny<EmailMessage>()), Times.Exactly(3));
+        }
+
+        private async Task<(Func<Task<int?>> Remind, int Creditor, int Debtor)> ReminderAsync(SplitzyContext db, IPushNotifier? push = null)
+        {
+            await TestHelper.SeedTestDataAsync(db); // user2 owes user1 30
+            var ids = await db.Users.OrderBy(u => u.Email).Select(u => u.UserId).ToListAsync();
+            var dashboard = new DashboardController(db, _producer.Object, NullLogger<DashboardController>.Instance, push);
+            TestHelper.SetCaller(dashboard, ids[0]);
+            return (async () => ((ObjectResult)await dashboard.SendReminder(
+                new ReminderRequestForPayment { OwedUserId = ids[1], OwedToUserId = ids[0], Amount = 1 })).StatusCode, ids[0], ids[1]);
+        }
+
+        [Test]
+        public async Task Reminder_IsNotBlockedByAClientsIdempotencyKey()
+        {
+            var (remind, creditor, debtor) = await ReminderAsync(_context);
+            _context.IdempotencyKeys.Add(new IdempotencyKey
+            {
+                UserId = creditor, Key = $"reminder:{debtor}", RequestHash = "x", StatusCode = 200, CreatedAt = DateTime.UtcNow
+            });
+            await _context.SaveChangesAsync();
+
+            Assert.That(await remind(), Is.EqualTo(200));
+            var ours = await _context.IdempotencyKeys.SingleAsync(k => k.RequestHash == "");
+            Assert.That(ours.Key, Is.Not.EqualTo(ours.Key.Trim()), "the header is trimmed, so no client can send this key");
+        }
+
+        [Test]
+        public async Task Reminder_CountsWhenOnlyThePushFails()
+        {
+            var push = new Mock<IPushNotifier>();
+            push.Setup(p => p.NotifyAsync(It.IsAny<PushEvent>())).ThrowsAsync(new Exception("push down"));
+            var (remind, _, _) = await ReminderAsync(_context, push.Object);
+
+            Assert.That(await remind(), Is.EqualTo(200));
+            Assert.That(await remind(), Is.EqualTo(400));
+            _producer.Verify(p => p.SendMessageAsync(It.IsAny<EmailMessage>()), Times.Once);
+        }
+
+        private sealed class FailingDeletes : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+        {
+            public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+                Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData data,
+                Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default) =>
+                data.Context!.ChangeTracker.Entries().Any(e => e.State == EntityState.Deleted)
+                    ? throw new DbUpdateException("database down")
+                    : new(result);
+        }
+
+        [Test]
+        public async Task Reminder_StillAnswers500_WhenTheCooldownCannotBeUndone()
+        {
+            using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>()
+                .UseInMemoryDatabase(Guid.NewGuid().ToString())
+                .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.InMemoryEventId.TransactionIgnoredWarning))
+                .AddInterceptors(new FailingDeletes()).Options);
+            var (remind, _, _) = await ReminderAsync(db);
+            _producer.Setup(p => p.SendMessageAsync(It.IsAny<EmailMessage>())).ThrowsAsync(new Exception("broker down"));
+
+            Assert.That(await remind(), Is.EqualTo(500));
+        }
+
+        /// <summary>Holds each lookup until another one runs as well (or 300 ms pass), so racing requests really overlap.</summary>
+        private sealed class OverlappingCache : IMemoryCache
+        {
+            private readonly MemoryCache _inner = new(new MemoryCacheOptions());
+            private readonly Barrier _both = new(2);
+
+            public bool TryGetValue(object key, out object? value)
+            {
+                var found = _inner.TryGetValue(key, out value);
+                _both.SignalAndWait(300);
+                return found;
+            }
+
+            public ICacheEntry CreateEntry(object key) => _inner.CreateEntry(key);
+            public void Remove(object key) => _inner.Remove(key);
+            public void Dispose() { _inner.Dispose(); _both.Dispose(); }
+        }
+
+        [Test]
+        public async Task ForgetPassword_ConcurrentRequests_SendOneEmail()
+        {
+            var name = Guid.NewGuid().ToString();
+            SplitzyContext Db() => new(new DbContextOptionsBuilder<SplitzyContext>().UseInMemoryDatabase(name).Options);
+            using (var db = Db())
+            {
+                db.Users.Add(TestHelper.CreateTestUser("ann@example.com", "Ann"));
+                await db.SaveChangesAsync();
+            }
+            using var cache = new OverlappingCache();
+
+            await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
+            {
+                using var db = Db();
+                var auth = new AuthController(db, _jwt, NullLogger<AuthController>.Instance, _producer.Object, _config.Object, cache);
+                await auth.ForgetPassword(new ForgetPasswordRequestUser { Email = "ann@example.com" });
+            })));
+
+            _producer.Verify(p => p.SendMessageAsync(It.IsAny<EmailMessage>()), Times.Once);
         }
 
         // ---------- #218: group summary amounts ----------
@@ -359,9 +479,9 @@ namespace spllitzy_dotnet_tests
 
         // ---------- #220: email consumer ----------
 
-        private async Task<string> QueueAfterFailure(string body)
+        private async Task<string> QueueAfterFailure(string body, ILogger<EmailConsumer>? log = null, IServiceScopeFactory? scopes = null)
         {
-            var consumer = new EmailConsumer(NullLogger<EmailConsumer>.Instance, new Mock<IServiceScopeFactory>().Object, _config.Object);
+            var consumer = new EmailConsumer(log ?? NullLogger<EmailConsumer>.Instance, scopes ?? new Mock<IServiceScopeFactory>().Object, _config.Object);
             var channel = new Mock<IChannel>();
             typeof(EmailConsumer).GetField("_channel", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(consumer, channel.Object);
             var delivery = new BasicDeliverEventArgs("tag", 1, false, "", "main", new BasicProperties(), Encoding.UTF8.GetBytes(body));
@@ -372,13 +492,33 @@ namespace spllitzy_dotnet_tests
 
         [TestCase("not json", "dead")]
         [TestCase("null", "dead")]
-        [TestCase("""{"TemplateType":"Nope","Payload":{}}""", "dead")]
-        [TestCase("""{"TemplateType":"WelcomeGoogle","Payload":{}}""", "dead")]
-        [TestCase("""{"TemplateType":"WelcomeGoogle"}""", "dead")]
-        [TestCase("""{"TemplateType":"Reminder","Payload":{"UserName":"A","OwedTo":"B","Amount":"x"}}""", "dead")]
-        [TestCase("""{"TemplateType":"WelcomeGoogle","Payload":{"UserName":"A"}}""", "retry.3000ms")] // sending failed: worth a retry
+        [TestCase("""{"TemplateType":"WelcomeGoogle","Payload":{"UserName":"A"}}""", "dead")]
+        [TestCase("""{"ToEmail":" ","TemplateType":"WelcomeGoogle","Payload":{"UserName":"A"}}""", "dead")]
+        [TestCase("""{"ToEmail":"a b@ex.in","TemplateType":"WelcomeGoogle","Payload":{"UserName":"A"}}""", "dead")]
+        [TestCase("""{"ToEmail":"a@ex.in","TemplateType":"Nope","Payload":{}}""", "dead")]
+        [TestCase("""{"ToEmail":"a@ex.in","TemplateType":"WelcomeGoogle","Payload":{}}""", "dead")]
+        [TestCase("""{"ToEmail":"a@ex.in","TemplateType":"WelcomeGoogle"}""", "dead")]
+        [TestCase("""{"ToEmail":"a@ex.in","TemplateType":"Reminder","Payload":{"UserName":"A","OwedTo":"B","Amount":"x"}}""", "dead")]
+        [TestCase("""{"ToEmail":"a@ex.in","TemplateType":"WelcomeGoogle","Payload":{"UserName":"A"}}""", "retry.3000ms")] // sending failed: worth a retry
         public async Task FailedEmail_IsRetriedOnlyWhenARetryCanHelp(string body, string queue) =>
             Assert.That(await QueueAfterFailure(body), Is.EqualTo(queue));
+
+        [TestCase(typeof(FormatException), false)] // any unexpected type may quote the address
+        [TestCase(typeof(MailKit.Net.Smtp.SmtpProtocolException), false)]
+        [TestCase(typeof(MailKit.Security.SslHandshakeException), true)] // needed to diagnose, never has a recipient
+        public async Task FailedEmail_LogsTheExceptionTextOnlyWhenItIsSafe(Type error, bool logged)
+        {
+            var email = new Mock<IEmailService>();
+            email.Setup(e => e.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .ThrowsAsync((Exception)Activator.CreateInstance(error, "refused: a@ex.in")!);
+            var log = new Recorder<EmailConsumer>();
+            await QueueAfterFailure("""{"ToEmail":"a@ex.in","TemplateType":"WelcomeGoogle","Payload":{"UserName":"A"}}""", log,
+                new ServiceCollection().AddSingleton(email.Object).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+
+            var entry = log.Entries.Single(e => e.Level == LogLevel.Error);
+            Assert.That(entry.Text, Does.Contain(error.Name).And.Not.Contain("a@ex.in"));
+            Assert.That(entry.Exception, logged ? Is.TypeOf(error) : Is.Null);
+        }
 
         [TestCase(typeof(EmailConsumer))]
         [TestCase(typeof(PushConsumer))]
@@ -473,9 +613,10 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
-        public async Task ForgetPassword_SendsAgainAfterTheCooldown()
+        public async Task ForgetAndResend_SendAgainAfterTheCooldown()
         {
             await AddUserAsync("ann@example.com", verified: true);
+            await AddUserAsync("new@example.com", verified: false);
             var clock = new Clock();
             var auth = new AuthController(_context, _jwt, _log, _producer.Object, _config.Object,
                 new MemoryCache(new MemoryCacheOptions { Clock = clock }));
@@ -484,7 +625,9 @@ namespace spllitzy_dotnet_tests
             {
                 clock.UtcNow = clock.UtcNow.AddSeconds(wait);
                 await auth.ForgetPassword(new ForgetPasswordRequestUser { Email = "ann@example.com" });
-                _producer.Verify(p => p.SendMessageAsync(It.IsAny<EmailMessage>()), Times.Exactly(sent));
+                await auth.ResendVerification("new@example.com");
+                _producer.Verify(p => p.SendMessageAsync(It.Is<EmailMessage>(m => m.TemplateType == "ForgotPassword")), Times.Exactly(sent));
+                _producer.Verify(p => p.SendMessageAsync(It.Is<EmailMessage>(m => m.TemplateType == "Welcome")), Times.Exactly(sent));
             }
         }
 #pragma warning restore CS0618
@@ -530,15 +673,28 @@ namespace spllitzy_dotnet_tests
         [Test]
         public async Task Connect_RetriesUntilTheBrokerIsUp()
         {
-            var connection = Mock.Of<IConnection>();
+            var channel = Mock.Of<IChannel>();
+            var dropped = new Mock<IConnection>();
+            var connection = new Mock<IConnection>();
+            foreach (var c in new[] { dropped, connection })
+                c.Setup(x => x.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>())).ReturnsAsync(channel);
+            dropped.Setup(c => c.DisposeAsync()).Throws(new IOException("already gone"));
             var factory = new Mock<IConnectionFactory>();
             factory.SetupSequence(f => f.CreateConnectionAsync(It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new RabbitMQ.Client.Exceptions.BrokerUnreachableException(new Exception("down")))
-                .ThrowsAsync(new RabbitMQ.Client.Exceptions.BrokerUnreachableException(new Exception("down")))
-                .ReturnsAsync(connection);
+                .ReturnsAsync(dropped.Object)
+                .ReturnsAsync(connection.Object);
+            var starts = 0;
 
-            Assert.That(await EmailConsumer.ConnectWithRetryAsync(factory.Object, NullLogger.Instance, CancellationToken.None, TimeSpan.FromMilliseconds(1)),
-                Is.SameAs(connection));
+            // The broker goes away again between connecting and declaring the queues
+            var result = await EmailConsumer.ConnectWithRetryAsync(factory.Object, NullLogger.Instance,
+                _ => ++starts == 1 ? throw new IOException("dropped") : Task.CompletedTask,
+                CancellationToken.None, TimeSpan.FromMilliseconds(1));
+
+            Assert.That(result, Is.SameAs(connection.Object));
+            Assert.That(starts, Is.EqualTo(2));
+            dropped.Verify(c => c.DisposeAsync(), Times.Once);
+            connection.Verify(c => c.DisposeAsync(), Times.Never);
         }
 
         [Test]
@@ -549,7 +705,7 @@ namespace spllitzy_dotnet_tests
                 .ThrowsAsync(new RabbitMQ.Client.Exceptions.BrokerUnreachableException(new Exception("down")));
             using var stop = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
 
-            Assert.That(() => EmailConsumer.ConnectWithRetryAsync(factory.Object, NullLogger.Instance, stop.Token, TimeSpan.FromMinutes(1)),
+            Assert.That(() => EmailConsumer.ConnectWithRetryAsync(factory.Object, NullLogger.Instance, _ => Task.CompletedTask, stop.Token, TimeSpan.FromMinutes(1)),
                 Throws.InstanceOf<OperationCanceledException>());
         }
     }

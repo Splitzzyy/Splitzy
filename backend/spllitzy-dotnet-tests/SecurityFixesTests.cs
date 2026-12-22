@@ -51,7 +51,8 @@ namespace spllitzy_dotnet_tests
             config.Setup(c => c.OtpJwt).Returns(new OtpJwtSettings { Key = new string('o', 64), ExpiryMinutes = 10 });
 
             _jwt = new JWTService(new Mock<ILogger<JWTService>>().Object, config.Object);
-            _auth = new AuthController(_context, _jwt, new Mock<ILogger<AuthController>>().Object, _producer.Object, config.Object)
+            _auth = new AuthController(_context, _jwt, new Mock<ILogger<AuthController>>().Object, _producer.Object, config.Object,
+                new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };
@@ -149,7 +150,8 @@ namespace spllitzy_dotnet_tests
             }
 
             AuthController Controller(SplitzyContext db) =>
-                new(db, _jwt, new Mock<ILogger<AuthController>>().Object, _producer.Object, _config.Object)
+                new(db, _jwt, new Mock<ILogger<AuthController>>().Object, _producer.Object, _config.Object,
+                    new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))
                 {
                     ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
                 };
