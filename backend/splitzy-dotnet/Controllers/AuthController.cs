@@ -49,6 +49,10 @@ namespace splitzy_dotnet.Controllers
         // ponytail: in memory, so each replica allows one; store it in the database if that ever matters
         private static readonly TimeSpan EmailCooldown = TimeSpan.FromMinutes(2);
 
+        /// <summary>Longer than finding the account and queueing the email normally take.</summary>
+        // While the broker is unreachable, an existing account still takes longer (up to its connect timeout)
+        private const int EmailAnswerMs = 500;
+
         private static readonly object CooldownLock = new();
 
         /// <summary>False while the account's last email of this kind is within the cooldown; otherwise starts a new one.</summary>
@@ -485,6 +489,7 @@ namespace splitzy_dotnet.Controllers
             {
                 Success = true,
                 Message = "Login successful",
+        [MinimumDuration(EmailAnswerMs)]
                 Data = isMobile
                     ? new { Id = userId, Token = accessToken, RefreshToken = refreshToken }
                     : new { Id = userId, Token = accessToken, RefreshToken = (string?)null }
@@ -954,6 +959,7 @@ namespace splitzy_dotnet.Controllers
             await transaction.CommitAsync();
 
             return Ok(new
+        [MinimumDuration(EmailAnswerMs)]
             {
                 code = "VERIFIED",
                 message = "Email verified successfully"

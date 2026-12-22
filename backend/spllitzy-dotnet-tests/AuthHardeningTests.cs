@@ -1,6 +1,9 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.Abstractions;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Logging;
@@ -113,6 +116,39 @@ namespace spllitzy_dotnet_tests
         }
 
         // ---------- forgot-password does not reveal who has an account ----------
+
+        [Test]
+        public void EmailRequests_HaveAMinimumDuration()
+        {
+            foreach (var action in new[] { nameof(AuthController.ForgetPassword), nameof(AuthController.ResendVerification) })
+                Assert.That(typeof(AuthController).GetMethod(action)!.GetCustomAttribute<MinimumDurationAttribute>(), Is.Not.Null, action);
+        }
+
+        private static async Task<TimeSpan> AnswerTimeAsync(int minimumMs, int actionMs, bool aborted = false)
+        {
+            var http = new DefaultHttpContext { RequestAborted = new CancellationToken(aborted) };
+            var action = new ActionContext(http, new RouteData(), new ActionDescriptor());
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            await new MinimumDurationAttribute(minimumMs).OnActionExecutionAsync(
+                new ActionExecutingContext(action, [], new Dictionary<string, object?>(), new object()),
+                async () =>
+                {
+                    await Task.Delay(actionMs);
+                    return new ActionExecutedContext(action, [], new object());
+                });
+            return clock.Elapsed;
+        }
+
+        [Test]
+        public async Task MinimumDuration_CountsTheActionsOwnTime()
+        {
+            Assert.That((await AnswerTimeAsync(200, 0)).TotalMilliseconds, Is.InRange(180, 380), "a fast action waits");
+            Assert.That((await AnswerTimeAsync(200, 190)).TotalMilliseconds, Is.InRange(180, 380), "a slow one waits no longer");
+        }
+
+        [Test]
+        public async Task MinimumDuration_DoesNotWaitForAClientThatLeft() =>
+            Assert.That(await AnswerTimeAsync(60_000, 0, aborted: true), Is.LessThan(TimeSpan.FromSeconds(5)));
 
         [Test]
         public async Task ForgetPassword_SameAnswerForRegisteredUnknownAndPlaceholder_EmailOnlyToRegistered()
