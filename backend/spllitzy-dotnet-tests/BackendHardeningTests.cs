@@ -102,6 +102,7 @@ namespace spllitzy_dotnet_tests
 
         [TestCase(nameof(AuthController.Signup))]
         [TestCase(nameof(AuthController.VerifyEmail))]
+        [TestCase("VerifyEmailFromLink")]
         public void SignupAndVerifyEmail_UseTheLoginLimit(string action) =>
             Assert.That(typeof(AuthController).GetMethod(action)!
                 .GetCustomAttribute<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()?.PolicyName, Is.EqualTo("login"));
@@ -187,6 +188,7 @@ namespace spllitzy_dotnet_tests
             Assert.That(IsValid(new ForgetPasswordRequestUser { Email = tooLong }), Is.False);
             Assert.That(typeof(AuthController).GetMethod(nameof(AuthController.ResendVerification))!.GetParameters()[0]
                 .GetCustomAttribute<MaxLengthAttribute>()?.Length, Is.EqualTo(150));
+            Assert.That(IsValid(new ResendVerificationRequest { Email = tooLong }), Is.False);
         }
 
         // ---------- #213: invites per request ----------

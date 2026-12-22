@@ -136,7 +136,7 @@ namespace spllitzy_dotnet_tests
             var firstToken = LatestTokenFor(placeholder.UserId);
             await SignupAsync("pending@example.com", "Second");
 
-            var result = await _controller.VerifyEmail(firstToken);
+            var result = await _controller.VerifyEmail(new VerifyEmailRequest { Token = firstToken });
 
             Assert.That(result, Is.TypeOf<BadRequestObjectResult>());
             Assert.That(_context.Users.Single().IsRegistered, Is.False);
@@ -148,7 +148,7 @@ namespace spllitzy_dotnet_tests
             var placeholder = await AddPlaceholderAsync();
             await SignupAsync("pending@example.com");
 
-            var result = await _controller.VerifyEmail(LatestTokenFor(placeholder.UserId));
+            var result = await _controller.VerifyEmail(new VerifyEmailRequest { Token = LatestTokenFor(placeholder.UserId) });
 
             Assert.That(result, Is.TypeOf<OkObjectResult>());
             var user = _context.Users.Single();
@@ -186,7 +186,7 @@ namespace spllitzy_dotnet_tests
             Assert.That(added, Is.TypeOf<OkObjectResult>());
 
             await SignupAsync("friend@example.com", "Friend");
-            await _controller.VerifyEmail(LatestTokenFor(placeholder.UserId));
+            await _controller.VerifyEmail(new VerifyEmailRequest { Token = LatestTokenFor(placeholder.UserId) });
 
             TestHelper.SetCaller(groupController, placeholder.UserId);
             var overview = await groupController.GetGroupOverview(group.GroupId) as OkObjectResult;

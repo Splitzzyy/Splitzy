@@ -772,9 +772,9 @@ namespace splitzy_dotnet.Controllers
         public async Task<IActionResult> Refresh([FromBody] MobileRefreshRequest? request = null)
         {
             var isMobile = Request.Headers["X-Platform"].ToString() == "mobile";
-            var refreshToken = isMobile && request != null
-                ? request.RefreshToken
-                : Request.Cookies["refresh_token"];
+            // Mobile answers carry the new refresh token in the body, so the old one must come from the body too: with
+            // the cookie, a script on the page could send the header and read the HttpOnly token
+            var refreshToken = isMobile ? request?.RefreshToken : Request.Cookies["refresh_token"];
             if (string.IsNullOrEmpty(refreshToken))
                 return Unauthorized();
 
@@ -875,7 +875,7 @@ namespace splitzy_dotnet.Controllers
         /// <summary>
         /// A rotated refresh token was presented again: a copy of it is in someone else's hands, so end every session of
         /// the user. Rows are deleted, so presenting any of them again is just an unknown token and sweeps nothing.
-        /// Access tokens already issued stay valid until they expire (Jwt:ExpiryMinutes); only refreshing stops.
+        /// Access tokens already issued stop working within a minute (Startup.IsSessionRevokedAsync).
         /// Called by Refresh while it holds the user lock.
         /// </summary>
         private async Task RevokeAllOnReuseAsync(RefreshToken presented)
@@ -940,16 +940,17 @@ namespace splitzy_dotnet.Controllers
         /// </summary>
         /// <remarks>This endpoint can be accessed without authentication. Once a token is used or
         /// expired, it cannot be reused for verification.</remarks>
-        /// <param name="token">The email verification token to validate. This value is typically provided to the user via email and must be
-        /// valid, unused, and unexpired.</param>
+        /// <param name="request">The token from the emailed link. In the body, so it stays out of proxy logs.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the verification. Returns a success response if the
         /// token is valid and the email is verified; otherwise, returns a bad request response if the token is invalid
         /// or expired.</returns>
         [AllowAnonymous]
         [EnableRateLimiting("login")]
-        [HttpGet("verify-email")]
-        public async Task<IActionResult> VerifyEmail(string token)
+        [HttpPost("verify-email")]
+        public async Task<IActionResult> VerifyEmail([FromBody] VerifyEmailRequest request)
         {
+            var token = request.Token;
+
             // Lock the user before reading the token: a concurrent signup claiming the same
             // account deletes superseded tokens under this lock, so a stale link is rejected
             // instead of activating the newer claimant's password.
@@ -1003,6 +1004,14 @@ namespace splitzy_dotnet.Controllers
             });
         }
 
+        /// <summary>Same as the POST, for clients that still send the token in the query string.</summary>
+        // Remove once no supported Android version calls it
+        [Obsolete("Use POST: a token in the URL ends up in proxy logs")]
+        [AllowAnonymous]
+        [EnableRateLimiting("login")]
+        [HttpGet("verify-email")]
+        public Task<IActionResult> VerifyEmailFromLink(string token) => VerifyEmail(new VerifyEmailRequest { Token = token });
+
         /// <summary>
         /// Initiates the process to resend an email verification link to the specified email address if the user exists
         /// and has not yet verified their email.
@@ -1011,15 +1020,20 @@ namespace splitzy_dotnet.Controllers
         /// user account or whether the email is already verified, in order to prevent email enumeration attacks. If the
         /// user exists and their email is unverified, a new verification token is generated and a verification email is
         /// sent.</remarks>
-        /// <param name="email">The email address of the user to whom the verification link should be sent. Cannot be null or empty.</param>
+        /// <param name="email">The email address, for clients that still send it in the query string.</param>
+        /// <param name="request">The email address of the user to whom the verification link should be sent.</param>
         /// <returns>An HTTP 200 OK response regardless of whether the email exists or is already verified. No information is
         /// disclosed about the existence or verification status of the email address.</returns>
         [AllowAnonymous]
         [EnableRateLimiting("login")]
         [HttpPost("resend-verification")]
-        public async Task<IActionResult> ResendVerification([MaxLength(150)] string email)
+        public async Task<IActionResult> ResendVerification(
+            [FromQuery, MaxLength(150)] string? email = null, [FromBody] ResendVerificationRequest? request = null)
         {
-            email = Helper.NormalizeEmail(email ?? "");
+            email = Helper.NormalizeEmail(request?.Email ?? email ?? "");
+            if (email.Length == 0)
+                return BadRequest("Email is required");
+
             var user = await _context.Users.FirstOrDefaultAsync(x => x.Email == email);
 
             if (user == null || user.IsEmailVerified || user.PasswordHash == null)
