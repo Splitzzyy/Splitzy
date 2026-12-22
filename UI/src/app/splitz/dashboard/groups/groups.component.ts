@@ -416,6 +416,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
     if (!fullName) return '';
     if (fullName === this.userName) return 'You';
     const parts = fullName.split(' ');
+    if (fullName === 'Deleted user') return fullName; // not a person's name: see the API's User.DeletedName
     return parts.length > 1 ? `${parts[0]} ${parts[1][0]}.` : fullName;
   }
 
