@@ -7,6 +7,8 @@ import { By } from '@angular/platform-browser';
 import { GroupsComponent } from './groups.component';
 import { SplitzService } from '../../services/splitz.service';
 import { ExpenseModalComponent } from '../expense-modal/expense-modal.component';
+import { SettleupComponent } from '../settleup/settleup.component';
+import { expectSavedOnce } from '../../../testing/save-once';
 import { environment } from '../../../../environments/environment';
 
 describe('GroupsComponent', () => {
@@ -203,7 +205,7 @@ describe('GroupsComponent', () => {
     spyOnProperty(navigator, 'onLine').and.returnValue(false);
     showMembers(false);
     component.openSettleModal();
-    component.onSettleUpSaved({ groupId: 1 });
+    component.onSettleUpSaved({ groupId: 1, idempotencyKey: 'k' });
     http.expectOne(r => r.url.endsWith(environment.endpoints.SETTLEUP)).error(new ProgressEvent('error'));
     expect(show.calls.mostRecent().args).toEqual(['Settle Up Failed', 'error']);
     expect(component.showSettleModal).toBeTrue();
@@ -214,6 +216,17 @@ describe('GroupsComponent', () => {
     expect(show.calls.mostRecent().args).toEqual(['Add members failed. Please try again.', 'error']);
     expect(component.errorMessage).toBe('Add members failed. Please try again.');
     expect(component.showAddMemberModal).toBeTrue();
+  });
+
+  it('records a settlement once, also when the answer is lost and it is saved again', () => {
+    showMembers(false);
+    component.openSettleModal();
+    text();
+    const form: SettleupComponent = fixture.debugElement.query(By.directive(SettleupComponent)).componentInstance;
+    Object.assign(form.settleUpData, { paidToUserId: 8, amount: 50 });
+
+    expectSavedOnce(fixture, TestBed.inject(HttpTestingController), 'app-settleup',
+      `${environment.apiBaseUrl}${environment.endpoints.SETTLEUP}`, 'Settle Up', () => (form.settleUpData.amount = 60));
   });
 
   it('offline: a failed edit keeps the form open', () => {

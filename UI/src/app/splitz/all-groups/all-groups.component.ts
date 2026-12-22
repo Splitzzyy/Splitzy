@@ -1,6 +1,7 @@
 import { Component, OnInit } from '@angular/core';
 import { CommonModule, CurrencyPipe } from '@angular/common';
 import { RouterModule } from '@angular/router';
+import { finalize } from 'rxjs';
 import { SplitzService } from '../services/splitz.service';
 import { LoaderComponent } from '../loader/loader.component';
 import { GroupModalComponent } from '../../splitz/dashboard/group-modal/group-modal.component';
@@ -29,6 +30,7 @@ export class AllGroupsComponent implements OnInit {
   public userId: number | null = null;
   public showLoader: boolean = true;
   public showGroupModal: boolean = false;
+  public savingGroup: boolean = false;
 
 
   constructor(
@@ -64,7 +66,8 @@ export class AllGroupsComponent implements OnInit {
   }
 
   onGroupSaved(group: any): void {
-    this.splitzService.onCreateGroup(group).subscribe({
+    this.savingGroup = true;
+    this.splitzService.onCreateGroup(group).pipe(finalize(() => this.savingGroup = false)).subscribe({
       next: (response: any) => {
         this.closeGroupModal();
         this.splitzService.show('Group created successfully!', 'success');

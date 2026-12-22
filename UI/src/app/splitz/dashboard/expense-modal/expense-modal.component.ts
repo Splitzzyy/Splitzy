@@ -5,6 +5,7 @@ import { SplitzService } from '../../services/splitz.service';
 import { OcrService } from '../../services/ocr.service';
 import { ExpenseCategory, ExpensePayment, SplitMember } from '../../splitz.model';
 import { categorizeExpense } from '../../utils/expense-categorizer.util';
+import { IdempotencyKeys } from '../../utils/idempotency.util';
 import { isSplitTotalAccepted, MAX_AMOUNT, roundToPaise, splitEqually, toPaise } from '../../utils/split-amounts.util';
 
 @Component({
@@ -43,8 +44,7 @@ export class ExpenseModalComponent implements OnInit {
 
   private categoryDebounceTimer: any = null;
   private isManualCategory: boolean = false;
-  /** The last expense sent, with its key: saving it again unchanged after a lost answer must not add it twice. */
-  private lastSent = { body: '', idempotencyKey: '' };
+  private readonly idempotencyKeys = new IdempotencyKeys();
 
   ExpenseCategory = ExpenseCategory;
   categoryList = Object.entries(ExpenseCategory)
@@ -299,12 +299,7 @@ export class ExpenseModalComponent implements OnInit {
     };
 
     if (this.addOrEdit === 'Add') {
-      const body = JSON.stringify(expense);
-      if (body !== this.lastSent.body) {
-        // Not randomUUID(): that needs HTTPS
-        this.lastSent = { body, idempotencyKey: crypto.getRandomValues(new Uint32Array(4)).join('-') };
-      }
-      this.save.emit({ ...expense, idempotencyKey: this.lastSent.idempotencyKey });
+      this.save.emit(this.idempotencyKeys.addTo(expense));
     } else {
       this.edit.emit({ ...expense, expenseId: this.expenseId });
     }

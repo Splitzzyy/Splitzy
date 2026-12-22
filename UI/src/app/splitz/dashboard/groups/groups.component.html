@@ -829,7 +829,7 @@
 }
 
 @if (showSettleModal) {
-<app-settleup [groupId]="groupId" [members]="members" [currentUserId]="userId" (close)="showSettleModal = false"
+<app-settleup [saving]="savingSettlement" [groupId]="groupId" [members]="members" [currentUserId]="userId" (close)="showSettleModal = false"
   (save)="onSettleUpSaved($event)">
 </app-settleup>
 }

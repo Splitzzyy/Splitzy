@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AddMembersRequest, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastType } from '../splitz.model';
+import { Idempotent } from '../utils/idempotency.util';
 import { pendingInviteToken } from '../utils/pending-invite.util';
 import { TokenStorageService } from './token-storage.service';
 import { TokenRefreshService } from './token-refresh.service';
@@ -116,14 +117,17 @@ export class SplitzService {
     const url = `${this.BASE_URL}${this.ENDPOINTS.GROUP}/${groupId}`;
     return this.http.get<any>(url);
   }
-  onSaveExpense({ idempotencyKey, ...expense }: any) {
-    const url = `${this.BASE_URL}${this.ENDPOINTS.EXPENSE}`;
-    return this.http.post<any>(url, expense, { headers: { 'Idempotency-Key': idempotencyKey } });
+  /** The API does a request with the same key and body once, and answers a repeat with the first result. */
+  private postOnce(endpoint: string, { idempotencyKey, ...body }: Idempotent<object>) {
+    return this.http.post<any>(`${this.BASE_URL}${endpoint}`, body, { headers: { 'Idempotency-Key': idempotencyKey } });
+  }
+
+  onSaveExpense(expense: any) {
+    return this.postOnce(this.ENDPOINTS.EXPENSE, expense);
   }
 
   onCreateGroup(group: any) {
-    const url = `${this.BASE_URL}${this.ENDPOINTS.CREATE_GROUP}`;
-    return this.http.post<any>(url, group);
+    return this.postOnce(this.ENDPOINTS.CREATE_GROUP, group);
   }
 
   getRecentActivity() {
@@ -190,9 +194,8 @@ export class SplitzService {
     const url = `${this.BASE_URL}${this.ENDPOINTS.SETUPPASS}`;
     return this.http.post<any>(url, resetData);
   }
-  onSettleExpense(request: SettleUpRequest) {
-    const url = `${this.BASE_URL}${this.ENDPOINTS.SETTLEUP}`;
-    return this.http.post<any>(url, request);
+  onSettleExpense(request: Idempotent<SettleUpRequest>) {
+    return this.postOnce(this.ENDPOINTS.SETTLEUP, request);
   }
   onAddMemeber(request: AddMembersRequest) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.ADDUSERTOGROUP}/${request.groupId}`;

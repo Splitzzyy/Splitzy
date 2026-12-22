@@ -9,7 +9,7 @@
         </div>
         <h2 class="text-2xl font-bold text-white m-0">Settle Up</h2>
       </div>
-      <button class="bg-white/20 hover:bg-white/30 hover:scale-105 border-none p-2 rounded-lg cursor-pointer transition-all duration-200 text-white" (click)="onClose()">
+      <button class="bg-white/20 hover:bg-white/30 hover:scale-105 border-none p-2 rounded-lg cursor-pointer transition-all duration-200 text-white disabled:opacity-50 disabled:cursor-not-allowed" [disabled]="saving" (click)="onClose()">
         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
         </svg>
@@ -110,10 +110,10 @@
         }
 
         <div class="flex flex-col sm:flex-row gap-4 mt-6">
-          <button type="button" class="flex-1 py-3.5 px-6 rounded-xl font-semibold text-base cursor-pointer transition-all duration-200 border-none flex items-center justify-center gap-2 bg-zinc-100 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 hover:-translate-y-[1px]" (click)="onClose()">
+          <button type="button" [disabled]="saving" class="disabled:opacity-50 disabled:cursor-not-allowed flex-1 py-3.5 px-6 rounded-xl font-semibold text-base cursor-pointer transition-all duration-200 border-none flex items-center justify-center gap-2 bg-zinc-100 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 hover:-translate-y-[1px]" (click)="onClose()">
             Cancel
           </button>
-          <button type="submit" class="flex-1 py-3.5 px-6 rounded-xl font-semibold text-base cursor-pointer transition-all duration-200 border-none flex items-center justify-center gap-2 bg-gradient-to-br from-emerald-500 to-emerald-600 text-white shadow-[0_4px_6px_-1px_rgba(16,185,129,0.3)] hover:not(:disabled):-translate-y-[2px] hover:not(:disabled):shadow-[0_6px_12px_-1px_rgba(16,185,129,0.4)] disabled:opacity-50 disabled:cursor-not-allowed" [disabled]="!isFormValid()">
+          <button type="submit" class="flex-1 py-3.5 px-6 rounded-xl font-semibold text-base cursor-pointer transition-all duration-200 border-none flex items-center justify-center gap-2 bg-gradient-to-br from-emerald-500 to-emerald-600 text-white shadow-[0_4px_6px_-1px_rgba(16,185,129,0.3)] hover:not(:disabled):-translate-y-[2px] hover:not(:disabled):shadow-[0_6px_12px_-1px_rgba(16,185,129,0.4)] disabled:opacity-50 disabled:cursor-not-allowed" [disabled]="saving || !isFormValid()">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
             </svg>

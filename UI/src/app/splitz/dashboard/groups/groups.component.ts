@@ -57,6 +57,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
   showExpenseModal: boolean = false;
   savingExpense = false;
   showSettleModal: boolean = false;
+  savingSettlement = false;
   showAddMemberModal: boolean = false;
   showInviteLinkModal: boolean = false;
   errorMessage: string = '';
@@ -281,7 +282,8 @@ export class GroupsComponent implements OnInit, OnDestroy {
   }
 
   onSettleUpSaved(expense: any) {
-    this.splitzService.onSettleExpense(expense).subscribe({
+    this.savingSettlement = true;
+    this.splitzService.onSettleExpense(expense).pipe(finalize(() => this.savingSettlement = false)).subscribe({
       next: (response: any) => {
         if (response?.success) {
           this.splitzService.show('Settle up successful', 'success');
