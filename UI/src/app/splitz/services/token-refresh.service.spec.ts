@@ -93,6 +93,23 @@ describe('TokenRefreshService', () => {
     expect(storage.clearTokenAndCookies).not.toHaveBeenCalled();
   });
 
+  it('keeps refreshing automatically after a refresh that lost the connection', async () => {
+    (TestBed.inject(JwtDecoderService) as jasmine.SpyObj<JwtDecoderService>).getTimeUntilExpiration.and.returnValue(1);
+    (service as any).REFRESH_BEFORE_EXPIRY = 100; // also the interval of the timer
+
+    service.startAutoRefresh();
+    const [lost] = await sentRequests(http, url);
+    const onLine = spyOnProperty(navigator, 'onLine').and.returnValue(false);
+    lost.error(new ProgressEvent('error'));
+    onLine.and.returnValue(true);
+
+    const [next] = await sentRequests(http, url);
+    service.stopAutoRefresh();
+    next.flush({ accessToken: 'new' });
+    expect(token).toBe('new');
+    expect(storage.clearTokenAndCookies).not.toHaveBeenCalled();
+  });
+
   it('skips the automatic refresh while offline and does it once back online', async () => {
     const jwt = TestBed.inject(JwtDecoderService) as jasmine.SpyObj<JwtDecoderService>;
     jwt.getTimeUntilExpiration.and.returnValue(1);

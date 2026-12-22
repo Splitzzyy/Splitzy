@@ -1,6 +1,6 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router, RouterModule, ActivatedRoute } from '@angular/router'; // <-- Import ActivatedRoute
+import { Router, RouterModule } from '@angular/router';
 import { finalize } from 'rxjs';
 import { SplitzService } from '../services/splitz.service';
 import { ExpenseModalComponent } from './expense-modal/expense-modal.component';
@@ -50,7 +50,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   constructor(
     private router: Router,
-    private route: ActivatedRoute,
     private splitzService: SplitzService,
   ) { }
 
@@ -126,10 +125,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
         this.splitzService.show(apiErrorMessage(error, 'Failed to create group. Please try again.'), 'error');
       }
     });
-  }
-
-  navigateToGroup(groupId: number): void {
-    this.router.navigate(['/group', this.userId, groupId]);
   }
 
   navigateToAllGroups(): void {

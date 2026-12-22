@@ -16,10 +16,7 @@ import { TokenRefreshService } from '../../splitz/services/token-refresh.service
   styleUrl: './main-layout.component.css'
 })
 export class MainLayoutComponent implements OnInit {
-  isModalOpen: boolean = false;
-  modalType: 'expense' | 'settle' = 'expense';
   userId: string | null = null;
-  userIdNumber: any = null;
   userName: string | null = null;
   userEmail: string | null = null;
   token: string | null = null;
@@ -28,9 +25,7 @@ export class MainLayoutComponent implements OnInit {
   selectedGroupId: number | null = null;
   selectedGroupMembers: any[] = [];
   allGroups: any[] = [];
-  mobileMenuOpen: boolean = false;
   showSettleModal: boolean = false;
-  showAddMenu = false;
   showProfileMenu = false;
   addOrEdit: 'Add' | 'Edit' | null = null;
 
@@ -45,9 +40,6 @@ export class MainLayoutComponent implements OnInit {
     this.userId = localStorage.getItem('userId');
     this.userName = localStorage.getItem('userName');
     this.userEmail = localStorage.getItem('userEmail');
-    if (this.userId) {
-      this.userIdNumber = parseInt(this.userId, 10);
-    }
     this.token = this.splitzService.getToken();
     this.checkAuthStatus();
   }
@@ -56,7 +48,6 @@ export class MainLayoutComponent implements OnInit {
       this.showLoader = false;
       const localUserId = localStorage.getItem('userId') || '1';
       this.splitzService.setUserId(Number(localUserId));
-      this.userIdNumber = Number(localUserId);
       try { this.splitzService.setToken(''); } catch { }
       this.userId = localUserId;
       this.token = '';
@@ -101,8 +92,6 @@ export class MainLayoutComponent implements OnInit {
   }
 
   openModal(type: 'expense' | 'settle') {
-    this.modalType = type;
-    this.closeMobileMenu();
     if (type === 'expense') {
       this.showLoader = true;
       // Fetch all groups for the expense modal
@@ -116,11 +105,8 @@ export class MainLayoutComponent implements OnInit {
           }
         }
       });
-    } else if (type === 'settle') {
+    } else {
       this.showSettleModal = true;
-    }
-    else {
-      this.isModalOpen = true;
     }
   }
 
@@ -165,50 +151,9 @@ export class MainLayoutComponent implements OnInit {
     });
   }
 
-  navigateToRecentActivity() {
-    const userId = localStorage.getItem('userId');
-    if (userId) {
-      this.router.navigate(['/recent-activity']);
-    }
-  }
   logout() {
     this.splitzService.logout();
   }
-  toggleMobileMenu() {
-    this.mobileMenuOpen = !this.mobileMenuOpen;
-  }
-  closeMobileMenu() {
-    this.mobileMenuOpen = false;
-  }
-  openAddMenu() {
-  this.showAddMenu = true;
-}
-
-closeAddMenu() {
-  this.showAddMenu = false;
-}
-
-handleAddExpense() {
-  this.closeAddMenu();
-  // Navigate to add expense or open modal
-  // You can emit an event or navigate based on your setup
-  this.router.navigate(['/add-expense']);
-  // OR if you handle it in dashboard:
-  // Navigate to dashboard and trigger expense modal
-}
-
-handleSettleUp() {
-  this.closeAddMenu();
-  // Navigate or trigger settle up
-  this.router.navigate(['/settle-up']);
-}
-
-handleCreateGroup() {
-  this.closeAddMenu();
-  // Navigate or trigger create group
-  this.router.navigate(['/create-group']);
-}
-
 openProfileMenu() {
   this.showProfileMenu = true;
 }

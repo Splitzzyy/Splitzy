@@ -25,11 +25,6 @@ export interface RegisterResponse {
 export interface GoogleLoginRequest{
     idToken: string
 }
-export interface GoogleLoginResponse{
-    success: boolean;
-    message: string;
-    data: any;
-}
 export interface ResetData {
     token: string,
     newPassword: string,

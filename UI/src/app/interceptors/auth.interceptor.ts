@@ -1,6 +1,6 @@
 import { inject } from '@angular/core';
 import { HttpInterceptorFn, HttpErrorResponse } from '@angular/common/http';
-import { throwError, catchError, switchMap, take } from 'rxjs';
+import { throwError, catchError, switchMap } from 'rxjs';
 import { TokenRefreshService } from '../splitz/services/token-refresh.service';
 import { TokenStorageService } from '../splitz/services/token-storage.service';
 import { SplitzService } from '../splitz/services/splitz.service';

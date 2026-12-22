@@ -164,6 +164,14 @@ namespace splitzy_dotnet.Controllers
 
         private static readonly string TooManyEmails = $"At most {MaxInviteEmailsPerRequest} emails can be added at once";
 
+        /// <summary>Non-blank emails, normalized, without duplicates.</summary>
+        private static List<string> NormalizeEmails(IEnumerable<string>? emails) =>
+            emails?
+                .Where(e => !string.IsNullOrWhiteSpace(e))
+                .Select(Helper.NormalizeEmail)
+                .Distinct()
+                .ToList() ?? new List<string>();
+
         private static List<string> InvalidEmails(IEnumerable<string> emails)
         {
             var validator = new EmailAddressAttribute();
@@ -299,11 +307,7 @@ namespace splitzy_dotnet.Controllers
             if (request.GroupName.Length > 100)
                 return BadRequest("Group name cannot be longer than 100 characters");
 
-            var requestedEmails = request.UserEmails?
-                .Where(e => !string.IsNullOrWhiteSpace(e))
-                .Select(Helper.NormalizeEmail)
-                .Distinct()
-                .ToList() ?? new List<string>();
+            var requestedEmails = NormalizeEmails(request.UserEmails);
 
             if (requestedEmails.Count > MaxInviteEmailsPerRequest)
                 return BadRequest(TooManyEmails);
@@ -585,11 +589,7 @@ namespace splitzy_dotnet.Controllers
                     return Unauthorized("Current user not found");
 
                 // Normalize and validate emails
-                var requestedEmails = request.UserEmails?
-                    .Where(e => !string.IsNullOrWhiteSpace(e))
-                    .Select(Helper.NormalizeEmail)
-                    .Distinct()
-                    .ToList() ?? new List<string>();
+                var requestedEmails = NormalizeEmails(request.UserEmails);
 
                 if (!requestedEmails.Any())
                     return BadRequest("At least one email is required.");

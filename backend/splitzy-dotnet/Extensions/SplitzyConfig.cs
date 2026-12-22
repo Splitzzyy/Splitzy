@@ -101,7 +101,6 @@ namespace splitzy_dotnet.Extensions
         InviteLinkSettings InviteLinks { get; }
         EmailSettings Email { get; }
         MessagingSettings Messaging { get; }
-        MWSettings MW { get; }
         AppSettings App { get; }
         PushSettings Push { get; }
     }
@@ -114,7 +113,6 @@ namespace splitzy_dotnet.Extensions
         public InviteLinkSettings InviteLinks { get; }
         public EmailSettings Email { get; }
         public MessagingSettings Messaging { get; }
-        public MWSettings MW { get; }
         public AppSettings App { get; }
         public PushSettings Push { get; }
 
@@ -125,7 +123,6 @@ namespace splitzy_dotnet.Extensions
             IOptions<InviteLinkSettings> inviteLinks,
             IOptions<EmailSettings> email,
             IOptions<MessagingSettings> messaging,
-            IOptions<MWSettings> mw,
             IOptions<AppSettings> app,
             IOptions<PushSettings> push)
         {
@@ -135,7 +132,6 @@ namespace splitzy_dotnet.Extensions
             InviteLinks = inviteLinks.Value;
             Email = email.Value;
             Messaging = messaging.Value;
-            MW = mw.Value;
             App = app.Value;
             Push = push.Value;
         }

@@ -23,5 +23,5 @@ EXPOSE 8080
 # Non-root (UID 1654, set by the base image). Mounted settings and credentials must be readable by it.
 USER $APP_UID
 
-# No HEALTHCHECK: the image has no curl/wget; Kubernetes and deploy.sh probe /health instead
+# No HEALTHCHECK: the image has no curl/wget; Kubernetes probes /health instead
 ENTRYPOINT ["dotnet", "splitzy-dotnet.dll"]
