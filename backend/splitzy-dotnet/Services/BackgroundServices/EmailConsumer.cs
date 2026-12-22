@@ -112,8 +112,6 @@ namespace splitzy_dotnet.Services.BackgroundServices
                     throw new UnusableEmailException("EmailMessage deserialization failed");
 
                 await HandleEmailProcessing(emailEvent);
-
-                await _channel!.BasicAckAsync(ea.DeliveryTag, false);
             }
             catch (Exception ex)
             {
@@ -125,14 +123,19 @@ namespace splitzy_dotnet.Services.BackgroundServices
                         ex.GetType().Name, ex.InnerException?.GetType().Name ?? "none", Environment.NewLine, ex.StackTrace);
 
                 // Retrying can't fix an unusable message: null sends it to the dead-letter queue
-                await HandleRetryOrDeadQueue(ex is UnusableEmailException ? null : emailEvent, ea.Body);
-
-                await _channel!.BasicAckAsync(ea.DeliveryTag, false);
+                await HandleRetryOrDeadQueue(ex is UnusableEmailException ? null : emailEvent, ea);
+                return;
             }
+
+            // Not in the try: a failed ack must not queue a copy of an email that was sent
+            await _channel!.BasicAckAsync(ea.DeliveryTag, false);
         }
 
         /// <summary>A message no retry can fix: unknown template, no valid recipient or missing fields.</summary>
         private sealed class UnusableEmailException(string message) : Exception(message);
+
+        /// <summary>Publishing waits for the broker's confirm and throws without one.</summary>
+        private static readonly CreateChannelOptions ConfirmedPublishing = new(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
 
         private static readonly TimeSpan MaxConnectDelay = TimeSpan.FromSeconds(30);
 
@@ -149,7 +152,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 try
                 {
                     connection = await factory.CreateConnectionAsync(stoppingToken);
-                    await start(await connection.CreateChannelAsync(cancellationToken: stoppingToken));
+                    await start(await connection.CreateChannelAsync(ConfirmedPublishing, stoppingToken));
                     return connection;
                 }
                 catch (Exception ex)
@@ -258,7 +261,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
 
         private async Task HandleRetryOrDeadQueue(
             EmailMessage? emailEvent,
-            ReadOnlyMemory<byte> originalBody)
+            BasicDeliverEventArgs ea)
         {
             var target = NextQueue(emailEvent, _config.Messaging);
 
@@ -266,13 +269,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
             {
                 _logger.LogWarning("Email moved to DEAD queue");
 
-                await _channel!.BasicPublishAsync(
-                    exchange: "",
-                    routingKey: _config.Messaging.DeadLetterQueue,
-                    mandatory: false,
-                    basicProperties: new BasicProperties { Persistent = true },
-                    body: originalBody
-                );
+                await MoveAsync(_channel!, ea, target, ea.Body, _logger);
 
                 return;
             }
@@ -290,13 +287,32 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 JsonSerializer.Serialize(emailEvent)
             );
 
-            await _channel!.BasicPublishAsync(
-                exchange: "",
-                routingKey: target,
-                mandatory: false,
-                basicProperties: new BasicProperties { Persistent = true },
-                body: retryBody
-            );
+            await MoveAsync(_channel!, ea, target, retryBody, _logger);
+        }
+
+        /// <summary>
+        /// Publishes the message's next version to the queue and removes the original once the broker confirmed that it
+        /// has the copy. If it hasn't (queue gone, copy refused), the original goes back to its queue after
+        /// <paramref name="wait"/> (30 s), so it is neither lost nor redelivered in a tight loop. A crash between the
+        /// confirm and the ack leaves both.
+        /// </summary>
+        public static async Task MoveAsync(IChannel channel, BasicDeliverEventArgs ea, string queue, ReadOnlyMemory<byte> body,
+            ILogger logger, TimeSpan? wait = null)
+        {
+            try
+            {
+                // mandatory: without it the broker also confirms a message for a queue that doesn't exist
+                await channel.BasicPublishAsync(exchange: "", routingKey: queue, mandatory: true,
+                    basicProperties: new BasicProperties { Persistent = true }, body: body, cancellationToken: ea.CancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Could not move a message to {Queue}; it goes back to its own queue", queue);
+                await Task.Delay(wait ?? TimeSpan.FromSeconds(30), ea.CancellationToken);
+                await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: true);
+                return;
+            }
+            await channel.BasicAckAsync(ea.DeliveryTag, false);
         }
 
         private async Task HandleEmailProcessing(EmailMessage msg)
