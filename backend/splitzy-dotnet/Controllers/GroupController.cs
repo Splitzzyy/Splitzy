@@ -179,7 +179,8 @@ namespace splitzy_dotnet.Controllers
             if (_context.Database.IsRelational())
             {
                 // Insert-or-skip in one statement: a concurrent request inviting the same email (to any group)
-                // waits for the other insert and then reuses that row, instead of failing on users_email_key.
+                // waits for the other insert and then reuses that row, instead of failing. No conflict target: emails have
+                // two unique indexes, users_email_key and users_email_lower_key, and either can report the conflict.
                 // Sorted so concurrent multi-email invites take the unique-key locks in the same order.
                 var sortedEmails = normalizedEmails.Order(StringComparer.Ordinal).ToArray();
                 await _context.Database.ExecuteSqlInterpolatedAsync($@"
@@ -187,10 +188,11 @@ namespace splitzy_dotnet.Controllers
                     SELECT left(split_part(e, '@', 1), 100), e, NULL, false, false, now() AT TIME ZONE 'UTC'
                     FROM unnest({sortedEmails}) AS e
                     ORDER BY e
-                    ON CONFLICT (email) DO NOTHING");
+                    ON CONFLICT DO NOTHING");
 
+                // lower(email) too: the existing row may be stored in another case
                 return await _context.Users
-                    .Where(u => normalizedEmails.Contains(u.Email))
+                    .Where(u => normalizedEmails.Contains(u.Email) || normalizedEmails.Contains(u.Email.ToLower()))
                     .ToListAsync();
             }
 
