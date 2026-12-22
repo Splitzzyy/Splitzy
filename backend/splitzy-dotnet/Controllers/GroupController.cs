@@ -178,7 +178,7 @@ namespace splitzy_dotnet.Controllers
         private static List<string> InvalidEmails(IEnumerable<string> emails)
         {
             var validator = new EmailAddressAttribute();
-            return emails.Where(e => e.Length > 150 || !validator.IsValid(e)).ToList(); // users.email is varchar(150)
+            return emails.Where(e => e.Length > 150 || !validator.IsValid(e) || Models.User.IsDeletedEmail(e)).ToList(); // users.email is varchar(150)
         }
 
         /// <summary>
@@ -194,17 +194,24 @@ namespace splitzy_dotnet.Controllers
                 // two unique indexes, users_email_key and users_email_lower_key, and either can report the conflict.
                 // Sorted so concurrent multi-email invites take the unique-key locks in the same order.
                 var sortedEmails = normalizedEmails.Order(StringComparer.Ordinal).ToArray();
-                await _context.Database.ExecuteSqlInterpolatedAsync($@"
-                    INSERT INTO users (name, email, password_hash, is_registered, is_email_verified, created_at)
-                    SELECT left(split_part(e, '@', 1), 100), e, NULL, false, false, now() AT TIME ZONE 'UTC'
-                    FROM unnest({sortedEmails}) AS e
-                    ORDER BY e
-                    ON CONFLICT DO NOTHING");
+                for (var attempt = 1; ; attempt++)
+                {
+                    await _context.Database.ExecuteSqlInterpolatedAsync($@"
+                        INSERT INTO users (name, email, password_hash, is_registered, is_email_verified, created_at)
+                        SELECT left(split_part(e, '@', 1), 100), e, NULL, false, false, now() AT TIME ZONE 'UTC'
+                        FROM unnest({sortedEmails}) AS e
+                        ORDER BY e
+                        ON CONFLICT DO NOTHING");
 
-                // lower(email) too: the existing row may be stored in another case
-                return await _context.Users
-                    .Where(u => normalizedEmails.Contains(u.Email) || normalizedEmails.Contains(u.Email.ToLower()))
-                    .ToListAsync();
+                    // lower(email) too: the existing row may be stored in another case. Locked, so none of them can delete
+                    // their account before they are added; a row whose account was just deleted no longer matches, and the
+                    // next attempt creates a new one for that email.
+                    var found = await _context.Users.FromSqlInterpolated($@"
+                        SELECT * FROM users WHERE email = ANY({sortedEmails}) OR lower(email) = ANY({sortedEmails})
+                        ORDER BY user_id FOR KEY SHARE").ToListAsync();
+                    if (found.Count >= sortedEmails.Length || attempt == 3)
+                        return found;
+                }
             }
 
             // In-memory provider (tests): add unsaved placeholders
@@ -381,6 +388,9 @@ namespace splitzy_dotnet.Controllers
 
             try
             {
+                if (!await _context.HoldAccountAsync(creatorUserId))
+                    return Unauthorized("Creator not found");
+
                 var group = new Group
                 {
                     Name = request.GroupName,

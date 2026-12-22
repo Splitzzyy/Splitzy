@@ -9,8 +9,9 @@ public partial class Group
     public DateTime? CreatedAt { get; set; }
 
     /// <summary>
-    /// The only one who may delete the group. Null for groups older than this column, and once the creator's account is
-    /// deleted (ON DELETE SET NULL): then any member may, so a group can't become undeletable.
+    /// The only one who may delete the group. A creator who deletes their account passes it to the longest-standing
+    /// registered member. Null for groups older than this column, and when there was no such member: then any member may,
+    /// so a group can't become undeletable.
     /// </summary>
     public int? CreatedByUserId { get; set; }
 

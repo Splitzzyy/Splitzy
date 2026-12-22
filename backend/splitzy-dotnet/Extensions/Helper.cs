@@ -90,6 +90,22 @@ namespace splitzy_dotnet.Extensions
         }
 
         /// <summary>
+        /// The user's row, locked so that nothing referring to it (a membership, an expense, a session) can be added until
+        /// the current transaction ends; waits for those being added. Lock groups first, like every other writer.
+        /// </summary>
+        public static Task LockUserForDeletionAsync(this SplitzyContext db, int userId) =>
+            db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM users WHERE user_id = {userId} FOR UPDATE");
+
+        /// <summary>
+        /// False when the account was deleted; otherwise it can't be until the current transaction ends. For adding the caller
+        /// to a group: a request that was already let in could otherwise do so after the deletion.
+        /// </summary>
+        public static async Task<bool> HoldAccountAsync(this SplitzyContext db, int userId) =>
+            !db.Database.IsRelational() || (await db.Database
+                .SqlQuery<int>($"SELECT 1 AS \"Value\" FROM users WHERE user_id = {userId} AND is_registered FOR KEY SHARE")
+                .ToListAsync()).Count > 0;
+
+        /// <summary>
         /// Gives every expense without payer rows one: its primary payer, for the whole amount. Such expenses come
         /// from an API older than #187 writing after the migration (an old pod during a rolling deploy, or a
         /// rollback). Run at startup; normally finds nothing. Returns how many rows it added.

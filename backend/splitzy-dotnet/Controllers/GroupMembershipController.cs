@@ -180,6 +180,9 @@ namespace splitzy_dotnet.Controllers
                 if (WhyNotJoinable(link, await _context.GroupMembers.CountAsync(gm => gm.GroupId == groupId)) is { } refusal)
                     return refusal;
 
+                if (!await _context.HoldAccountAsync(userId))
+                    return Refuse(StatusCodes.Status401Unauthorized, "SESSION_ENDED", "This session has ended. Sign in again.");
+
                 _context.GroupMembers.Add(new GroupMember
                 {
                     GroupId = link.GroupId,
@@ -259,7 +262,7 @@ namespace splitzy_dotnet.Controllers
             if (self)
                 Log(groupId, callerId, "LeaveGroup", "the group");
             else
-                Log(groupId, callerId, "RemoveMember", member.User.Name);
+                Log(groupId, callerId, "RemoveMember", ActivityLog.RemovedUser(memberId));
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
             _logger.LogInformation("User {MemberId} taken out of group {GroupId} by {UserId}", memberId, groupId, callerId);

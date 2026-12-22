@@ -14,6 +14,17 @@ public partial class ActivityLog
 
     public string? Description { get; set; }
 
+    /// <summary>
+    /// Description of a RemoveMember row: who was removed, by id, so the feed shows their current name and none stays here
+    /// when they delete their account. Rows written before the profile page hold the name.
+    /// </summary>
+    public static string RemovedUser(int userId) => $"{RemovedUserPrefix}{userId}";
+
+    public static int? RemovedUserId(string? description) =>
+        description?.StartsWith(RemovedUserPrefix) == true && int.TryParse(description[RemovedUserPrefix.Length..], out var id) ? id : null;
+
+    private const string RemovedUserPrefix = "user:";
+
     public DateTime? CreatedAt { get; set; }
 
     public decimal? Amount { get; set; }
