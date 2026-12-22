@@ -177,42 +177,13 @@ namespace splitzy_dotnet.Controllers
                 }
             }
 
-            var accessToken = _jWTService.GenerateAccessToken(loginUser.UserId);
-            var refreshToken = _jWTService.GenerateRefreshToken();
-
-            _context.RefreshTokens.Add(new RefreshToken
-            {
-                Id = Guid.NewGuid(),
-                UserId = loginUser.UserId,
-                TokenHash = JWTService.HashToken(refreshToken),
-                ExpiresAt = DateTime.UtcNow.AddDays(30),
-                CreatedAt = DateTime.UtcNow
-            });
-
-            await _context.SaveChangesAsync();
-
-            Response.Cookies.Append("refresh_token", refreshToken,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.None,
-                Expires = DateTime.UtcNow.AddDays(30)
-            });
+            var session = await StartSessionAsync(loginUser.UserId);
 
             _logger.LogInformation(
                 "Login successful. UserId={UserId}",
                 loginUser.UserId);
 
-            var isMobile = Request.Headers["X-Platform"].ToString() == "mobile";
-            return Ok(new ApiResponse<object>
-            {
-                Success = true,
-                Message = "Login successful",
-                Data = isMobile
-                    ? new { Id = loginUser.UserId, Token = accessToken, RefreshToken = refreshToken }
-                    : new { Id = loginUser.UserId, Token = accessToken, RefreshToken = (string?)null }
-            });
+            return session;
         }
 
         /// <summary>
@@ -487,44 +458,36 @@ namespace splitzy_dotnet.Controllers
 
             var user = await UpsertGoogleUserAsync(payload.Email, payload.Name);
 
-            var accessToken = _jWTService.GenerateAccessToken(user.UserId);
-            var refreshToken = _jWTService.GenerateRefreshToken();
-
-            _context.RefreshTokens.Add(new RefreshToken
-            {
-                Id = Guid.NewGuid(),
-                UserId = user.UserId,
-                TokenHash = JWTService.HashToken(refreshToken),
-                ExpiresAt = DateTime.UtcNow.AddDays(30),
-                CreatedAt = DateTime.UtcNow
-            });
-
-            await _context.SaveChangesAsync();
-
-            Response.Cookies.Append(
-            "refresh_token",
-            refreshToken,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.None,
-                Expires = DateTime.UtcNow.AddDays(30)
-            });
-
+            var session = await StartSessionAsync(user.UserId);
 
             _logger.LogInformation(
                 "Google login successful. UserId={UserId}",
                 user.UserId);
 
-            var isMobileGoogle = Request.Headers["X-Platform"].ToString() == "mobile";
+            return session;
+        }
+
+        /// <summary>
+        /// Login and Google login: a new 30-day session. Web gets the refresh token as an HttpOnly cookie,
+        /// mobile (<c>X-Platform: mobile</c>) also in the body.
+        /// </summary>
+        private async Task<IActionResult> StartSessionAsync(int userId)
+        {
+            var accessToken = _jWTService.GenerateAccessToken(userId);
+            var refreshToken = AddRefreshToken(userId);
+
+            await _context.SaveChangesAsync();
+
+            AppendRefreshCookie(refreshToken);
+
+            var isMobile = Request.Headers["X-Platform"].ToString() == "mobile";
             return Ok(new ApiResponse<object>
             {
                 Success = true,
                 Message = "Login successful",
-                Data = isMobileGoogle
-                    ? new { Id = user.UserId, Token = accessToken, RefreshToken = refreshToken }
-                    : new { Id = user.UserId, Token = accessToken, RefreshToken = (string?)null }
+                Data = isMobile
+                    ? new { Id = userId, Token = accessToken, RefreshToken = refreshToken }
+                    : new { Id = userId, Token = accessToken, RefreshToken = (string?)null }
             });
         }
 
@@ -670,16 +633,7 @@ namespace splitzy_dotnet.Controllers
             }
 
             // Clear the refresh token cookie
-            Response.Cookies.Delete(
-                "refresh_token",
-                new CookieOptions
-                {
-                    HttpOnly = true,
-                    Secure = true,
-                    SameSite = SameSiteMode.None
-                }
-            );
-
+            DeleteRefreshCookie();
 
             return Ok(new
             {
@@ -828,17 +782,7 @@ namespace splitzy_dotnet.Controllers
             var newAccessToken =
                 _jWTService.GenerateAccessToken(storedToken.UserId);
 
-            var newRefreshToken =
-                _jWTService.GenerateRefreshToken();
-
-            _context.RefreshTokens.Add(new RefreshToken
-            {
-                Id = Guid.NewGuid(),
-                UserId = storedToken.UserId,
-                TokenHash = JWTService.HashToken(newRefreshToken),
-                ExpiresAt = DateTime.UtcNow.AddDays(30),
-                CreatedAt = DateTime.UtcNow
-            });
+            var newRefreshToken = AddRefreshToken(storedToken.UserId);
 
             try
             {
@@ -851,16 +795,7 @@ namespace splitzy_dotnet.Controllers
                 return RefreshRejected("Invalid refresh token");
             }
 
-            Response.Cookies.Append(
-            "refresh_token",
-            newRefreshToken,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.None,
-                Expires = DateTime.UtcNow.AddDays(30)
-            });
+            AppendRefreshCookie(newRefreshToken);
 
             return Ok(isMobile
                 ? new { AccessToken = newAccessToken, RefreshToken = newRefreshToken }
@@ -932,6 +867,25 @@ namespace splitzy_dotnet.Controllers
             DeleteRefreshCookie();
             return Unauthorized(message);
         }
+
+        /// <summary>Adds a 30-day refresh token row (saved with the caller's SaveChanges) and returns the raw token.</summary>
+        private string AddRefreshToken(int userId)
+        {
+            var refreshToken = _jWTService.GenerateRefreshToken();
+            _context.RefreshTokens.Add(new RefreshToken
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                TokenHash = JWTService.HashToken(refreshToken),
+                ExpiresAt = DateTime.UtcNow.AddDays(30),
+                CreatedAt = DateTime.UtcNow
+            });
+            return refreshToken;
+        }
+
+        private void AppendRefreshCookie(string refreshToken) =>
+            Response.Cookies.Append("refresh_token", refreshToken,
+                new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.None, Expires = DateTime.UtcNow.AddDays(30) });
 
         private void DeleteRefreshCookie() =>
             Response.Cookies.Delete("refresh_token",

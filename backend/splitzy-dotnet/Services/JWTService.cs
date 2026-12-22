@@ -10,12 +10,10 @@ namespace splitzy_dotnet.Services
 {
     public class JWTService : IJWTService
     {
-        private readonly ILogger<JWTService> _logger;
         private readonly ISplitzyConfig _config;
 
-        public JWTService(ILogger<JWTService> logger, ISplitzyConfig splitzyConfig)
+        public JWTService(ISplitzyConfig splitzyConfig)
         {
-            _logger = logger;
             _config = splitzyConfig;
         }
 

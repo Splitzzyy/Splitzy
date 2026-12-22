@@ -32,20 +32,6 @@ export class TokenStorageService {
   }
 
   /**
-   * Checks if token exists
-   */
-  hasToken(): boolean {
-    return !!this.getToken();
-  }
-
-  /**
-   * Clears token from sessionStorage
-   */
-  clearToken(): void {
-    this.removeToken();
-  }
-
-  /**
    * Clears token and deletes all cookies
    */
   clearTokenAndCookies(): void {

@@ -115,14 +115,6 @@
         <span class="mobile-nav-label">Groups</span>
       </a>
 
-      <!-- Add Button (Center) -->
-      <!-- <button (click)="openAddMenu()" 
-              class="mobile-nav-add-btn">
-        <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path>
-        </svg>
-      </button> -->
-
       <!-- Recent Activity -->
       <a [routerLink]="['/recent-activity']" routerLinkActive="active-nav-item"
          class="mobile-nav-item">
@@ -158,51 +150,6 @@
       </button>
     </div>
   </nav>
-
-  <!-- Add Action Sheet (Mobile) -->
-  <!-- @if (showAddMenu) {
-    <div class="fixed inset-0 bg-black/50 z-50 lg:hidden" (click)="closeAddMenu()">
-      <div class="absolute bottom-0 left-0 right-0 bg-white rounded-t-3xl p-6 pb-8 animate-slide-up"
-           (click)="$event.stopPropagation()">
-        <div class="w-12 h-1 bg-gray-300 rounded-full mx-auto mb-6"></div>
-        <h3 class="text-xl font-bold text-gray-900 mb-4">Quick Actions</h3>
-        
-        <div class="space-y-3">
-          <button (click)="handleAddExpense()" 
-                  class="w-full bg-gradient-to-r from-orange-500 to-red-500 text-white p-4 rounded-2xl flex items-center gap-4 active:scale-98 transition-transform">
-            <div class="bg-white/20 p-2 rounded-lg">
-              <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
-              </svg>
-            </div>
-            <span class="font-semibold text-lg">Add Expense</span>
-          </button>
-
-          <button (click)="handleSettleUp()"
-                  class="w-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white p-4 rounded-2xl flex items-center gap-4 active:scale-98 transition-transform">
-            <div class="bg-white/20 p-2 rounded-lg">
-              <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-              </svg>
-            </div>
-            <span class="font-semibold text-lg">Settle Up</span>
-          </button>
-
-          <button (click)="handleCreateGroup()"
-                  class="w-full bg-gradient-to-r from-purple-500 to-purple-600 text-white p-4 rounded-2xl flex items-center gap-4 active:scale-98 transition-transform">
-            <div class="bg-white/20 p-2 rounded-lg">
-              <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"></path>
-              </svg>
-            </div>
-            <span class="font-semibold text-lg">Create Group</span>
-          </button>
-        </div>
-      </div>
-    </div>
-  } -->
 
   <!-- Profile Menu (Mobile) -->
   @if (showProfileMenu) {

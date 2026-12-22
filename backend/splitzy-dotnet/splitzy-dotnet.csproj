@@ -51,8 +51,4 @@
     <PackageReference Include="OpenTelemetry.Extensions.Propagators" Version="1.19.1" />
   </ItemGroup>
 
-  <ItemGroup>
-    <Folder Include="Docs\" />
-  </ItemGroup>
-
 </Project>

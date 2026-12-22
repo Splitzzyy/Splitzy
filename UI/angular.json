@@ -25,10 +25,7 @@
               {
                 "glob": "**/*",
                 "input": "public"
-              },
-              "src/splitzy.png",
-              "src/assets",
-              "src/idb.js"
+              }
             ],
             "styles": ["src/styles.css"],
             "scripts": []

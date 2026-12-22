@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Observable, timer, Subscription, BehaviorSubject } from 'rxjs';
+import { Observable, timer, Subscription } from 'rxjs';
 import { switchMap, catchError, tap, finalize, shareReplay } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
 import { JwtDecoderService } from './jwt-decoder.service';
@@ -12,7 +12,6 @@ import { Router } from '@angular/router';
 })
 export class TokenRefreshService {
     private refreshSubscription: Subscription | null = null;
-    private refreshInProgress$ = new BehaviorSubject<boolean>(false);
     private inFlightRefresh$: Observable<any> | null = null;
 
     private readonly REFRESH_BEFORE_EXPIRY = environment.REFRESH_BEFORE_EXPIRY;
@@ -152,8 +151,6 @@ export class TokenRefreshService {
      * Core token refresh logic with error handling
      */
     private performTokenRefresh(): Observable<any> {
-        this.refreshInProgress$.next(true);
-
         return this.http.post(
             this.REFRESH_API_URL,
             {},
@@ -193,12 +190,6 @@ export class TokenRefreshService {
                 // Max retries exceeded
                 console.error('Max retry attempts exceeded for token refresh');
                 this.performLogout('Token refresh failed after retries');
-                throw error;
-            })
-        ).pipe(
-            tap(() => this.refreshInProgress$.next(false)),
-            catchError(error => {
-                this.refreshInProgress$.next(false);
                 throw error;
             })
         );
@@ -246,28 +237,5 @@ export class TokenRefreshService {
         this.router.navigate(['/home']);
 
         console.log('User session cleared and logged out');
-    }
-
-    /**
-     * Gets the refresh in progress state
-     */
-    getRefreshInProgress$(): Observable<boolean> {
-        return this.refreshInProgress$.asObservable();
-    }
-
-    /**
-     * Gets current token expiration info
-     */
-    getTokenExpirationInfo(): { expiresAt: number | null; expiresIn: number | null; isExpired: boolean } {
-        const token = this.tokenStorage.getToken();
-        if (!token) {
-            return { expiresAt: null, expiresIn: null, isExpired: true };
-        }
-
-        const expiresAt = this.jwtDecoder.getExpiration(token);
-        const expiresIn = this.jwtDecoder.getTimeUntilExpiration(token);
-        const isExpired = this.jwtDecoder.isTokenExpired(token);
-
-        return { expiresAt, expiresIn, isExpired };
     }
 }
