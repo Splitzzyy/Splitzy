@@ -173,6 +173,7 @@ namespace spllitzy_dotnet_tests
         {
             public readonly List<(string To, string Subject, string Html)> Sent = [];
             public readonly List<string> Attempts = [];
+            public Action? OnSent;
             public int FailAfter = int.MaxValue; // connection drops once this many messages went out in this call
             public readonly HashSet<string> Rejects = []; // the server refuses these addresses (permanent)
 
@@ -194,6 +195,7 @@ namespace spllitzy_dotnet_tests
                     }
                     Sent.Add((to, subject, html));
                     await onSent(to);
+                    OnSent?.Invoke();
                 }
             }
         }
@@ -354,6 +356,65 @@ namespace spllitzy_dotnet_tests
             Assert.That(Directory.GetFiles(Path.GetDirectoryName(StatePath)!), Is.EqualTo(new[] { StatePath }));
         }
 
+        [Test]
+        public void StateFile_JournalIsFoldedIn_ATornLineIsSkipped_AndSaveDeletesIt()
+        {
+            var store = new WatchdogStateFile(StatePath, NullLogger.Instance);
+            store.Save(new WatchdogState { Incident = new WatchdogIncident { Recipients = Four, DownSentTo = ["a@x.in"] } });
+
+            store.Append(new(WatchdogDeliveryKind.DownSent, "a@x.in")); // already in the state
+            store.Append(new(WatchdogDeliveryKind.DownSent, "b@x.in"));
+            store.Append(new(WatchdogDeliveryKind.Rejected, "c@x.in"));
+            store.Append(new(WatchdogDeliveryKind.UpSent, "d@x.in"));
+            File.AppendAllText(StatePath + ".journal", "{\"Kind\":0,\"To\":\"d@x"); // killed while writing
+
+            var state = store.Load();
+            Assert.That(state.Incident!.DownSentTo, Is.EqualTo(new[] { "a@x.in", "b@x.in" }));
+            Assert.That(state.Incident.Rejected, Is.EqualTo(new[] { "c@x.in" }));
+            Assert.That(state.Incident.UpSentTo, Is.EqualTo(new[] { "d@x.in" }));
+
+            store.Save(state);
+            Assert.That(File.Exists(StatePath + ".journal"), Is.False);
+            Assert.That(store.Load().Incident!.DownSentTo, Is.EqualTo(new[] { "a@x.in", "b@x.in" }));
+
+            store.Append(new(WatchdogDeliveryKind.DownSent, "old@x.in"));
+            File.WriteAllText(StatePath, "{}"); // crash between Save's rename and delete, incident closed
+            Assert.That(store.Load().Incident, Is.Null);
+        }
+
+        [Test]
+        public async Task Runner_WritesTheWholeStateOncePerRun_NotOncePerEmail()
+        {
+            await RunMinutesAsync("+-----", 0);
+            _healthy = false;
+            var savedState = "";
+            _mailer.OnSent = () =>
+            {
+                var now = File.ReadAllText(StatePath);
+                Assert.That(savedState, Is.EqualTo("").Or.EqualTo(now), "the state file doesn't change between emails");
+                savedState = now;
+            };
+            await Runner().RunOnceAsync(At(6)); // down email to four people
+
+            Assert.That(_mailer.Sent, Has.Count.EqualTo(4));
+            Assert.That(File.ReadAllLines(StatePath + ".journal"), Has.Length.EqualTo(4));
+        }
+
+        [Test, Platform(Exclude = "Win", Reason = "Unix file modes")]
+        [System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+        public void StateFiles_AreReadableByTheOwnerOnly()
+        {
+            var store = new WatchdogStateFile(StatePath, NullLogger.Instance);
+            Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!);
+            File.WriteAllText(StatePath, "{}"); // written by an older version, 0644
+            File.WriteAllText(StatePath + ".tmp", "{}");
+            store.Save(new WatchdogState());
+            store.Append(new(WatchdogDeliveryKind.DownSent, "a@x.in"));
+
+            foreach (var file in new[] { StatePath, StatePath + ".journal" })
+                Assert.That(File.GetUnixFileMode(file), Is.EqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite), file);
+        }
+
         private static bool SameState(WatchdogState a, WatchdogState b) =>
             a.FailingSince == b.FailingSince && a.Recipients.SequenceEqual(b.Recipients) && (a.Incident == null) == (b.Incident == null);
 
@@ -378,6 +439,20 @@ namespace spllitzy_dotnet_tests
             Assert.That(await WatchdogProgram.ProbeAsync(dbDown, urls, default), Is.False);
             Assert.That(await WatchdogProgram.ProbeAsync(unreachable, urls, default), Is.False);
             await Assert.ThatAsync(() => WatchdogProgram.ProbeAsync(ok, [], default), Throws.InvalidOperationException);
+        }
+
+        [TestCase("ftp://public/x")]
+        [TestCase("file:///etc/passwd")]
+        [TestCase("/health")]
+        [TestCase("api:8080/health")]
+        public async Task Probe_RefusesUrlsThatAreNotHttp_BeforeProbingAnything(string url)
+        {
+            var requests = 0;
+            using var http = new HttpClient(new StubHandler(_ => { requests++; return new HttpResponseMessage(HttpStatusCode.OK); }));
+
+            await Assert.ThatAsync(() => WatchdogProgram.ProbeAsync(http, ["http://api:8080/health", url], default),
+                Throws.InvalidOperationException.With.Message.Contains("http or https"));
+            Assert.That(requests, Is.Zero);
         }
 
         // ---------- templates ----------

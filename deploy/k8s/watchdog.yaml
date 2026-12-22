@@ -12,11 +12,8 @@
 # Not covered: the ryzen7 node, power or the home network going down. The control plane runs there, so no job is
 # scheduled, and no email could leave anyway.
 #
-# Apply (see the OPS-4 PR for the full steps):
-#   kubectl apply -f deploy/k8s/watchdog.yaml
-#   kubectl -n splitzy set image cronjob/splitzy-watchdog \
-#     watchdog="$(kubectl -n splitzy get deploy splitzy-api -o jsonpath='{.spec.template.spec.containers[0].image}')"
-# After that, CI keeps the image in step with splitzy-api.
+# Don't apply this file as it is: the image is a placeholder. Render it with the API's image first, see "Apply or
+# update" in deploy/k8s/README.md. After that, CI keeps the image in step with splitzy-api.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -43,7 +40,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0
-      # Probes time out after 10 s and the run stops itself at 45 s; state is saved after every email, so a
+      # Probes time out after 10 s and the run stops itself at 45 s; every sent email is recorded at once, so a
       # job killed here never emails anyone twice
       activeDeadlineSeconds: 50
       ttlSecondsAfterFinished: 600
@@ -53,6 +50,7 @@ spec:
             app.kubernetes.io/name: splitzy-watchdog # lets api-from-watchdog (below) admit it
         spec:
           restartPolicy: Never
+          automountServiceAccountToken: false # never calls the Kubernetes API
           securityContext:
             runAsNonRoot: true
             runAsUser: 1654
@@ -84,6 +82,7 @@ spec:
                   memory: 256Mi
               securityContext:
                 allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
                 capabilities:
                   drop: [ALL]
               volumeMounts:
@@ -93,6 +92,8 @@ spec:
                   readOnly: true
                 - name: state
                   mountPath: /state
+                - name: tmp # the .NET runtime writes its diagnostics socket here
+                  mountPath: /tmp
           volumes:
             - name: appsettings
               secret:
@@ -100,6 +101,58 @@ spec:
             - name: state
               persistentVolumeClaim:
                 claimName: splitzy-watchdog-state
+            - name: tmp
+              emptyDir: {}
+---
+# What the watchdog may reach. A port missing here makes the probes fail, and 5 minutes of that emails every user that
+# Splitzy is down: after changing this policy, follow "Test the egress policy" in deploy/k8s/README.md.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: watchdog-egress
+  namespace: splitzy
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: splitzy-watchdog
+  policyTypes: [Egress]
+  egress:
+    - to: # cluster DNS
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to: # the in-cluster /health probe
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: splitzy-api
+      ports:
+        - port: 8080
+          protocol: TCP
+    - to: # the recipient query
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: database
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgres
+      ports:
+        - port: 5432
+          protocol: TCP
+    - ports: # any address: the public probe (443), SMTP (587) and the mail certificate's revocation list (80)
+        - port: 443
+          protocol: TCP
+        - port: 587
+          protocol: TCP
+        - port: 80
+          protocol: TCP
 ---
 # The namespace denies ingress by default and the API only admits the UI (api-from-ui), so the watchdog's
 # in-cluster /health probe needs its own rule: watchdog pods -> API port 8080, nothing else.

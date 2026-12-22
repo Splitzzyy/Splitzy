@@ -91,7 +91,7 @@ sequenceDiagram
     K->>M: one connection, one message per recipient
     loop each recipient
       M-->>K: sent, or refused for good
-      K->>F: save after every email
+      K->>F: append to the journal after every email
     end
   end
   K-->>K: exit 0, or 1 if a send failed (the rest are retried next run)
@@ -101,7 +101,7 @@ The run stops itself at 45 s. The Job's `activeDeadlineSeconds` is 50, and `conc
 
 ## Reliability
 
-- **Save after every email:** a crash, a deadline or an SMTP failure mid-loop never emails anyone twice. The next run sends only to people who haven't had the email.
+- **Record every email at once:** each address is appended to a journal next to the state file (`watchdog.json.journal`), and the next run folds it into the state. A crash, a deadline or an SMTP failure mid-loop never emails anyone twice. The next run sends only to people who haven't had the email.
 - **Atomic state file:** it's written to a temp file, then renamed. A missing or unreadable file is treated as a clean state, with a warning.
 - **Refused-address skip:** a 5xx on RCPT, or an address that can't be parsed, skips that one recipient. Connection, auth, sender, message and 4xx failures abort the run, and it's retried next minute.
 - **Debounce:** 5 minutes of continuous failure before the down email, and 2 passes before the up email. Deploys and blips stay silent.
@@ -114,10 +114,12 @@ The run stops itself at 45 s. The Job's `activeDeadlineSeconds` is 50, and `conc
 - **Individual sends:** each email has a single recipient, with no CC or BCC lists, so nobody sees another address.
 - **Templates:** every value is HTML-encoded, including the site URL in the shared footer. Times are labelled IST.
 - **Logs:** counts and exception type names only, never addresses. SMTP error text can contain an address, so it isn't logged.
-- **The PVC holds email addresses:** it's node-local (`local-path`), only the CronJob mounts it, and nothing exposes it.
+- **The PVC holds email addresses:** it's node-local (`local-path`), only the CronJob mounts it, the files are `0600`, and nothing exposes it.
 - **Network:** `splitzy` and `database` deny ingress by default. Two additive policies admit only pods labelled `app.kubernetes.io/name: splitzy-watchdog`:
   - `api-from-watchdog`: to the API on 8080
   - `postgres-from-watchdog`: to Postgres on 5432
+- **Egress:** `watchdog-egress` lets the watchdog reach only cluster DNS, the API, Postgres, and ports 443, 587 and 80 (mail certificate revocation lists).
+- **Pod:** read-only root filesystem, no service account token.
 - **RBAC:** Role `deployer` gains `get`/`patch` on `cronjobs/splitzy-watchdog`, by name. That's just enough for CI to keep the image tag in step.
 - **Least privilege:** the watchdog mounts its own secret, `splitzy-watchdog-settings`. It holds only `Email`, `App` and a connection string for the Postgres role `splitzy_watchdog`.
   - That role can connect, use schema `public`, and `SELECT` three columns of `users`: `email`, `is_registered` and `is_email_verified`. It can't read password hashes or other tables, and it can't write anything.
@@ -133,7 +135,7 @@ The run stops itself at 45 s. The Job's `activeDeadlineSeconds` is 50, and `conc
 
 **Known limits:**
 - **Start-up race:** k3s's policy controller admits a new pod's IP about 1 s after it starts. The watchdog probes after about 3 s of startup. A rare failed run is harmless, since only 5 continuous minutes of failure send email.
-- **Grant tied to the query:** the role `splitzy_watchdog` can read only `email`, `is_registered` and `is_email_verified` on `users`. If the recipient query starts using another column, production refuses it, and the runner quietly keeps its cached list. Update the GRANT with the query; the in-memory tests can't catch a missing one.
+- **Grant tied to the query:** the role `splitzy_watchdog` can read only `email`, `is_registered` and `is_email_verified` on `users`. If the recipient query starts using another column, production refuses it, and the runner quietly keeps its cached list. Update the GRANT in the runbook with the query: the Postgres integration tests run the query with exactly those grants, but can't see what the cluster has.
 - **Policies outside this repo:** the namespace policies are managed by kustomize. If that ever prunes unknown objects, the two watchdog policies go with them.
 - **SMTP down during an outage:** the down email is retried every minute until it's sent or the incident ends.
 - **Owner alert:** GitHub's cron runs late (expect the alert 10–25 min into an outage) and only from `main`. It's paused after 60 days with no repo activity. Cloudflare bot protection could block runners, which would open a false issue.
