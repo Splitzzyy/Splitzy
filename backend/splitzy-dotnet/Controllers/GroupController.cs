@@ -351,6 +351,8 @@ namespace splitzy_dotnet.Controllers
                 await _context.SaveChangesAsync();
                 await tx.CommitAsync();
 
+                _logger.LogInformation("Group {GroupId} created by {UserId} with users {UserIds}", group.GroupId, creatorUserId,
+                    string.Join(", ", members.Where(u => u != creator).Select(u => u.UserId)));
                 await NotifyAddedUsersAsync(members.Where(u => u != creator), group.Name, creator.Name);
                 await PushAddedUsersAsync(members, group.GroupId, creatorUserId);
 
@@ -651,7 +653,7 @@ namespace splitzy_dotnet.Controllers
                     await _context.SaveChangesAsync();
                     await tx.CommitAsync();
 
-                    _logger.LogInformation("Users added to group {GroupId}: {UserIds}", groupId, string.Join(", ", newUsers.Select(u => u.UserId)));
+                    _logger.LogInformation("Users added to group {GroupId} by {UserId}: {UserIds}", groupId, userId, string.Join(", ", newUsers.Select(u => u.UserId)));
 
                     await NotifyAddedUsersAsync(newUsers, group.Name, currentUser.Name);
                     await PushAddedUsersAsync(newUsers, groupId, userId);
@@ -753,6 +755,7 @@ namespace splitzy_dotnet.Controllers
                 _context.Groups.Remove(group);
                 await _context.SaveChangesAsync();
                 await tx.CommitAsync();
+                _logger.LogInformation("Group {GroupId} deleted by {UserId}", groupId, userId);
 
                 return Ok(new ApiResponse<object>
                 {
