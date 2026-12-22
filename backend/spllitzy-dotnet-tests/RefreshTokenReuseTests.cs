@@ -114,6 +114,18 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task Refresh_MobileHeaderWithoutBody_IgnoresTheCookie()
+        {
+            // #231: a script on the page could send the header and read the new HttpOnly token from the answer
+            AddToken(1, "a", TimeSpan.FromHours(1));
+            var auth = Mobile(_auth);
+            auth.Request.Headers.Cookie = "refresh_token=a";
+
+            Assert.That(await auth.Refresh(null), Is.InstanceOf<UnauthorizedResult>());
+            Assert.That(IsActive("a"), Is.True, "not rotated: the web session goes on");
+        }
+
+        [Test]
         public async Task Refresh_ValidToken_RotatesIt()
         {
             AddToken(1, "a", TimeSpan.FromHours(1));

@@ -58,6 +58,17 @@ namespace splitzy_dotnet.DTO
         [MaxLength(150)]
         public string Email { get; set; } = null!;
     }
+    public class VerifyEmailRequest
+    {
+        [Required, MaxLength(200)]
+        public string Token { get; set; } = null!;
+    }
+    public class ResendVerificationRequest
+    {
+        // Not required: older apps send it in the query string, whatever the body holds
+        [MaxLength(150)]
+        public string? Email { get; set; }
+    }
     public class ResetPasswordRequest
     {
         [Required]

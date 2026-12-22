@@ -70,6 +70,11 @@ dotnet ef database update
 ```
 dotnet test ../spllitzy-dotnet-tests
 ```
+   The integration tests (`PostgresTests`) are ignored unless `SPLITZY_TEST_POSTGRES` holds a connection string of a PostgreSQL superuser; each run creates and drops its own database. CI always runs them. Locally:
+```bash
+docker run -d --rm --name splitzy-test-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17-alpine
+SPLITZY_TEST_POSTGRES="Host=127.0.0.1;Port=55432;Username=postgres;Password=test" dotnet test ../spllitzy-dotnet-tests
+```
 
 ---
 
@@ -84,8 +89,8 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
 
 ## Rules worth knowing
 
-- **Email verification**: password signups must verify their email before they can log in (`/api/Auth/verify-email`, `/api/Auth/resend-verification`).
-- **Authorization**: group-scoped endpoints (expenses, settle-up, group overview/summary, add members, delete group) return `403` unless the caller is a member of the group. Payer and split users must be group members (`400` otherwise).
+- **Email verification**: password signups must verify their email before they can log in (`POST /api/Auth/verify-email` with `{ "token": "..." }`, `POST /api/Auth/resend-verification` with `{ "email": "..." }`). Both still accept the value in the query string (`GET` for `verify-email`) for older app versions; don't use that in new code, it ends up in proxy logs.
+- **Authorization**: group-scoped endpoints (expenses, settle-up, group overview/summary, add members, delete group) return `403` unless the caller is a member of the group. Payer and split users must be group members (`400` otherwise). Only the group's creator can delete it (`403` with a message otherwise); groups older than `groups.created_by_user_id` have no known creator, so any member can. `canDelete` in `GetGroupOverview` tells which applies to the caller.
 - **Concurrency**: writes that change a group's balances or members lock that group's row for the duration of the transaction, so parallel requests apply one after another.
 - **Idempotency**: write endpoints (add/update/delete expense, settle-up, create group, add members, delete group, reminders) accept an optional `Idempotency-Key` header (max 100 chars, scoped per user, kept 24 hours).
   - The first request with a key runs; repeats with the same key and payload get the stored response with `Idempotent-Replayed: true` instead of running again.
@@ -97,7 +102,7 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
   - Events: an expense added or changed (to everyone on it, before or after the change), a settle-up (to both parties), being added to a group (to added users with an account) and a payment reminder (to the person who owes). Never to the person who did it.
   - Recipients' settings and group mutes are checked when the event is sent; former members of the group get nothing.
   - Messages are FCM data messages with `eventId`, `type`, `userId`, `title`, `body` and, where they apply, `groupId` and `expenseId`. `eventId` is the same on every delivery, so the app can collapse a notification delivered twice.
-  - A password reset or a detected refresh-token reuse deletes the user's devices and records when (`users.sessions_revoked_at`). An access token issued before that stays valid until it expires, but registering a device with it returns `401`, so an ended session can't start receiving notifications again. Access tokens carry `iat` for this.
+  - A password reset or a detected refresh-token reuse deletes the user's devices and records when (`users.sessions_revoked_at`). Every endpoint answers `401` to an access token issued before that, at once on the replica that ended the session and within a minute on others (the time is cached); registering a device is refused at once, so an ended session can't start receiving notifications again. Access tokens carry `iat` for this.
   - What the app must do: register on sign-in and whenever the token changes, call `DELETE` before signing out, show a notification only if its `userId` is the signed-in user (a phone can stay registered when it signed out offline), and collapse notifications with the same `eventId`.
   - Registering a token takes it over from any account that had it (one row per token, for account switches on a shared phone). FCM tokens are never returned by the API.
 
@@ -117,7 +122,7 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
    "data": { "id": 1, "token": "<JWT_TOKEN>", "refreshToken": null }
  }
  ```
-  Mobile clients send `X-Platform: mobile` to receive the refresh token in the body; web clients get it as an HTTP-only cookie.
+  Mobile clients send `X-Platform: mobile` to receive the refresh token in the body, and must send it in the body of `/api/Auth/refresh`; web clients get it as an HTTP-only cookie.
 
 ### Group Management
 

@@ -250,6 +250,10 @@ namespace splitzy_dotnet.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<int?>("CreatedByUserId")
+                        .HasColumnType("integer")
+                        .HasColumnName("created_by_user_id");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -258,6 +262,8 @@ namespace splitzy_dotnet.Migrations
 
                     b.HasKey("GroupId")
                         .HasName("groups_pkey");
+
+                    b.HasIndex(new[] { "CreatedByUserId" }, "ix_groups_created_by_user_id");
 
                     b.ToTable("groups", (string)null);
                 });
@@ -707,6 +713,15 @@ namespace splitzy_dotnet.Migrations
                     b.Navigation("Expense");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("splitzy_dotnet.Models.Group", b =>
+                {
+                    b.HasOne("splitzy_dotnet.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("groups_created_by_user_id_fkey");
                 });
 
             modelBuilder.Entity("splitzy_dotnet.Models.GroupBalance", b =>

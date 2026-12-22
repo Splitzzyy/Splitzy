@@ -63,6 +63,16 @@ jobs:
     if: needs.detect-changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
 
+    # For the integration tests (PostgresTests); a throwaway database, so the password is no secret
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 15
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -79,6 +89,8 @@ jobs:
         run: dotnet build backend/splitzy-dotnet --configuration Release --no-restore
 
       - name: Test
+        env:
+          SPLITZY_TEST_POSTGRES: Host=localhost;Username=postgres;Password=test
         run: dotnet test backend/spllitzy-dotnet-tests --configuration Release
 
   ui-build:

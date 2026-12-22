@@ -175,6 +175,23 @@ namespace spllitzy_dotnet_tests
             Assert.That(result, Is.InstanceOf<NoContentResult>());
         }
 
+        [TestCase(null, -5, false, TestName = "SessionCheck_NeverRevoked_AcceptsTheToken")]
+        [TestCase(null, null, false, TestName = "SessionCheck_NeverRevoked_AcceptsATokenWithoutIssueTime")]
+        [TestCase(0, -5, true, TestName = "SessionCheck_IssuedBeforeTheRevocation_Refuses")]
+        [TestCase(0, null, true, TestName = "SessionCheck_Revoked_RefusesATokenWithoutIssueTime")]
+        [TestCase(0, 0, false, TestName = "SessionCheck_SignedInAgainInTheSameSecond_AcceptsTheToken")]
+        [TestCase(0, 5, false, TestName = "SessionCheck_SignedInAfterTheRevocation_AcceptsTheToken")]
+        public async Task SessionCheck(int? revokedMinute, int? issuedMinute, bool revoked)
+        {
+            var at = new DateTime(2026, 12, 16, 10, 0, 0, 400);
+            if (revokedMinute is { } minute)
+                await RevokeSessionsAsync(1, at.AddMinutes(minute));
+            var caller = WithToken(1, issuedMinute is { } i ? new DateTimeOffset(at, TimeSpan.Zero).AddMinutes(i) : null).User;
+            using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
+
+            Assert.That(await splitzy_dotnet.Services.SessionRevocation.IsRevokedAsync(caller, _context, cache), Is.EqualTo(revoked));
+        }
+
         [Test]
         public async Task UnregisterDevice_RemovesOnlyTheCallersInstallation()
         {

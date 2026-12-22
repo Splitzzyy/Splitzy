@@ -3,7 +3,7 @@
 How it works and why it's built this way: [`Arch/outage-alerts.md`](../../Arch/outage-alerts.md).
 
 [`watchdog.yaml`](watchdog.yaml) contains:
-- **In `splitzy`:** CronJob `splitzy-watchdog`, PVC `splitzy-watchdog-state` and NetworkPolicy `api-from-watchdog`.
+- **In `splitzy`:** CronJob `splitzy-watchdog`, PVC `splitzy-watchdog-state` and NetworkPolicies `api-from-watchdog` and `watchdog-egress`.
 - **In `database`:** NetworkPolicy `postgres-from-watchdog`.
 
 Role `deployer` needs `get`/`patch` on `cronjobs/splitzy-watchdog` (apiGroup `batch`), so that "Build and Deploy (production)" can keep the image in step with the API.
@@ -67,6 +67,17 @@ A plain `kubectl apply -f deploy/k8s/watchdog.yaml` resets the image to the plac
 
 A test incident counts toward the daily cap of 3 down emails.
 
+## Test the egress policy
+
+`watchdog-egress` limits what the job can reach. If it blocks a probe, the job sees an outage and emails every user after 5 minutes, so apply it with the job suspended:
+
+1. Suspend the job (see below), then apply the manifest. The job stays suspended: the manifest doesn't set `suspend`.
+2. Run it once: `kubectl -n splitzy create job --from=cronjob/splitzy-watchdog watchdog-egress-test`. Its log must show `healthy=True action=None` and no `could not refresh recipients` warning. That covers DNS, both probes and Postgres.
+3. Check SMTP with "Test without downtime" above. Do it once: it needs the job resumed.
+4. Resume the job and delete the test: `kubectl -n splitzy delete job watchdog-egress-test`.
+
+If step 2 shows `healthy=False`, remove the policy: `kubectl -n splitzy delete networkpolicy watchdog-egress`.
+
 ## Pause and resume
 
 ```sh
@@ -84,7 +95,7 @@ kubectl -n splitzy logs job/<latest splitzy-watchdog job>
 | Line | Meaning |
 | --- | --- |
 | `healthy=True action=None` | Normal |
-| `healthy=False action=None` while the site is up | A probe is blocked. Check `api-from-watchdog` and the pod label. |
+| `healthy=False action=None` while the site is up | A probe is blocked. Check `api-from-watchdog`, `watchdog-egress` and the pod label. |
 | `could not refresh recipients; keeping N cached` | Postgres refused the query. Emails go to a stale list. |
 | `SendDown/SendUp sent to N recipients, M refused` | Emails sent. Refused addresses are skipped for good. |
 | `Cannot load library libgssapi_krb5.so.2` | Harmless. Npgsql probes for Kerberos, and the API logs it too. |

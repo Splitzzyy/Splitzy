@@ -328,7 +328,14 @@ public partial class SplitzyContext : DbContext
 
             entity.ToTable("groups");
 
+            entity.HasIndex(e => e.CreatedByUserId, "ix_groups_created_by_user_id");
+
             entity.Property(e => e.GroupId).HasColumnName("group_id");
+            entity.Property(e => e.CreatedByUserId).HasColumnName("created_by_user_id");
+            entity.HasOne<User>().WithMany()
+                .HasForeignKey(e => e.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("groups_created_by_user_id_fkey");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("CURRENT_TIMESTAMP")
                 .HasColumnType("timestamp without time zone")

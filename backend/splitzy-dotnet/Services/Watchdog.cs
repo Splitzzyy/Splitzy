@@ -110,10 +110,57 @@ namespace splitzy_dotnet.Services
         public string? OnlyTo { get; set; }
     }
 
-    /// <summary>Loads and atomically saves the state (temp file + rename). A missing or unreadable file means a clean state.</summary>
+    public enum WatchdogDeliveryKind { DownSent, UpSent, Rejected }
+
+    /// <summary>What happened to one address: one line of the journal.</summary>
+    public sealed record WatchdogDelivery(WatchdogDeliveryKind Kind, string To);
+
+    /// <summary>
+    /// Loads and atomically saves the state (temp file + rename). A missing or unreadable file means a clean state.
+    /// While emails go out, each address is appended to a journal next to the file instead of rewriting the whole
+    /// state; Load applies the journal and Save deletes it. Both files hold email addresses: only the owner may read them.
+    /// </summary>
     public sealed class WatchdogStateFile(string path, ILogger logger)
     {
+        private readonly string _journal = path + ".journal";
+
         public WatchdogState Load()
+        {
+            var state = LoadState();
+            // A journal left by a crash between Save's rename and delete holds what the state already has: skipped here
+            if (state.Incident is not { } incident || !File.Exists(_journal))
+                return state;
+
+            // An unreadable journal stops the run on purpose: without it, people who got the email would get it again
+            var deliveries = File.ReadLines(_journal).Select(Parse).OfType<WatchdogDelivery>().ToLookup(d => d.Kind, d => d.To);
+            return state with
+            {
+                Incident = incident with
+                {
+                    DownSentTo = [.. incident.DownSentTo.Union(deliveries[WatchdogDeliveryKind.DownSent])],
+                    UpSentTo = [.. incident.UpSentTo.Union(deliveries[WatchdogDeliveryKind.UpSent])],
+                    Rejected = [.. incident.Rejected.Union(deliveries[WatchdogDeliveryKind.Rejected])]
+                }
+            };
+        }
+
+        /// <summary>Records one delivery, so a crash or the job deadline right after it never emails that person again.</summary>
+        public void Append(WatchdogDelivery delivery) => Write(_journal, FileMode.Append, JsonSerializer.Serialize(delivery) + "\n");
+
+        /// <summary>Null for a line cut off by a crash.</summary>
+        private static WatchdogDelivery? Parse(string line)
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<WatchdogDelivery>(line);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        private WatchdogState LoadState()
         {
             if (!File.Exists(path))
                 return new WatchdogState();
@@ -132,12 +179,25 @@ namespace splitzy_dotnet.Services
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             var temp = path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(state));
+            File.Delete(temp); // the mode below only applies to a new file
+            Write(temp, FileMode.CreateNew, JsonSerializer.Serialize(state));
             File.Move(temp, path, overwrite: true);
+            File.Delete(_journal);
+        }
+
+        private static void Write(string file, FileMode mode, string text)
+        {
+            var options = new FileStreamOptions { Mode = mode, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows())
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite; // 0600
+            using var writer = new StreamWriter(file, options);
+            writer.Write(text);
+            writer.Flush();
+            ((FileStream)writer.BaseStream).Flush(flushToDisk: true); // outages include power cuts
         }
     }
 
-    /// <summary>One watchdog run: probe, refresh the recipients while healthy, decide, send, save after every email.</summary>
+    /// <summary>One watchdog run: probe, refresh the recipients while healthy, decide, send, record every email.</summary>
     public sealed class WatchdogRunner(
         Func<CancellationToken, Task<bool>> probe,
         SplitzyContext db,
@@ -182,18 +242,12 @@ namespace splitzy_dotnet.Services
             {
                 await mailer.SendToEachAsync(targets, subject, html, to =>
                 {
-                    var current = state.Incident!;
-                    state = state with
-                    {
-                        Incident = down ? current with { DownSentTo = [.. current.DownSentTo, to] } : current with { UpSentTo = [.. current.UpSentTo, to] }
-                    };
-                    store.Save(state); // a crash or the job deadline mid-loop never resends to these
+                    store.Append(new WatchdogDelivery(down ? WatchdogDeliveryKind.DownSent : WatchdogDeliveryKind.UpSent, to));
                     sent++;
                     return Task.CompletedTask;
                 }, to =>
                 {
-                    state = state with { Incident = state.Incident! with { Rejected = [.. state.Incident!.Rejected, to] } };
-                    store.Save(state);
+                    store.Append(new WatchdogDelivery(WatchdogDeliveryKind.Rejected, to));
                     rejected++;
                     return Task.CompletedTask;
                 });
@@ -216,7 +270,7 @@ namespace splitzy_dotnet.Services
         /// <summary>One query, emails only. OnlyTo (manual test) replaces the list without touching the DB.</summary>
         // In production this runs as the Postgres role splitzy_watchdog, which can SELECT only email, is_registered and
         // is_email_verified on users. A new column here needs a matching GRANT (deploy/k8s/README.md), or production
-        // refuses the query and the runner silently keeps its cached list. The in-memory tests can't catch this.
+        // refuses the query and the runner silently keeps its cached list. PostgresTests runs it with the GRANTs of that file.
         private async Task<List<string>> LoadRecipientsAsync(CancellationToken ct) =>
             string.IsNullOrWhiteSpace(options.OnlyTo)
                 ? await db.Users.AsNoTracking().Where(u => u.IsRegistered && u.IsEmailVerified).Select(u => u.Email).ToListAsync(ct)
@@ -268,11 +322,16 @@ namespace splitzy_dotnet.Services
             return await runner.RunOnceAsync(DateTime.UtcNow, cts.Token) ? 0 : 1;
         }
 
+        private static bool IsHttpUrl(string url) =>
+            Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
+
         /// <summary>Healthy when every URL answers 2xx; probed in parallel.</summary>
         public static async Task<bool> ProbeAsync(HttpClient http, IReadOnlyList<string> urls, CancellationToken ct)
         {
             if (urls.Count == 0)
                 throw new InvalidOperationException("Watchdog:ProbeUrls is empty");
+            if (urls.FirstOrDefault(u => !IsHttpUrl(u)) is { } invalid)
+                throw new InvalidOperationException($"Watchdog:ProbeUrls must be http or https URLs, not '{invalid}'");
 
             var results = await Task.WhenAll(urls.Select(async url =>
             {

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Middleware.APM;
@@ -226,15 +227,22 @@ namespace splitzy_dotnet.Application
                             ctx.Exception.Message);
                         return Task.CompletedTask;
                     },
-                    OnTokenValidated = ctx =>
+                    OnTokenValidated = async ctx =>
                     {
+                        var services = ctx.HttpContext.RequestServices;
+                        if (await SessionRevocation.IsRevokedAsync(ctx.Principal!, services.GetRequiredService<SplitzyContext>(),
+                                services.GetRequiredService<IMemoryCache>()))
+                        {
+                            ctx.Fail("The session was revoked");
+                            return;
+                        }
+
                         var userId = ctx.Principal?.FindFirstValue(ClaimTypes.NameIdentifier)
                                   ?? ctx.Principal?.FindFirstValue("sub")
                                   ?? "unknown";
                         Log.Debug("JWT token validated for UserId={UserId} on {RequestPath}",
                             userId,
                             ctx.HttpContext.Request.Path);
-                        return Task.CompletedTask;
                     }
                 };
             });
