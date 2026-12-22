@@ -553,14 +553,15 @@ namespace spllitzy_dotnet_tests
             new(KeyA, null), new(KeyA, new string('b', 31)), new(KeyA, "otp-secret"), new(KeyA, KeyA)
         ];
 
-        private static IServiceCollection Configure(string environment, string? jwtKey, string? otpKey)
+        private static IServiceCollection Configure(string environment, string? jwtKey, string? otpKey, string? inviteKey = null)
         {
             var services = new ServiceCollection();
             services.AddLogging();
             var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["App:FrontendBaseUrl"] = "https://example.com",
-                ["Jwt:Key"] = jwtKey, ["Jwt:Issuer"] = "iss", ["Jwt:Audience"] = "aud", ["OtpJwt:Key"] = otpKey
+                ["Jwt:Key"] = jwtKey, ["Jwt:Issuer"] = "iss", ["Jwt:Audience"] = "aud", ["OtpJwt:Key"] = otpKey,
+                ["InviteLinks:Key"] = inviteKey
             }).Build();
             new Startup(config, Mock.Of<IWebHostEnvironment>(e => e.EnvironmentName == environment)).ConfigureServices(services);
             return services;
@@ -574,6 +575,19 @@ namespace spllitzy_dotnet_tests
             foreach (var key in new[] { jwtKey, otpKey }.Where(k => !string.IsNullOrWhiteSpace(k)))
                 Assert.That(error.Message, Does.Not.Contain(key!), "the key itself is never shown");
             Assert.That(() => Configure("Development", jwtKey, otpKey), Throws.Nothing);
+        }
+
+        [Test] // #237 review: optional, but not weak or shared
+        public void Startup_ChecksTheKeyOfInviteLinks_OnlyWhenItIsSet()
+        {
+            foreach (var key in new[] { new string('c', 31), "   ", KeyA, KeyB })
+            {
+                var error = Assert.Throws<InvalidOperationException>(() => Configure("Production", KeyA, KeyB, key));
+                Assert.That(error!.Message, Does.StartWith("InviteLinks:Key").And.Not.Contain(key));
+                Assert.That(() => Configure("Development", KeyA, KeyB, key), Throws.Nothing);
+            }
+            foreach (var key in new[] { null, "", new string('c', 32) })
+                Assert.That(() => Configure("Production", KeyA, KeyB, key), Throws.Nothing);
         }
 
         [Test]

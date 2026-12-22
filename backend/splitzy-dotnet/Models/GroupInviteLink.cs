@@ -1,15 +1,15 @@
 namespace splitzy_dotnet.Models;
 
 /// <summary>
-/// A link that lets anyone who has it join the group. At most one per group is active (not revoked). The token itself is
-/// never stored: only its hash, which finds the link.
+/// The group's invite link: anyone who has it can join. One row per group; a reset overwrites it, so old tokens match
+/// nothing. The token itself is never stored: only its hash, which finds the link.
 /// </summary>
 public class GroupInviteLink
 {
-    /// <summary>128 random bits. With the server's key it gives the token, so members can be shown the link again.</summary>
-    public Guid Id { get; set; }
-
     public int GroupId { get; set; }
+
+    /// <summary>128 random bits. With the server's key it gives the token, so members can be shown the link again.</summary>
+    public Guid LinkId { get; set; }
 
     public string TokenHash { get; set; } = null!;
 
@@ -25,8 +25,8 @@ public class GroupInviteLink
 
     public int UseCount { get; set; }
 
-    /// <summary>When the link was reset or disabled; null while it works.</summary>
-    public DateTime? RevokedAt { get; set; }
+    /// <summary>Set while the link is turned off; a reset clears it.</summary>
+    public DateTime? DisabledAt { get; set; }
 
     public virtual Group Group { get; set; } = null!;
 }

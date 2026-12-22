@@ -18,7 +18,8 @@ export function clearPendingInvite(): void {
 export function pendingInviteToken(): string | null {
   try {
     const { token, at } = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    if (isInviteToken(token) && Date.now() - at < MAX_AGE_MS) return token;
+    const age = Date.now() - at; // NaN without a time, negative when the clock was changed
+    if (isInviteToken(token) && age >= 0 && age < MAX_AGE_MS) return token;
   } catch { /* not ours: dropped below */ }
   clearPendingInvite();
   return null;

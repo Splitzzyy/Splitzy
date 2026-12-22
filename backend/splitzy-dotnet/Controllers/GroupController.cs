@@ -453,7 +453,24 @@ namespace splitzy_dotnet.Controllers
                     })
                     .ToListAsync();
 
-                await AddMissingNamesAsync(userNameMap, expenses.Select(e => e.PaidByUserId).Concat(balances.Keys));
+                // Settlement Details
+                var settlements = await _context.Settlements
+                    .AsNoTracking()
+                    .Where(s => s.GroupId == groupId)
+                    .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
+                    .Page(limit, offset)
+                    .Select(s => new
+                    {
+                        SettlementId = s.Id,
+                        PaidByUserId = s.PaidBy,
+                        PaidToUserId = s.PaidTo,
+                        Amount = Math.Round(s.Amount, 2),
+                        s.CreatedAt
+                    })
+                    .ToListAsync();
+
+                await AddMissingNamesAsync(userNameMap, expenses.Select(e => e.PaidByUserId).Concat(balances.Keys)
+                    .Concat(settlements.SelectMany(s => new[] { s.PaidByUserId, s.PaidToUserId })));
 
                 // What the caller paid minus their share: positive means they lent, negative means they owe
                 var expenseList = expenses.Select(e => new
@@ -480,24 +497,6 @@ namespace splitzy_dotnet.Controllers
                 var groupBalance = balances.Values
                     .Where(v => v > 0)
                     .Sum(v => v);
-
-                // Settlement Details
-                var settlements = await _context.Settlements
-                    .AsNoTracking()
-                    .Where(s => s.GroupId == groupId)
-                    .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
-                    .Page(limit, offset)
-                    .Select(s => new
-                    {
-                        SettlementId = s.Id,
-                        PaidByUserId = s.PaidBy,
-                        PaidToUserId = s.PaidTo,
-                        Amount = Math.Round(s.Amount, 2),
-                        s.CreatedAt
-                    })
-                    .ToListAsync();
-
-                await AddMissingNamesAsync(userNameMap, settlements.SelectMany(s => new[] { s.PaidByUserId, s.PaidToUserId }));
 
                 var settlementList = settlements.Select(s => new
                 {
@@ -606,19 +605,25 @@ namespace splitzy_dotnet.Controllers
                     // Get existing members to avoid duplicates
                     var existingMembers = await _context.GroupMembers
                         .Where(gm => gm.GroupId == groupId)
-                        .Select(gm => gm.UserId)
+                        .Select(gm => new { gm.UserId, gm.User.Email })
                         .ToListAsync();
+
+                    // The caller may have been removed while waiting for the lock
+                    if (existingMembers.All(m => m.UserId != userId))
+                        return Forbid();
+
+                    // Before unknown emails become users
+                    var added = requestedEmails.Except(existingMembers.Select(m => m.Email)).Count();
+                    if (added > 0 && existingMembers.Count + added > Group.MaxMembers)
+                        return BadRequest($"A group can have at most {Group.MaxMembers} members.");
 
                     // Unknown emails become placeholder users
                     var newUsers = (await ResolveOrCreateUsersAsync(requestedEmails))
-                        .Where(u => !existingMembers.Contains(u.UserId))
+                        .Where(u => existingMembers.All(m => m.UserId != u.UserId))
                         .ToList();
 
                     if (!newUsers.Any())
                         return BadRequest("All provided users are already members of this group.");
-
-                    if (existingMembers.Count + newUsers.Count > Group.MaxMembers)
-                        return BadRequest($"A group can have at most {Group.MaxMembers} members.");
 
                     _context.GroupMembers.AddRange(newUsers.Select(u => new GroupMember
                     {

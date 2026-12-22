@@ -1,4 +1,5 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, DestroyRef, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { LoaderComponent } from '../loader/loader.component';
 import { SplitzService } from '../services/splitz.service';
@@ -19,6 +20,8 @@ export class JoinGroupComponent implements OnInit {
   joining = false;
   token = '';
   readonly isAndroid = /Android/i.test(navigator.userAgent);
+
+  private readonly destroyRef = inject(DestroyRef);
 
   constructor(private route: ActivatedRoute, private router: Router, private splitzService: SplitzService) { }
 
@@ -42,7 +45,7 @@ export class JoinGroupComponent implements OnInit {
   loadPreview(): void {
     if (this.offline()) return;
     this.state = 'loading';
-    this.splitzService.previewInvite(this.token).subscribe({
+    this.splitzService.previewInvite(this.token).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: preview => {
         clearPendingInvite();
         this.preview = preview;
@@ -58,7 +61,7 @@ export class JoinGroupComponent implements OnInit {
     this.splitzService.joinGroup(this.token).subscribe({
       next: joined => {
         this.splitzService.show(`You joined ${joined.groupName}`, 'success');
-        this.openGroup(joined.groupId);
+        if (!this.destroyRef.destroyed) this.openGroup(joined.groupId); // not if they went elsewhere meanwhile
       },
       error: error => {
         this.joining = false;

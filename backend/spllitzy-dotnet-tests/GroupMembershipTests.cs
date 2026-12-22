@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -56,8 +57,9 @@ namespace spllitzy_dotnet_tests
         [TearDown]
         public void TearDown() => _db.Dispose();
 
-        public static ISplitzyConfig Config(string jwtKey = "0123456789012345678901234567890123456789") =>
+        public static ISplitzyConfig Config(string jwtKey = "0123456789012345678901234567890123456789", string? inviteKey = null) =>
             Mock.Of<ISplitzyConfig>(c => c.Jwt == new JwtSettings { Key = jwtKey } &&
+                                         c.InviteLinks == new InviteLinkSettings { Key = inviteKey } &&
                                          c.App == new AppSettings { FrontendBaseUrl = "https://splitzy.test/" });
 
         private T As<T>(T controller, User caller) where T : ControllerBase
@@ -66,7 +68,8 @@ namespace spllitzy_dotnet_tests
             return controller;
         }
 
-        private GroupMembershipController Membership(User caller) => As(new GroupMembershipController(_db, _log, Config()), caller);
+        private GroupMembershipController Membership(User caller, ISplitzyConfig? config = null) =>
+            As(new GroupMembershipController(_db, _log, config ?? Config()), caller);
 
         private GroupController Groups(User caller) =>
             As(new GroupController(_db, NullLogger<GroupController>.Instance, Mock.Of<IMessageProducer>()), caller);
@@ -117,20 +120,69 @@ namespace spllitzy_dotnet_tests
             Assert.That(await LinkAsync(_bob), Is.EqualTo(token));
             var stored = await _db.GroupInviteLinks.SingleAsync();
             Assert.That(stored.TokenHash, Is.EqualTo(JWTService.HashToken(token)));
-            Assert.That(JsonSerializer.Serialize(new { stored.Id, stored.TokenHash }), Does.Not.Contain(token));
+            Assert.That(JsonSerializer.Serialize(new { stored.LinkId, stored.TokenHash }), Does.Not.Contain(token));
         }
 
         [Test]
-        public async Task InviteLink_NeedsTheServersKey_AndIsReplacedWhenTheKeyChanges()
+        public async Task InviteLink_NeedsTheServersKey_AndIsReplacedWhenTheKeyChanges_KeepingItsLimits()
         {
             var old = await LinkAsync(_ann);
+            var link = await _db.GroupInviteLinks.SingleAsync();
+            var expires = DateTime.UtcNow.AddDays(1);
+            (link.ExpiresAt, link.MaxUses, link.UseCount) = (expires, 5, 3);
+            await _db.SaveChangesAsync();
+            var changed = Config(new string('x', 40));
 
-            var other = As(new GroupMembershipController(_db, _log, Config(new string('x', 40))), _bob);
-            var token = Read(await other.GetInviteLink(_trip.GroupId)).Body.GetProperty("Token").GetString()!;
+            Assert.That(Read(await Membership(_cara, changed).PreviewInvite(new InviteTokenRequest { Token = old })).Status, Is.EqualTo(200),
+                "a shared link works until a member asks for the link again");
+            var token = Read(await Membership(_bob, changed).GetInviteLink(_trip.GroupId)).Body.GetProperty("Token").GetString()!;
 
             Assert.That(token, Is.Not.EqualTo(old));
+            Assert.That((link.ExpiresAt, link.MaxUses, link.UseCount), Is.EqualTo(((DateTime?)expires, (int?)5, 3)));
+            Assert.That(_log.Lines.Single(), Does.Contain("replaced").And.Not.Contain(token).And.Not.Contain(old));
             Assert.That(StatusAndCode(await Join(_cara, old)), Is.EqualTo((404, "LINK_INVALID")));
             Assert.That(StatusAndCode(await Join(_cara, token)), Is.EqualTo((200, (string?)null)));
+        }
+
+        [Test]
+        public async Task InviteLink_WithItsOwnKey_SurvivesAChangeOfTheJwtKey()
+        {
+            async Task<string?> TokenWith(ISplitzyConfig config) =>
+                Read(await Membership(_ann, config).GetInviteLink(_trip.GroupId)).Body.GetProperty("Token").GetString();
+            var key = new string('i', 40);
+
+            var token = await TokenWith(Config(new string('a', 40), key));
+
+            Assert.That(await TokenWith(Config(new string('b', 40), key)), Is.EqualTo(token));
+            Assert.That(await TokenWith(Config(new string('b', 40), new string('j', 40))), Is.Not.EqualTo(token));
+        }
+
+        [Test]
+        public async Task ResettingOften_KeepsOneRow_AndStartsWithoutLimits()
+        {
+            await LinkAsync(_ann);
+            var link = await _db.GroupInviteLinks.SingleAsync();
+            (link.ExpiresAt, link.MaxUses, link.UseCount) = (DateTime.UtcNow.AddDays(-1), 1, 1);
+            await _db.SaveChangesAsync();
+
+            for (var i = 0; i < 5; i++)
+                await Membership(_ann).ResetInviteLink(_trip.GroupId);
+
+            link = await _db.GroupInviteLinks.SingleAsync();
+            Assert.That((link.ExpiresAt, link.MaxUses, link.UseCount), Is.EqualTo(((DateTime?)null, (int?)null, 0)));
+        }
+
+        [TestCase("abcdefghijklmnopqrs_-1", true)]
+        [TestCase("abcdefghijklmnopqrs_-", false)]
+        [TestCase("abcdefghijklmnopqrs_-12", false)]
+        [TestCase("abcdefghijklmnopqrs_-1\n", false)]
+        [TestCase("abcdefghijklmnopqrs/+1", false)]
+        [TestCase("", false)]
+        [TestCase(null, false)]
+        public void Token_MustHaveTheFormatTheServerIssues(string? token, bool valid)
+        {
+            var request = new InviteTokenRequest { Token = token! };
+            Assert.That(Validator.TryValidateObject(request, new ValidationContext(request), null, validateAllProperties: true), Is.EqualTo(valid));
         }
 
         [Test]
@@ -285,9 +337,13 @@ namespace spllitzy_dotnet_tests
 
             var two = await Groups(_ann).AddUsersToGroup(_trip.GroupId, new AddUsersToGroupRequest { UserEmails = ["cara@x.in", "new@x.in"] });
             Assert.That((two as BadRequestObjectResult)?.Value, Is.EqualTo("A group can have at most 100 members."));
+            Assert.That(_db.ChangeTracker.Entries<User>().Any(e => e.State == EntityState.Added), Is.False, "refused before new@x.in becomes a user");
 
             var one = await Groups(_ann).AddUsersToGroup(_trip.GroupId, new AddUsersToGroupRequest { UserEmails = ["cara@x.in"] });
             Assert.That(one, Is.InstanceOf<OkObjectResult>());
+
+            var again = await Groups(_ann).AddUsersToGroup(_trip.GroupId, new AddUsersToGroupRequest { UserEmails = ["cara@x.in"] });
+            Assert.That((again as BadRequestObjectResult)?.Value, Is.EqualTo("All provided users are already members of this group."), "also when full");
         }
 
         [Test]

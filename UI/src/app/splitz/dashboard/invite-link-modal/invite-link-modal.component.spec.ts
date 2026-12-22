@@ -98,6 +98,13 @@ describe('InviteLinkModalComponent', () => {
     expect(text()).not.toContain('Create a new link');
   });
 
+  it('drops an answer that comes after closing', () => {
+    open();
+    const request = http.expectOne(API);
+    fixture.destroy();
+    expect(request.cancelled).toBeTrue();
+  });
+
   it('shows the reason of a refusal', () => {
     open();
     http.expectOne(API).flush({ success: false, code: 'NOT_ALLOWED', message: 'You are not in this group.' }, { status: 403, statusText: 'Forbidden' });

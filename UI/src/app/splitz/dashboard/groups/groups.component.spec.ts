@@ -61,6 +61,7 @@ describe('GroupsComponent', () => {
     expect(removeButtons()).toEqual(['Remove Bob <b>']);
     expect(text()).toContain('Invite via link');
     expect(text()).not.toContain('Leave this group');
+    expect(text()).not.toContain('Leave Group');
   });
 
   it('lets other members leave, but not remove anyone', () => {
@@ -68,6 +69,7 @@ describe('GroupsComponent', () => {
     expect(removeButtons()).toEqual([]);
     expect(text()).toContain('Invite via link');
     expect(text()).toContain('Leave this group');
+    expect(text()).toContain('Leave Group'); // desktop header
   });
 
   it('offers none of it with an older API', () => {
@@ -100,6 +102,27 @@ describe('GroupsComponent', () => {
     expect(show.calls.mostRecent().args.slice(0, 2)).toEqual(['You owe ₹50.00 in this group. Settle up first.', 'error']);
     expect(navigate).not.toHaveBeenCalled();
     expect(component.showConfirmModal).toBeFalse();
+  });
+
+  it('does not pull someone back who left the page before the answer', () => {
+    const show = spyOn(TestBed.inject(SplitzService), 'show');
+    const navigate = spyOn(TestBed.inject(Router), 'navigate');
+    showMembers(false);
+    component.openLeaveGroupModal();
+    component.onConfirmDelete();
+    const request = TestBed.inject(HttpTestingController).expectOne(`${API}/leave`);
+    fixture.destroy();
+    request.flush({ success: true });
+    expect(show).toHaveBeenCalledOnceWith('You left the group', 'success');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('shows names as text in the delete dialogs too', () => {
+    component.groupData = { id: 1, name: `<a href='x'>Trip</a>`, balance: 0 };
+    component.openDeleteGroupModal();
+    expect(component.confirmModalConfig.message).toContain('&#60;a href=&#39;x&#39;&#62;Trip');
+    component.openDeleteExpenseModal(5, '<a href="x">Dinner</a>');
+    expect(component.confirmModalConfig.message).not.toContain('<a');
   });
 
   it('removes a member and reloads the group; the name is shown as text', () => {

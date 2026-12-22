@@ -332,9 +332,9 @@ namespace splitzy_dotnet.Migrations
 
             modelBuilder.Entity("splitzy_dotnet.Models.GroupInviteLink", b =>
                 {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
+                    b.Property<int>("GroupId")
+                        .HasColumnType("integer")
+                        .HasColumnName("group_id");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -344,21 +344,21 @@ namespace splitzy_dotnet.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("created_by");
 
+                    b.Property<DateTime?>("DisabledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("disabled_at");
+
                     b.Property<DateTime?>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
 
-                    b.Property<int>("GroupId")
-                        .HasColumnType("integer")
-                        .HasColumnName("group_id");
+                    b.Property<Guid>("LinkId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("link_id");
 
                     b.Property<int?>("MaxUses")
                         .HasColumnType("integer")
                         .HasColumnName("max_uses");
-
-                    b.Property<DateTime?>("RevokedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("revoked_at");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
@@ -370,21 +370,20 @@ namespace splitzy_dotnet.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("use_count");
 
-                    b.HasKey("Id")
+                    b.HasKey("GroupId")
                         .HasName("group_invite_links_pkey");
-
-                    b.HasIndex(new[] { "GroupId" }, "group_invite_links_active_group_id_key")
-                        .IsUnique()
-                        .HasFilter("revoked_at IS NULL");
 
                     b.HasIndex(new[] { "TokenHash" }, "group_invite_links_token_hash_key")
                         .IsUnique();
 
                     b.HasIndex(new[] { "CreatedByUserId" }, "ix_group_invite_links_created_by");
 
-                    b.HasIndex(new[] { "GroupId" }, "ix_group_invite_links_group_id");
+                    b.ToTable("group_invite_links", null, t =>
+                        {
+                            t.HasCheckConstraint("group_invite_links_max_uses_positive", "max_uses > 0");
 
-                    b.ToTable("group_invite_links", (string)null);
+                            t.HasCheckConstraint("group_invite_links_use_count_not_negative", "use_count >= 0");
+                        });
                 });
 
             modelBuilder.Entity("splitzy_dotnet.Models.GroupMember", b =>
@@ -823,8 +822,8 @@ namespace splitzy_dotnet.Migrations
                         .HasConstraintName("group_invite_links_created_by_fkey");
 
                     b.HasOne("splitzy_dotnet.Models.Group", "Group")
-                        .WithMany()
-                        .HasForeignKey("GroupId")
+                        .WithOne()
+                        .HasForeignKey("splitzy_dotnet.Models.GroupInviteLink", "GroupId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("group_invite_links_group_id_fkey");

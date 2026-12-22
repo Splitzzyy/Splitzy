@@ -101,6 +101,17 @@ describe('JoinGroupComponent', () => {
     expect(text()).toContain('no longer valid');
   });
 
+  it('does not open the group when the page was left while joining', () => {
+    open();
+    showPreview();
+    text();
+    click('Join group');
+    const join = http.expectOne(API);
+    fixture.destroy();
+    join.flush({ groupId: 3, groupName: 'Trip', alreadyMember: false });
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it('keeps the invite and offers another try when the API cannot be reached', () => {
     open();
     http.expectOne(`${API}/preview`).error(new ProgressEvent('error'));

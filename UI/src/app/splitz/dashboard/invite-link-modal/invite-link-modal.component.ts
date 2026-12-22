@@ -1,4 +1,5 @@
-import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Input, OnInit, Output, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable } from 'rxjs';
 import { SplitzService } from '../../services/splitz.service';
 import { InviteLink } from '../../splitz.model';
@@ -19,6 +20,8 @@ export class InviteLinkModalComponent implements OnInit {
   errorMessage = '';
   confirming: 'reset' | 'disable' | null = null;
   readonly canShare = typeof navigator.share === 'function';
+
+  private readonly destroyRef = inject(DestroyRef);
 
   constructor(private splitzService: SplitzService) { }
 
@@ -57,7 +60,7 @@ export class InviteLinkModalComponent implements OnInit {
       return;
     }
     this.busy = true;
-    request.subscribe({
+    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: link => {
         this.link = link;
         this.busy = false;

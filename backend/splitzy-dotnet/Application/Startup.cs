@@ -63,9 +63,10 @@ namespace splitzy_dotnet.Application
 
         /// <summary>
         /// Stops the start when a signing key is missing, a placeholder or shorter than HS256 needs (32 bytes), or when
-        /// both keys are the same (a password-reset token must not be signed like an access token).
+        /// both keys are the same (a password-reset token must not be signed like an access token). The key of invite
+        /// links is optional, but follows the same rules when it is set.
         /// </summary>
-        public static void ValidateSigningKeys(string? jwtKey, string? otpJwtKey)
+        public static void ValidateSigningKeys(string? jwtKey, string? otpJwtKey, string? inviteLinksKey = null)
         {
             // The placeholders in appsettings.json are shorter than 32 bytes, so the length check covers them
             static bool Usable(string? key) => !string.IsNullOrWhiteSpace(key) && Encoding.UTF8.GetByteCount(key) >= 32;
@@ -73,6 +74,10 @@ namespace splitzy_dotnet.Application
             if (!Usable(jwtKey) || !Usable(otpJwtKey) || jwtKey == otpJwtKey)
                 throw new InvalidOperationException(
                     "Jwt:Key and OtpJwt:Key must both be set to different secrets of at least 32 bytes.");
+
+            if (!string.IsNullOrEmpty(inviteLinksKey) && (!Usable(inviteLinksKey) || inviteLinksKey == jwtKey || inviteLinksKey == otpJwtKey))
+                throw new InvalidOperationException(
+                    "InviteLinks:Key must be a secret of at least 32 bytes that differs from Jwt:Key and OtpJwt:Key, or not be set.");
         }
 
         /// <summary>The client's correlation id when it is short and plain enough to log and echo, else a new one.</summary>
@@ -142,7 +147,7 @@ namespace splitzy_dotnet.Application
         public void ConfigureServices(IServiceCollection services)
         {
             if (!_env.IsDevelopment())
-                ValidateSigningKeys(_config["Jwt:Key"], _config["OtpJwt:Key"]);
+                ValidateSigningKeys(_config["Jwt:Key"], _config["OtpJwt:Key"], _config["InviteLinks:Key"]);
 
             services.AddControllers();
             services.AddMemoryCache();
@@ -164,6 +169,7 @@ namespace splitzy_dotnet.Application
             services.Configure<GoogleSettings>(_config.GetSection("Google"));
             services.Configure<JwtSettings>(_config.GetSection("Jwt"));
             services.Configure<OtpJwtSettings>(_config.GetSection("OtpJwt"));
+            services.Configure<InviteLinkSettings>(_config.GetSection("InviteLinks"));
             services.Configure<EmailSettings>(_config.GetSection("Email"));
             services.Configure<MessagingSettings>(_config.GetSection("MessagingService"));
             services.Configure<AppSettings>(_config.GetSection("App"));
@@ -462,6 +468,9 @@ namespace splitzy_dotnet.Application
 
             app.MapHealthChecks("/health").DisableRateLimiting();
             app.MapControllers();
+
+            if (string.IsNullOrEmpty(_config["InviteLinks:Key"]))
+                app.Logger.LogWarning("InviteLinks:Key is not set: group invite links are made with Jwt:Key, so changing that key replaces them");
 
             // ============================
             // 7. Auto DB Migration

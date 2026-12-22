@@ -15,7 +15,8 @@ namespace splitzy_dotnet.Controllers
 {
     /// <summary>
     /// #236: joining a group with an invite link, leaving it and removing members. Refusals are
-    /// <c>{ success: false, code, message }</c>. Every write runs under the group lock, like the expense writes.
+    /// <c>{ success: false, code, message }</c>. Every write runs under the group lock, like the expense writes. Membership is
+    /// checked before it, so outsiders can't hold up a group, and again under it.
     /// </summary>
     [Authorize]
     [EnableRateLimiting("per-user")]
@@ -45,6 +46,9 @@ namespace splitzy_dotnet.Controllers
         public async Task<IActionResult> GetInviteLink(int groupId)
         {
             int userId = HttpContext.GetCurrentUserId();
+            if (await FindMembersGroupAsync(groupId, userId) == null)
+                return NotAMember();
+
             using var tx = await _context.Database.BeginTransactionAsync();
             await _context.LockGroupAsync(groupId); // two first calls at once must not create two links
 
@@ -52,45 +56,40 @@ namespace splitzy_dotnet.Controllers
             if (group == null)
                 return NotAMember();
 
-            var link = await ActiveLinkAsync(groupId);
-            if (link == null && await _context.GroupInviteLinks.AnyAsync(l => l.GroupId == groupId))
-                return Ok(LinkResponse(group, userId, null));
-
-            // The hash differs once Jwt:Key was changed: the old link can't be shown any more, so replace it
-            if (link == null || JWTService.HashToken(TokenFor(link.Id)) != link.TokenHash)
+            var link = await _context.GroupInviteLinks.FirstOrDefaultAsync(l => l.GroupId == groupId);
+            if (link == null)
+                link = AddLink(groupId, userId);
+            else if (link.DisabledAt == null && JWTService.HashToken(TokenFor(link.LinkId)) != link.TokenHash)
             {
-                link = await ReplaceLinkAsync(groupId, userId, link);
-                await tx.CommitAsync();
+                // Made with another key: it still works, but can't be shown any more. Its limits stay.
+                SetNewToken(link);
+                _logger.LogWarning("Invite link of group {GroupId} replaced: the key for invite links has changed", groupId);
             }
+            await _context.SaveChangesAsync();
+            await tx.CommitAsync();
 
             return Ok(LinkResponse(group, userId, link));
         }
 
         /// <summary>Makes a new link; the old one stops working. Also turns a disabled link back on.</summary>
         [HttpPost("{groupId:int}/invite-link/reset")]
-        public async Task<IActionResult> ResetInviteLink(int groupId)
+        public Task<IActionResult> ResetInviteLink(int groupId) => ManageLinkAsync(groupId, "reset", (link, userId) =>
         {
-            int userId = HttpContext.GetCurrentUserId();
-            using var tx = await _context.Database.BeginTransactionAsync();
-            await _context.LockGroupAsync(groupId);
-
-            var group = await FindMembersGroupAsync(groupId, userId);
-            if (group == null)
-                return NotAMember();
-            if (!group.InviteLinkCanBeManagedBy(userId))
-                return OnlyTheCreator("reset the invite link");
-
-            var link = await ReplaceLinkAsync(groupId, userId, await ActiveLinkAsync(groupId));
-            await tx.CommitAsync();
-            _logger.LogInformation("Invite link of group {GroupId} reset by {UserId}", groupId, userId);
-
-            return Ok(LinkResponse(group, userId, link));
-        }
+            SetNewToken(link);
+            (link.CreatedByUserId, link.CreatedAt) = (userId, DateTime.UtcNow);
+            (link.ExpiresAt, link.MaxUses, link.UseCount, link.DisabledAt) = (null, null, 0, null);
+        });
 
         [HttpDelete("{groupId:int}/invite-link")]
-        public async Task<IActionResult> DisableInviteLink(int groupId)
+        public Task<IActionResult> DisableInviteLink(int groupId) =>
+            ManageLinkAsync(groupId, "disable", (link, _) => link.DisabledAt ??= DateTime.UtcNow);
+
+        private async Task<IActionResult> ManageLinkAsync(int groupId, string what, Action<GroupInviteLink, int> change)
         {
             int userId = HttpContext.GetCurrentUserId();
+            if (await FindMembersGroupAsync(groupId, userId) == null)
+                return NotAMember();
+
             using var tx = await _context.Database.BeginTransactionAsync();
             await _context.LockGroupAsync(groupId);
 
@@ -98,19 +97,16 @@ namespace splitzy_dotnet.Controllers
             if (group == null)
                 return NotAMember();
             if (!group.InviteLinkCanBeManagedBy(userId))
-                return OnlyTheCreator("disable the invite link");
+                return OnlyTheCreator($"{what} the invite link");
 
-            // Without any link yet, make one to disable: otherwise the next member to ask would create a working one
-            var link = await ActiveLinkAsync(groupId);
-            if (link == null && !await _context.GroupInviteLinks.AnyAsync(l => l.GroupId == groupId))
-                link = await ReplaceLinkAsync(groupId, userId, null);
-            if (link != null)
-                link.RevokedAt = DateTime.UtcNow;
+            // Disabling before the first link exists creates it too, so nobody else can turn it on by asking for it
+            var link = await _context.GroupInviteLinks.FirstOrDefaultAsync(l => l.GroupId == groupId) ?? AddLink(groupId, userId);
+            change(link, userId);
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
-            _logger.LogInformation("Invite link of group {GroupId} disabled by {UserId}", groupId, userId);
+            _logger.LogInformation("Invite link of group {GroupId}: {Change} by {UserId}", groupId, what, userId);
 
-            return Ok(LinkResponse(group, userId, null));
+            return Ok(LinkResponse(group, userId, link));
         }
 
         // ---------- joining ----------
@@ -124,10 +120,11 @@ namespace splitzy_dotnet.Controllers
 
             var found = await _context.GroupInviteLinks
                 .AsNoTracking()
-                .Where(l => l.TokenHash == hash && l.RevokedAt == null)
+                .Where(l => l.TokenHash == hash && l.DisabledAt == null)
                 .Select(l => new
                 {
-                    Link = l,
+                    // Only the columns needed
+                    Link = new GroupInviteLink { GroupId = l.GroupId, ExpiresAt = l.ExpiresAt, MaxUses = l.MaxUses, UseCount = l.UseCount },
                     l.Group.Name,
                     Creator = _context.Users.Where(u => u.UserId == l.Group.CreatedByUserId).Select(u => u.Name).FirstOrDefault(),
                     MemberCount = _context.GroupMembers.Count(gm => gm.GroupId == l.GroupId),
@@ -158,7 +155,7 @@ namespace splitzy_dotnet.Controllers
             var hash = JWTService.HashToken(request.Token);
 
             var groupId = await _context.GroupInviteLinks
-                .Where(l => l.TokenHash == hash && l.RevokedAt == null)
+                .Where(l => l.TokenHash == hash && l.DisabledAt == null)
                 .Select(l => (int?)l.GroupId)
                 .FirstOrDefaultAsync();
             if (groupId == null)
@@ -170,7 +167,7 @@ namespace splitzy_dotnet.Controllers
             // Read under the lock: the link may just have been reset, or the last place taken
             var link = await _context.GroupInviteLinks
                 .Include(l => l.Group)
-                .FirstOrDefaultAsync(l => l.TokenHash == hash && l.RevokedAt == null);
+                .FirstOrDefaultAsync(l => l.TokenHash == hash && l.DisabledAt == null);
             if (link == null)
                 return InvalidLink();
 
@@ -211,6 +208,9 @@ namespace splitzy_dotnet.Controllers
         private async Task<IActionResult> EndMembershipAsync(int groupId, int memberId, bool byCreator = false)
         {
             int callerId = HttpContext.GetCurrentUserId();
+            if (await FindMembersGroupAsync(groupId, callerId) == null)
+                return NotAMember();
+
             using var tx = await _context.Database.BeginTransactionAsync();
 
             // Expenses and settlements take the same lock, so the balance below can't change before the commit
@@ -271,30 +271,18 @@ namespace splitzy_dotnet.Controllers
             _context.Groups.AsNoTracking()
                 .FirstOrDefaultAsync(g => g.GroupId == groupId && g.GroupMembers.Any(gm => gm.UserId == userId));
 
-        private Task<GroupInviteLink?> ActiveLinkAsync(int groupId) =>
-            _context.GroupInviteLinks.FirstOrDefaultAsync(l => l.GroupId == groupId && l.RevokedAt == null);
-
-        /// <summary>Revokes the active link, if any, and adds a new one. Call under the group lock.</summary>
-        private async Task<GroupInviteLink> ReplaceLinkAsync(int groupId, int userId, GroupInviteLink? active)
+        private GroupInviteLink AddLink(int groupId, int userId)
         {
-            if (active != null)
-            {
-                active.RevokedAt = DateTime.UtcNow;
-                await _context.SaveChangesAsync(); // before the insert: the index allows one active link per group
-            }
-
-            var id = new Guid(RandomNumberGenerator.GetBytes(16));
-            var link = new GroupInviteLink
-            {
-                Id = id,
-                GroupId = groupId,
-                TokenHash = JWTService.HashToken(TokenFor(id)),
-                CreatedByUserId = userId,
-                CreatedAt = DateTime.UtcNow
-            };
+            var link = new GroupInviteLink { GroupId = groupId, CreatedByUserId = userId, CreatedAt = DateTime.UtcNow };
+            SetNewToken(link);
             _context.GroupInviteLinks.Add(link);
-            await _context.SaveChangesAsync();
             return link;
+        }
+
+        private void SetNewToken(GroupInviteLink link)
+        {
+            link.LinkId = new Guid(RandomNumberGenerator.GetBytes(16));
+            link.TokenHash = JWTService.HashToken(TokenFor(link.LinkId));
         }
 
         /// <summary>
@@ -303,11 +291,12 @@ namespace splitzy_dotnet.Controllers
         /// </summary>
         private string TokenFor(Guid linkId) =>
             Base64Url.EncodeToString(HMACSHA256.HashData(
-                Encoding.UTF8.GetBytes(_config.Jwt.Key), Encoding.UTF8.GetBytes($"group-invite:{linkId:N}")).AsSpan(0, 16));
+                Encoding.UTF8.GetBytes(string.IsNullOrEmpty(_config.InviteLinks.Key) ? _config.Jwt.Key : _config.InviteLinks.Key),
+                Encoding.UTF8.GetBytes($"group-invite:{linkId:N}")).AsSpan(0, 16));
 
-        private object LinkResponse(Group group, int userId, GroupInviteLink? link)
+        private object LinkResponse(Group group, int userId, GroupInviteLink link)
         {
-            var token = link == null ? null : TokenFor(link.Id);
+            var token = link.DisabledAt == null ? TokenFor(link.LinkId) : null;
             return new
             {
                 Enabled = token != null,

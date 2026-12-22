@@ -1,4 +1,4 @@
-import { Component, OnInit, HostListener } from '@angular/core';
+import { Component, OnDestroy, OnInit, HostListener } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { CommonModule, Location } from '@angular/common';
 import { SplitzService } from '../../services/splitz.service';
@@ -12,7 +12,7 @@ import { ConfirmationModalComponent } from '../confirmation-modal/confirmation-m
 import { apiErrorMessage } from '../../utils/api-error.util';
 
 /** Names go into the confirmation modal's HTML; people joining by link choose their own. */
-const escapeHtml = (text = '') => text.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+const escapeHtml = (text = '') => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 export interface Group {
   id: number;
@@ -46,7 +46,7 @@ export interface MonthlyChartData {
   templateUrl: './groups.component.html',
   styleUrls: ['./groups.component.css']
 })
-export class GroupsComponent implements OnInit {
+export class GroupsComponent implements OnInit, OnDestroy {
   groupId: number = 0;
   groupData: Group | null = null;
   activeTab: string = 'expenses'; // Default active tab
@@ -85,6 +85,8 @@ export class GroupsComponent implements OnInit {
 
   private readonly CHART_BAR_HEIGHT = 150;
 
+  private destroyed = false;
+
   constructor(
     private route: ActivatedRoute,
     private router: Router,
@@ -96,6 +98,8 @@ export class GroupsComponent implements OnInit {
     this.getDataFromRouteParams();
     this.userName = localStorage.getItem('userName');
   }
+
+  ngOnDestroy(): void { this.destroyed = true; }
 
   private getDataFromRouteParams(): void {
     this.route.params.subscribe(params => {
@@ -309,7 +313,7 @@ export class GroupsComponent implements OnInit {
   openDeleteGroupModal(): void {
     this.confirmModalConfig = {
       title: 'Delete Group',
-      message: `Are you sure you want to delete <strong>${this.groupData?.name}</strong>?<br>This action cannot be undone.`,
+      message: `Are you sure you want to delete <strong>${escapeHtml(this.groupData?.name)}</strong>?<br>This action cannot be undone.`,
       confirmText: 'Delete', cancelText: 'Cancel', isDanger: true
     };
     this.pendingDeleteAction = () => this.deleteGroup();
@@ -360,7 +364,7 @@ export class GroupsComponent implements OnInit {
     request.subscribe({
       next: () => {
         this.splitzService.show(done, 'success');
-        next();
+        if (!this.destroyed) next(); // the message matters anywhere, the navigation only here
       },
       // e.g. "You owe ₹50.00 in this group. Settle up first."
       error: (error) => this.splitzService.show(apiErrorMessage(error, 'Something went wrong. Please try again.'), 'error', 5000)
@@ -370,7 +374,7 @@ export class GroupsComponent implements OnInit {
   openDeleteExpenseModal(expenseId: number, expenseName: string): void {
     this.confirmModalConfig = {
       title: 'Delete Expense',
-      message: `Are you sure you want to delete <strong>"${expenseName}"</strong> expense?<br>This action cannot be undone.`,
+      message: `Are you sure you want to delete <strong>"${escapeHtml(expenseName)}"</strong> expense?<br>This action cannot be undone.`,
       confirmText: 'Delete', cancelText: 'Cancel', isDanger: true
     };
     this.pendingDeleteAction = () => this.deleteExpense(expenseId);

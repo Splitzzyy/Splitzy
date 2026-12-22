@@ -54,7 +54,8 @@ describe('returning to an invite after signing in (#236)', () => {
     });
   }
 
-  for (const stored of ['not json', 'null', JSON.stringify({ token: TOKEN }), JSON.stringify({ token: TOKEN, at: Date.now() - 25 * 3600 * 1000 })]) {
+  for (const stored of ['not json', 'null', JSON.stringify({ token: TOKEN }), 
+    JSON.stringify({ token: TOKEN, at: Date.now() - 25 * 3600 * 1000 }), JSON.stringify({ token: TOKEN, at: Date.now() + 3600 * 1000 })]) {
     it(`ignores an old or broken entry: ${stored.slice(0, 20)}`, () => {
       localStorage.setItem('pendingInvite', stored);
       expect(pendingInviteToken()).toBeNull();

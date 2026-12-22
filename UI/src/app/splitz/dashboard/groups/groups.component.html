@@ -94,6 +94,14 @@
           </button>
           }
 
+          @if (groupData?.canRemoveMembers === false) {
+          <button (click)="openLeaveGroupModal()"
+            class="group inline-flex items-center gap-2 px-5 py-3 backdrop-blur-xl bg-white/90 dark:bg-zinc-700/90 rounded-2xl shadow-lg border border-gray-200/50 dark:border-gray-600/50 text-sm font-bold text-red-600 dark:text-red-400 transition-all duration-300 hover:bg-white dark:hover:bg-gray-600 hover:shadow-xl active:scale-95">
+            <i class="fas fa-right-from-bracket"></i>
+            <span>Leave Group</span>
+          </button>
+          }
+
           @if (groupData?.canDelete !== false) {
           <button (click)="openDeleteGroupModal()"
             class="group inline-flex items-center gap-2 px-5 py-3 bg-gradient-to-br from-red-500 to-rose-600 dark:from-red-600 dark:to-rose-700 rounded-2xl shadow-lg shadow-red-500/40 dark:shadow-red-500/30 text-sm font-bold text-white transition-all duration-300 hover:shadow-xl hover:shadow-red-500/50 active:scale-95 hover:from-red-600 hover:to-rose-700">

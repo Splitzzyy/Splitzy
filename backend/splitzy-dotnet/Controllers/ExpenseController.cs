@@ -44,16 +44,19 @@ namespace splitzy_dotnet.Controllers
             if (dto == null)
                 return BadRequest("Invalid input");
 
-            if (!await _context.Groups.AnyAsync(g => g.GroupId == dto.GroupId))
-                return BadRequest("Invalid group");
+            // Before the lock, so outsiders can't hold up a group
+            var callerId = HttpContext.GetCurrentUserId();
+            if (!await _context.GroupMembers.AnyAsync(gm => gm.GroupId == dto.GroupId && gm.UserId == callerId))
+                return await _context.Groups.AnyAsync(g => g.GroupId == dto.GroupId) ? Forbid() : BadRequest("Invalid group");
 
             // Before reading the members: nobody may leave between that check and the new expense
             using var tx = await _context.Database.BeginTransactionAsync();
             await _context.LockGroupAsync(dto.GroupId);
 
             var memberIds = await GetMemberIdsAsync(dto.GroupId);
+            if (memberIds.Count == 0)
+                return BadRequest("Invalid group"); // deleted meanwhile
 
-            var callerId = HttpContext.GetCurrentUserId();
             if (!memberIds.Contains(callerId))
                 return Forbid();
 
