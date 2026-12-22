@@ -63,6 +63,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.splitzService.onFetchDashboardData().subscribe({
       next: data => {
         this.userName = data.userName;
+        localStorage.setItem('userName', data.userName); // the sidebar's name; Google's may differ from the profile's
         this.totalBalance = data.totalBalance;
         this.youOwe = data.youOwe;
         this.youAreOwed = data.youAreOwed;

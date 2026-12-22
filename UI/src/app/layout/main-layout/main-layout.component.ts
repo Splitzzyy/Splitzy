@@ -17,11 +17,15 @@ import { TokenRefreshService } from '../../splitz/services/token-refresh.service
 })
 export class MainLayoutComponent implements OnInit {
   userId: string | null = null;
-  userName: string | null = null;
   userEmail: string | null = null;
   token: string | null = null;
   showLoader: boolean = true;
   showProfileMenu = false;
+
+  /** Read each time, so a new name shows at once. */
+  get userName(): string | null {
+    return localStorage.getItem('userName');
+  }
 
   constructor(
     private router: Router,
@@ -32,7 +36,6 @@ export class MainLayoutComponent implements OnInit {
 
   ngOnInit(): void {
     this.userId = localStorage.getItem('userId');
-    this.userName = localStorage.getItem('userName');
     this.userEmail = localStorage.getItem('userEmail');
     this.token = this.splitzService.getToken();
     this.checkAuthStatus();
