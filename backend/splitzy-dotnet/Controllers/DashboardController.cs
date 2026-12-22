@@ -273,16 +273,21 @@ namespace splitzy_dotnet.Controllers
             }
             catch (Exception ex)
             {
-                return StatusCode(500, $"An error occurred while fetching recent activity: {ex.Message}");
+                _logger.LogError(ex, "Error occurred while fetching recent activity");
+                return StatusCode(500, "An error occurred while fetching recent activity.");
             }
         }
+
+        /// <summary>One reminder per creditor and debtor in this time.</summary>
+        public static readonly TimeSpan ReminderCooldown = IdempotentAttribute.Retention;
 
         /// <summary>
         /// Sends a reminder email to someone who owes the caller money.
         /// </summary>
         /// <remarks>The caller must be the person owed (<c>OwedToUserId</c>). The debt is recomputed on the
         /// server exactly as the dashboard shows it, and the reminder states that amount, not the one in the
-        /// request. No email is sent when nothing is owed.</remarks>
+        /// request. No email is sent when nothing is owed, or when the caller already reminded this person within
+        /// <see cref="ReminderCooldown"/>.</remarks>
         /// <param name="request">The reminder request containing the debtor and creditor. Cannot be null.</param>
         /// <returns>An IActionResult indicating the outcome of the reminder operation. Returns a success message if the reminder
         /// is sent; otherwise, returns a message describing why the reminder was not sent.</returns>
@@ -333,6 +338,29 @@ namespace splitzy_dotnet.Controllers
             if (amountOwed <= 0)
                 return BadRequest(new { success = false, message = "This person does not owe you anything" });
 
+            // The last reminder to this person is a row in the idempotency table: it is shared by all replicas, unique
+            // per (creditor, debtor), and cleaned up after the same 24 hours
+            var reminderKey = $"reminder:{request.OwedUserId}";
+            var reminder = await _context.IdempotencyKeys.FindAsync(userId, reminderKey);
+            // 400, not 429: the Android app answers any 429 by blocking all of its requests for a minute
+            var alreadyReminded = BadRequest(new { success = false, message = "You already reminded this person in the last 24 hours" });
+
+            if (reminder?.CreatedAt > DateTime.UtcNow - ReminderCooldown)
+                return alreadyReminded;
+
+            if (reminder == null)
+                _context.IdempotencyKeys.Add(reminder = new IdempotencyKey { UserId = userId, Key = reminderKey, RequestHash = "" });
+            reminder.CreatedAt = DateTime.UtcNow;
+
+            try
+            {
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateException)
+            {
+                return alreadyReminded; // a concurrent request sent it (primary key conflict)
+            }
+
             try
             {
                 await _messageProducer.SendMessageAsync(new EmailMessage
@@ -355,6 +383,8 @@ namespace splitzy_dotnet.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to queue reminder. OwedUserId={OwedUserId}", request.OwedUserId);
+                _context.IdempotencyKeys.Remove(reminder); // nothing was sent: allow another try
+                await _context.SaveChangesAsync();
                 return StatusCode(500, new { success = false, message = "Failed to send reminder" });
             }
         }

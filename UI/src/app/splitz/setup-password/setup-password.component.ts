@@ -29,8 +29,8 @@ export class SetupPasswordComponent implements OnInit {
     private route: ActivatedRoute
   ) {
     this.setupPasswordForm = this.fb.group({
-      newPassword: ['', [Validators.required, Validators.minLength(6)]],
-      confirmPassword: ['', [Validators.required, Validators.minLength(6)]]
+      newPassword: ['', [Validators.required, Validators.minLength(8)]],
+      confirmPassword: ['', [Validators.required, Validators.minLength(8)]]
     }, { validators: this.passwordMatchValidator });
   }
 
@@ -82,7 +82,7 @@ export class SetupPasswordComponent implements OnInit {
       return `${field === 'newPassword' ? 'New password' : 'Confirm password'} is required`;
     }
     if (control?.hasError('minlength')) {
-      return 'Password must be at least 6 characters long';
+      return 'Password must be at least 8 characters long';
     }
     if (this.setupPasswordForm.hasError('passwordMismatch') && field === 'confirmPassword') {
       return 'Passwords do not match';

@@ -218,7 +218,11 @@ namespace spllitzy_dotnet_tests
         {
             var services = new ServiceCollection();
             var config = new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?> { ["App:FrontendBaseUrl"] = "https://example.com" })
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["App:FrontendBaseUrl"] = "https://example.com",
+                    ["Jwt:Key"] = new string('a', 32), ["OtpJwt:Key"] = new string('b', 32)
+                })
                 .Build();
             new Startup(config, Mock.Of<IWebHostEnvironment>(e => e.EnvironmentName == "Production"))
                 .ConfigureServices(services);

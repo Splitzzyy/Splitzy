@@ -235,9 +235,9 @@ namespace spllitzy_dotnet_tests
         }
 
         [TestCase("", false)]
-        [TestCase("12345", false)]
-        [TestCase("123456", true)]
-        public void ResetPasswordRequest_RequiresSixCharacters(string password, bool valid)
+        [TestCase("1234567", false)]
+        [TestCase("12345678", true)]
+        public void ResetPasswordRequest_RequiresEightCharacters(string password, bool valid)
         {
             var request = new ResetPasswordRequest { Token = "t", NewPassword = password };
 
@@ -411,10 +411,11 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
-        public async Task ResetPassword_LinkIssuedBeforeDeploy_StillWorks()
+        public async Task ResetPassword_LinkWithoutPasswordStamp_IsRejected()
         {
-            var user = await AddVerifiedUserAsync(HashingService.HashPassword("oldpass1"));
-            // Token exactly as the previous version issued it: no reset stamp claim
+            var hash = HashingService.HashPassword("oldpass1");
+            var user = await AddVerifiedUserAsync(hash);
+            // Issued before reset links were single-use; the last of those expired long ago
             var legacy = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
                 issuer: "splitzy",
                 audience: "splitzy-users",
@@ -425,8 +426,8 @@ namespace spllitzy_dotnet_tests
 
             var result = await _auth.ResetPassword(new ResetPasswordRequest { Token = legacy, NewPassword = "newpass1" });
 
-            Assert.That(result, Is.TypeOf<OkObjectResult>());
-            Assert.That(HashingService.VerifyPassword("newpass1", _context.Users.Single().PasswordHash!), Is.True);
+            Assert.That(result, Is.TypeOf<UnauthorizedObjectResult>());
+            Assert.That(_context.Users.Single().PasswordHash, Is.EqualTo(hash));
         }
 
         [Test]

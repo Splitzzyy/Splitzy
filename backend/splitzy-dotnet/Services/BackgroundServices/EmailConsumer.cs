@@ -1,5 +1,6 @@
 ﻿using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
+using RabbitMQ.Client.Exceptions;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using splitzy_dotnet.Services.Interfaces;
@@ -46,7 +47,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 AutomaticRecoveryEnabled = true
             };
 
-            _connection = await factory.CreateConnectionAsync(stoppingToken);
+            _connection = await ConnectWithRetryAsync(factory, _logger, stoppingToken);
             _channel = await _connection.CreateChannelAsync(cancellationToken: stoppingToken);
 
             // QoS: max 5 unacked messages for backpressure 
@@ -102,7 +103,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 );
 
                 if (emailEvent is null)
-                    throw new InvalidOperationException("EmailMessage deserialization failed");
+                    throw new UnusableEmailException("EmailMessage deserialization failed");
 
                 await HandleEmailProcessing(emailEvent);
 
@@ -110,12 +111,59 @@ namespace splitzy_dotnet.Services.BackgroundServices
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Email processing failed");
+                // An SMTP or address error text can contain the recipient's address: log only its type
+                _logger.LogError(ex is MailKit.Net.Smtp.SmtpCommandException or MimeKit.ParseException ? null : ex,
+                    "Email processing failed: {Error}", ex.GetType().Name);
 
-                await HandleRetryOrDeadQueue(emailEvent, ea.Body);
+                // Retrying can't fix an unusable message: null sends it to the dead-letter queue
+                await HandleRetryOrDeadQueue(ex is UnusableEmailException ? null : emailEvent, ea.Body);
 
                 await _channel!.BasicAckAsync(ea.DeliveryTag, false);
             }
+        }
+
+        /// <summary>A message no retry can fix: unknown template or missing fields.</summary>
+        private sealed class UnusableEmailException(string message) : Exception(message);
+
+        private static readonly TimeSpan MaxConnectDelay = TimeSpan.FromSeconds(30);
+
+        /// <summary>
+        /// Connects, waiting 2, 4, 8 … 30 s between attempts, until the broker is up or the host stops. An exception
+        /// leaving ExecuteAsync would stop the whole API.
+        /// </summary>
+        public static async Task<IConnection> ConnectWithRetryAsync(
+            IConnectionFactory factory, ILogger logger, CancellationToken stoppingToken, TimeSpan? firstDelay = null)
+        {
+            for (var delay = firstDelay ?? TimeSpan.FromSeconds(2); ; delay = delay * 2 < MaxConnectDelay ? delay * 2 : MaxConnectDelay)
+            {
+                try
+                {
+                    return await factory.CreateConnectionAsync(stoppingToken);
+                }
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                {
+                    logger.LogError(ex, "Could not connect to RabbitMQ; next attempt in {Delay}", delay);
+                }
+                await Task.Delay(delay, stoppingToken);
+            }
+        }
+
+        /// <summary>Closes both, also when the broker already closed them.</summary>
+        public static async Task CloseAsync(IChannel? channel, IConnection? connection, CancellationToken cancellationToken)
+        {
+            try
+            {
+                if (channel is not null)
+                    await channel.CloseAsync(cancellationToken);
+            }
+            catch (Exception ex) when (ex is AlreadyClosedException or ObjectDisposedException) { }
+
+            try
+            {
+                if (connection is not null)
+                    await connection.CloseAsync(cancellationToken);
+            }
+            catch (Exception ex) when (ex is AlreadyClosedException or ObjectDisposedException) { }
         }
 
         /// <summary>Longest wait between two attempts, however many retries are configured.</summary>
@@ -232,9 +280,10 @@ namespace splitzy_dotnet.Services.BackgroundServices
             string htmlContent = string.Empty;
             string subject = string.Empty;
 
-            var jsonPayload = JsonSerializer.Serialize(msg.Payload);
-            using var doc = JsonDocument.Parse(jsonPayload);
-            var root = doc.RootElement;
+            // From the queue it is a JsonElement already
+            var root = msg.Payload is JsonElement json ? json : JsonSerializer.SerializeToElement(msg.Payload);
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new UnusableEmailException("Email payload missing");
 
             switch (msg.TemplateType)
             {
@@ -264,9 +313,9 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 case "Reminder":
                     if (TryGetProp(root, "UserName", out var user) &&
                         TryGetProp(root, "OwedTo", out var owedTo) &&
-                        root.TryGetProperty("Amount", out var amountElem))
+                        root.TryGetProperty("Amount", out var amountElem) &&
+                        amountElem.ValueKind == JsonValueKind.Number && amountElem.TryGetDecimal(out var amount))
                     {
-                        var amount = amountElem.GetDecimal();
                         htmlContent = new ReminderTemplate().Build(user, amount, owedTo);
                         subject = $"Reminder: You owe ₹{amount:N2} to {owedTo}";
                     }
@@ -300,13 +349,13 @@ namespace splitzy_dotnet.Services.BackgroundServices
                     break;
 
                 default:
-                    throw new InvalidOperationException(
+                    throw new UnusableEmailException(
                         $"Unknown email template: {msg.TemplateType}"
                     );
             }
 
             if (string.IsNullOrWhiteSpace(htmlContent))
-                throw new InvalidOperationException("Email HTML generation failed");
+                throw new UnusableEmailException("Email HTML generation failed");
 
             using var scope = _scopeFactory.CreateScope();
             var emailService = scope.ServiceProvider
@@ -315,9 +364,8 @@ namespace splitzy_dotnet.Services.BackgroundServices
             await emailService.SendAsync(msg.ToEmail, subject, htmlContent);
 
             _logger.LogInformation(
-                "Email sent | Type: {Type} | To: {Email}",
-                msg.TemplateType,
-                msg.ToEmail
+                "Email sent | Type: {Type}",
+                msg.TemplateType
             );
         }
 
@@ -339,11 +387,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
         {
             _logger.LogInformation("EmailConsumer stopping...");
 
-            if (_channel is not null)
-                await _channel.CloseAsync();
-
-            if (_connection is not null)
-                await _connection.CloseAsync();
+            await CloseAsync(_channel, _connection, cancellationToken);
 
             await base.StopAsync(cancellationToken);
         }

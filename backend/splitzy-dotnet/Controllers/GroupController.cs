@@ -57,7 +57,7 @@ namespace splitzy_dotnet.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogError($"Exception from GetAllGroupByUser : {ex.Message}");
+                _logger.LogError(ex, "Exception from GetAllGroupByUser");
                 return StatusCode(500, "An error occurred while retrieving groups.");
             }
         }
@@ -108,6 +108,7 @@ namespace splitzy_dotnet.Controllers
                 {
                     PaidBy = userMap.TryGetValue(s.PaidBy, out var paidByName) ? paidByName : "Unknown",
                     PaidTo = userMap.TryGetValue(s.PaidTo, out var paidToName) ? paidToName : "Unknown",
+                    Amount = s.Amount,
                     CreatedAt = s.CreatedAt
                 }).ToList();
 
@@ -125,7 +126,7 @@ namespace splitzy_dotnet.Controllers
             }
             catch (Exception ex)
             {
-                _logger.LogError($"Exception from GetGroupSummary : {ex.Message}");
+                _logger.LogError(ex, "Exception from GetGroupSummary");
                 return StatusCode(500, "An unexpected error occurred while getting the group summary.");
             }
         }
@@ -133,12 +134,19 @@ namespace splitzy_dotnet.Controllers
         private async Task<Group?> GetGroupWithMembersAndExpenses(int groupId)
         {
             return await _context.Groups
+                                .AsNoTracking()
+                                .AsSplitQuery() // one join of all collections would return members × expenses × settlements rows
                                 .Include(g => g.GroupMembers).ThenInclude(gm => gm.User)
                                 .Include(g => g.Expenses).ThenInclude(e => e.PaidByUser)
                                 .Include(g => g.Expenses).ThenInclude(e => e.Payers)
                                 .Include(g => g.Settlements)
                                 .FirstOrDefaultAsync(g => g.GroupId == groupId);
         }
+
+        /// <summary>Each new email becomes a placeholder user and an invitation email, so one request can't send many.</summary>
+        public const int MaxInviteEmailsPerRequest = 50;
+
+        private static readonly string TooManyEmails = $"At most {MaxInviteEmailsPerRequest} emails can be added at once";
 
         private static List<string> InvalidEmails(IEnumerable<string> emails)
         {
@@ -260,6 +268,9 @@ namespace splitzy_dotnet.Controllers
                 .Distinct()
                 .ToList() ?? new List<string>();
 
+            if (requestedEmails.Count > MaxInviteEmailsPerRequest)
+                return BadRequest(TooManyEmails);
+
             var invalidEmails = InvalidEmails(requestedEmails);
             if (invalidEmails.Any())
                 return BadRequest($"Invalid email(s): {string.Join(", ", invalidEmails)}");
@@ -323,11 +334,15 @@ namespace splitzy_dotnet.Controllers
         /// <summary>
         /// Gets group overview for a user including balances and expenses.
         /// </summary>
+        /// <param name="groupId">Group ID</param>
+        /// <param name="limit">Optional page size (at most 200) for both expenses and settlements, newest first.
+        /// Without limit and offset, all of them are returned. Balances always cover the whole group.</param>
+        /// <param name="offset">Optional number of expenses and settlements to skip.</param>
         [HttpGet("GetGroupOverview/{groupId}")]
         [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(string), StatusCodes.Status404NotFound)]
         [ProducesResponseType(typeof(string), StatusCodes.Status500InternalServerError)]
-        public async Task<ActionResult> GetGroupOverview(int groupId)
+        public async Task<ActionResult> GetGroupOverview(int groupId, [FromQuery] int? limit = null, [FromQuery] int? offset = null)
         {
             int userId = HttpContext.GetCurrentUserId();
 
@@ -386,7 +401,8 @@ namespace splitzy_dotnet.Controllers
                 var expenses = await _context.Expenses
                     .AsNoTracking()
                     .Where(e => e.GroupId == groupId)
-                    .OrderByDescending(e => e.CreatedAt)
+                    .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.ExpenseId)
+                    .Page(limit, offset)
                     .Select(e => new
                     {
                         e.ExpenseId,
@@ -436,7 +452,8 @@ namespace splitzy_dotnet.Controllers
                 var settlements = await _context.Settlements
                     .AsNoTracking()
                     .Where(s => s.GroupId == groupId)
-                    .OrderByDescending(s => s.CreatedAt)
+                    .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
+                    .Page(limit, offset)
                     .Select(s => new
                     {
                         SettlementId = s.Id,
@@ -533,6 +550,9 @@ namespace splitzy_dotnet.Controllers
 
                 if (!requestedEmails.Any())
                     return BadRequest("At least one email is required.");
+
+                if (requestedEmails.Count > MaxInviteEmailsPerRequest)
+                    return BadRequest(TooManyEmails);
 
                 var invalidEmails = InvalidEmails(requestedEmails);
                 if (invalidEmails.Any())

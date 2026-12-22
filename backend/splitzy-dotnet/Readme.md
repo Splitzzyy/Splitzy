@@ -45,7 +45,7 @@ cd Splitzy/backend/splitzy-dotnet
 2. **Configure settings** (environment variables or a local, untracked settings file; never commit real secrets)
    - `Postgres:ConnectionString`
    - `Jwt:Key`, `Jwt:Issuer`, `Jwt:Audience`, `Jwt:ExpiryMinutes`
-   - `OtpJwt:Key`
+   - `OtpJwt:Key` (outside Development both keys must be different and at least 32 bytes, or the API does not start)
    - `MessagingService:*` (RabbitMQ host, port, credentials and queue names)
    - `Email:*` (SMTP sender) and `Google:ClientId`
    - `Push:*` (optional, push notifications to the Android app through Firebase Cloud Messaging): `Push:Enabled` (default `false`), `Push:ProjectId` (Firebase project id) and `Push:CredentialsFile` (path of the Firebase service account key; a secret, mount it). When enabled, startup fails unless the project id is set and the key file exists.

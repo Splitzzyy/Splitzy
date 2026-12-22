@@ -46,7 +46,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 AutomaticRecoveryEnabled = true
             };
 
-            _connection = await factory.CreateConnectionAsync(stoppingToken);
+            _connection = await EmailConsumer.ConnectWithRetryAsync(factory, _logger, stoppingToken);
             _channel = await _connection.CreateChannelAsync(cancellationToken: stoppingToken);
             await _channel.BasicQosAsync(0, 5, false);
 
@@ -124,10 +124,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
 
         public override async Task StopAsync(CancellationToken cancellationToken)
         {
-            if (_channel is not null)
-                await _channel.CloseAsync(cancellationToken);
-            if (_connection is not null)
-                await _connection.CloseAsync(cancellationToken);
+            await EmailConsumer.CloseAsync(_channel, _connection, cancellationToken);
             await base.StopAsync(cancellationToken);
         }
     }
