@@ -189,6 +189,8 @@ namespace spllitzy_dotnet_tests
             Assert.That(typeof(AuthController).GetMethod(nameof(AuthController.ResendVerification))!.GetParameters()[0]
                 .GetCustomAttribute<MaxLengthAttribute>()?.Length, Is.EqualTo(150));
             Assert.That(IsValid(new ResendVerificationRequest { Email = tooLong }), Is.False);
+            Assert.That(typeof(AuthController).GetMethod("VerifyEmailFromLink")!.GetParameters()[0]
+                .GetCustomAttribute<MaxLengthAttribute>()?.Length, Is.EqualTo(200), "like the body of the POST");
         }
 
         // ---------- #213: invites per request ----------

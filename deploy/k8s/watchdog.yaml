@@ -102,7 +102,8 @@ spec:
               persistentVolumeClaim:
                 claimName: splitzy-watchdog-state
             - name: tmp
-              emptyDir: {}
+              emptyDir:
+                sizeLimit: 16Mi
 ---
 # What the watchdog may reach. A port missing here makes the probes fail, and 5 minutes of that emails every user that
 # Splitzy is down: after changing this policy, follow "Test the egress policy" in deploy/k8s/README.md.

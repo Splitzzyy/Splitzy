@@ -11,7 +11,6 @@ using Microsoft.OpenApi;
 using Middleware.APM;
 using Serilog;
 using Serilog.Context;
-using splitzy_dotnet.Controllers;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using splitzy_dotnet.Services;
@@ -74,23 +73,6 @@ namespace splitzy_dotnet.Application
             if (!Usable(jwtKey) || !Usable(otpJwtKey) || jwtKey == otpJwtKey)
                 throw new InvalidOperationException(
                     "Jwt:Key and OtpJwt:Key must both be set to different secrets of at least 32 bytes.");
-        }
-
-        /// <summary>
-        /// Whether a password reset or a detected refresh-token reuse ended the caller's sessions after this access token
-        /// was issued. The time is cached, so a revocation takes up to a minute to reach every request.
-        /// </summary>
-        public static async Task<bool> IsSessionRevokedAsync(ClaimsPrincipal caller, SplitzyContext db, IMemoryCache cache)
-        {
-            if (!int.TryParse(caller.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
-                return false;
-
-            var revokedAt = await cache.GetOrCreateAsync(("sessions-revoked", userId), entry =>
-            {
-                entry.AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1);
-                return db.Users.Where(u => u.UserId == userId).Select(u => u.SessionsRevokedAt).FirstOrDefaultAsync();
-            });
-            return revokedAt is DateTime revoked && !NotificationsController.IssuedSince(caller, revoked);
         }
 
         /// <summary>The client's correlation id when it is short and plain enough to log and echo, else a new one.</summary>
@@ -248,7 +230,7 @@ namespace splitzy_dotnet.Application
                     OnTokenValidated = async ctx =>
                     {
                         var services = ctx.HttpContext.RequestServices;
-                        if (await IsSessionRevokedAsync(ctx.Principal!, services.GetRequiredService<SplitzyContext>(),
+                        if (await SessionRevocation.IsRevokedAsync(ctx.Principal!, services.GetRequiredService<SplitzyContext>(),
                                 services.GetRequiredService<IMemoryCache>()))
                         {
                             ctx.Fail("The session was revoked");

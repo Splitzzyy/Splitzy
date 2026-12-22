@@ -189,7 +189,7 @@ namespace spllitzy_dotnet_tests
             var caller = WithToken(1, issuedMinute is { } i ? new DateTimeOffset(at, TimeSpan.Zero).AddMinutes(i) : null).User;
             using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
 
-            Assert.That(await splitzy_dotnet.Application.Startup.IsSessionRevokedAsync(caller, _context, cache), Is.EqualTo(revoked));
+            Assert.That(await splitzy_dotnet.Services.SessionRevocation.IsRevokedAsync(caller, _context, cache), Is.EqualTo(revoked));
         }
 
         [Test]

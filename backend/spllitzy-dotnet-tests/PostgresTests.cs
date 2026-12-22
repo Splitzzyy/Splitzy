@@ -58,7 +58,8 @@ namespace spllitzy_dotnet_tests
         {
             if (_db == null)
                 return;
-            NpgsqlConnection.ClearAllPools();
+            await using (var pooled = new NpgsqlConnection(_db))
+                NpgsqlConnection.ClearPool(pooled);
             await ExecuteAsync(_server, $"DROP DATABASE {_name} WITH (FORCE)");
         }
 
@@ -78,14 +79,18 @@ namespace spllitzy_dotnet_tests
         /// <summary>Runs the call that many times at once, each with a context of its own, like parallel requests.</summary>
         private async Task<IActionResult[]> AtOnce(int count, Func<SplitzyContext, int, Task<IActionResult>> call)
         {
-            using var start = new Barrier(count);
-            return await Task.WhenAll(Enumerable.Range(0, count).Select(i => Task.Factory.StartNew(async () =>
+            var contexts = Enumerable.Range(0, count).Select(_ => NewContext()).ToList();
+            try
             {
-                await using var db = NewContext();
-                await db.Database.OpenConnectionAsync(); // so the race is about the queries, not about connecting
-                start.SignalAndWait();
-                return await call(db, i);
-            }, TaskCreationOptions.LongRunning).Unwrap()));
+                foreach (var db in contexts)
+                    await db.Database.OpenConnectionAsync(); // first, so the race is about the queries, not about connecting
+                return await Task.WhenAll(contexts.Select((db, i) => Task.Run(() => call(db, i))));
+            }
+            finally
+            {
+                foreach (var db in contexts)
+                    await db.DisposeAsync();
+            }
         }
 
         /// <summary>Two registered users in a group, with zero balances.</summary>
@@ -258,11 +263,18 @@ namespace spllitzy_dotnet_tests
             Assert.That(await check.ExpenseSplits.Where(s => s.ExpenseId == expense).SumAsync(s => s.OwedAmount), Is.EqualTo(amount));
         }
 
-        [Test]
-        public async Task RemindingTheSamePersonAtOnce_SendsOneEmail()
+        [TestCase(false, TestName = "RemindingTheSamePersonAtOnce_SendsOneEmail_FirstReminder")]
+        [TestCase(true, TestName = "RemindingTheSamePersonAtOnce_SendsOneEmail_CooldownOver")]
+        public async Task RemindingTheSamePersonAtOnce_SendsOneEmail(bool remindedBefore)
         {
             var (group, ann, bob) = await SeedGroupAsync();
             await AddExpenseAsync(group, ann, bob, 100);
+            if (remindedBefore)
+            {
+                await using var db = NewContext();
+                db.Add(new IdempotencyKey { UserId = ann, Key = $" reminder:{bob}", RequestHash = "", CreatedAt = DateTime.UtcNow.AddHours(-25) });
+                await db.SaveChangesAsync();
+            }
 
             var results = await AtOnce(8, (db, _) =>
                 As(new DashboardController(db, _producer.Object, NullLogger<DashboardController>.Instance), ann)
@@ -280,7 +292,8 @@ namespace spllitzy_dotnet_tests
         {
             var role = "wd_" + Guid.NewGuid().ToString("N");
             var grants = System.Text.RegularExpressions.Regex.Matches(await File.ReadAllTextAsync(Runbook()), @"^GRANT [^;]*;", System.Text.RegularExpressions.RegexOptions.Multiline)
-                .Select(m => m.Value.Replace("ON DATABASE splitzy ", $"ON DATABASE {_name} ").Replace("TO splitzy_watchdog", $"TO {role}"));
+                .Select(m => m.Value.Replace("ON DATABASE splitzy ", $"ON DATABASE {_name} ").Replace("TO splitzy_watchdog", $"TO {role}")).ToList();
+            Assert.That(grants, Is.Not.Empty, "no GRANT lines found in deploy/k8s/README.md");
             await ExecuteAsync(_db, $"CREATE ROLE {role} LOGIN PASSWORD 'test'; {string.Concat(grants)}");
             var state = Path.Combine(Path.GetTempPath(), role, "watchdog.json");
             try
@@ -429,6 +442,63 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task ResendVerification_WithoutAnEmail_IsRefused()
+        {
+            await using var factory = Api();
+            using var client = Client(factory);
+            Assert.That((await client.PostAsync("/api/Auth/resend-verification", null)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+        }
+
+        [Test]
+        public async Task RefreshTokenReuse_EndsTheAccessTokenAtOnce_OnTheSameReplica()
+        {
+            await using var factory = Api();
+            using var client = Client(factory);
+            var (_, ann, _) = await SeedGroupAsync();
+            var access = AccessToken(ann, DateTime.UtcNow.AddMinutes(-5));
+            Assert.That(await Dashboard(client, access), Is.EqualTo(HttpStatusCode.OK), "and the check is cached");
+
+            await AddRotatedTokenAsync(ann, "stolen");
+            client.DefaultRequestHeaders.Add("X-Platform", "mobile");
+            var reuse = await client.PostAsJsonAsync("/api/Auth/refresh", new { refreshToken = "stolen" });
+
+            Assert.That(reuse.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
+            Assert.That(await Dashboard(client, access), Is.EqualTo(HttpStatusCode.Unauthorized));
+        }
+
+        [Test]
+        public async Task PasswordReset_EndsTheAccessTokenAtOnce_OnTheSameReplica()
+        {
+            await using var factory = Api();
+            using var client = Client(factory);
+            var (_, ann, _) = await SeedGroupAsync();
+            var access = AccessToken(ann, DateTime.UtcNow.AddMinutes(-5));
+            Assert.That(await Dashboard(client, access), Is.EqualTo(HttpStatusCode.OK), "and the check is cached");
+            string hash, link;
+            await using (var db = NewContext())
+                hash = (await db.Users.Where(u => u.UserId == ann).Select(u => u.PasswordHash).SingleAsync())!;
+            using (var scope = factory.Services.CreateScope())
+                link = scope.ServiceProvider.GetRequiredService<IJWTService>().GeneratePasswordResetToken(ann, hash);
+
+            var reset = await client.PostAsJsonAsync("/api/Auth/verify", new { token = link, newPassword = "correct horse" });
+
+            Assert.That(reset.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(await Dashboard(client, access), Is.EqualTo(HttpStatusCode.Unauthorized));
+        }
+
+        /// <summary>A refresh token that was exchanged an hour ago: presenting it again counts as theft.</summary>
+        private async Task AddRotatedTokenAsync(int user, string token)
+        {
+            await using var db = NewContext();
+            db.Add(new RefreshToken
+            {
+                Id = Guid.NewGuid(), UserId = user, TokenHash = JWTService.HashToken(token), IsRevoked = true,
+                CreatedAt = DateTime.UtcNow.AddHours(-2), ExpiresAt = DateTime.UtcNow.AddHours(-1)
+            });
+            await db.SaveChangesAsync();
+        }
+
+        [Test]
         public async Task Api_StartsAndAnswers_ThroughTheRealPipeline()
         {
             await using var factory = Api();
@@ -450,7 +520,7 @@ namespace spllitzy_dotnet_tests
             _producer.Verify(p => p.SendMessageAsync(It.Is<EmailMessage>(m => m.ToEmail == email)), Times.Once);
             using var noType = new ByteArrayContent([]);
             Assert.That((await client.PostAsync($"/api/Auth/resend-verification?email={email}", noType)).StatusCode, Is.EqualTo(HttpStatusCode.OK));
-            Assert.That((await client.PostAsync("/api/Auth/resend-verification", null)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That((await client.PostAsJsonAsync($"/api/Auth/resend-verification?email={email}", new { })).StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
             string link;
             await using (var db = NewContext())

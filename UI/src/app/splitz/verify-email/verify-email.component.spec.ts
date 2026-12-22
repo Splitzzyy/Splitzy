@@ -42,6 +42,24 @@ describe('VerifyEmailComponent', () => {
     expect(component.showLoader).toBeFalse();
   });
 
+  for (const leaves of [false, true]) {
+    it(`after a resend, ${leaves ? 'does not redirect a user who left the page' : 'goes to login without the email in the URL'}`, () => {
+      jasmine.clock().install();
+      try {
+        const navigate = spyOn(TestBed.inject(Router), 'navigate');
+        component.verifyEmailForm.setValue({ email: 'ann@example.com' });
+        component.onSubmit();
+        TestBed.inject(HttpTestingController).expectOne(`${environment.apiBaseUrl}${environment.endpoints.RESEND_VERIFICATION}`).flush(null);
+        if (leaves) fixture.destroy();
+        jasmine.clock().tick(5000);
+
+        expect(navigate.calls.allArgs()).toEqual(leaves ? [] : [[['/login']]]);
+      } finally {
+        jasmine.clock().uninstall();
+      }
+    });
+  }
+
   it('posts the token of the link in the body, not in the URL', () => {
     TestBed.inject(ActivatedRoute).queryParams = of({ token: 'abc' });
     spyOn(TestBed.inject(Router), 'navigate');

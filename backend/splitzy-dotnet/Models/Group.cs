@@ -8,7 +8,10 @@ public partial class Group
 
     public DateTime? CreatedAt { get; set; }
 
-    /// <summary>The only one who may delete the group. Null for groups older than this column: any member may.</summary>
+    /// <summary>
+    /// The only one who may delete the group. Null for groups older than this column, and once the creator's account is
+    /// deleted (ON DELETE SET NULL): then any member may, so a group can't become undeletable.
+    /// </summary>
     public int? CreatedByUserId { get; set; }
 
     public bool CanBeDeletedBy(int userId) => CreatedByUserId is null || CreatedByUserId == userId;

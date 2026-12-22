@@ -21,6 +21,7 @@ export class VerifyEmailComponent implements OnInit, OnDestroy {
   showLoader = true;
   loaderText = 'Verifying your email...';
   private destroy$ = new Subject<void>();
+  private redirectTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
     private fb: FormBuilder,
@@ -45,7 +46,7 @@ export class VerifyEmailComponent implements OnInit, OnDestroy {
             if (response.code === 'VERIFIED' || response.code === 'ALREADY_VERIFIED') {
               this.showLoader = false;
               this.successMessage = response.message;
-              setTimeout(() => {
+              this.redirectTimer = setTimeout(() => {
                 this.router.navigate(['/login']);
               }, 2000);
             }
@@ -66,6 +67,7 @@ export class VerifyEmailComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    clearTimeout(this.redirectTimer);
     this.destroy$.next();
     this.destroy$.complete();
   }
@@ -105,10 +107,8 @@ export class VerifyEmailComponent implements OnInit, OnDestroy {
             this.isLoading = false;
             this.successMessage = 'If this email still needs verifying, a new link is on its way. Please check your inbox.';
             this.verifyEmailForm.disable();
-            setTimeout(() => {
-              this.router.navigate(['/login'], {
-                queryParams: { email: email }
-              });
+            this.redirectTimer = setTimeout(() => {
+              this.router.navigate(['/login']);
             }, 3000);
           },
           error: (error: any) => {

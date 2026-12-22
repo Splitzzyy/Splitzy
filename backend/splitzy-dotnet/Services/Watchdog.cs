@@ -131,6 +131,7 @@ namespace splitzy_dotnet.Services
             if (state.Incident is not { } incident || !File.Exists(_journal))
                 return state;
 
+            // An unreadable journal stops the run on purpose: without it, people who got the email would get it again
             var deliveries = File.ReadLines(_journal).Select(Parse).OfType<WatchdogDelivery>().ToLookup(d => d.Kind, d => d.To);
             return state with
             {
@@ -191,6 +192,8 @@ namespace splitzy_dotnet.Services
                 options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite; // 0600
             using var writer = new StreamWriter(file, options);
             writer.Write(text);
+            writer.Flush();
+            ((FileStream)writer.BaseStream).Flush(flushToDisk: true); // outages include power cuts
         }
     }
 

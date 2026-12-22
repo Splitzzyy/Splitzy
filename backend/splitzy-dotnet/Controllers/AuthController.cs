@@ -657,6 +657,7 @@ namespace splitzy_dotnet.Controllers
             {
                 await SaveDeletingTokensAsync();
                 await transaction.CommitAsync();
+                SessionRevocation.Forget(_cache, userId);
             }
             catch (DbUpdateConcurrencyException)
             {
@@ -814,6 +815,7 @@ namespace splitzy_dotnet.Controllers
 
                 await RevokeAllOnReuseAsync(storedToken);
                 await transaction.CommitAsync();
+                SessionRevocation.Forget(_cache, storedToken.UserId);
                 return RefreshRejected("Invalid refresh token");
             }
 
@@ -875,7 +877,7 @@ namespace splitzy_dotnet.Controllers
         /// <summary>
         /// A rotated refresh token was presented again: a copy of it is in someone else's hands, so end every session of
         /// the user. Rows are deleted, so presenting any of them again is just an unknown token and sweeps nothing.
-        /// Access tokens already issued stop working within a minute (Startup.IsSessionRevokedAsync).
+        /// Access tokens already issued stop working within a minute (SessionRevocation).
         /// Called by Refresh while it holds the user lock.
         /// </summary>
         private async Task RevokeAllOnReuseAsync(RefreshToken presented)
@@ -1010,7 +1012,7 @@ namespace splitzy_dotnet.Controllers
         [AllowAnonymous]
         [EnableRateLimiting("login")]
         [HttpGet("verify-email")]
-        public Task<IActionResult> VerifyEmailFromLink(string token) => VerifyEmail(new VerifyEmailRequest { Token = token });
+        public Task<IActionResult> VerifyEmailFromLink([MaxLength(200)] string token) => VerifyEmail(new VerifyEmailRequest { Token = token });
 
         /// <summary>
         /// Initiates the process to resend an email verification link to the specified email address if the user exists

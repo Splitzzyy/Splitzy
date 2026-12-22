@@ -366,6 +366,7 @@ namespace spllitzy_dotnet_tests
             store.Append(new(WatchdogDeliveryKind.DownSent, "b@x.in"));
             store.Append(new(WatchdogDeliveryKind.Rejected, "c@x.in"));
             store.Append(new(WatchdogDeliveryKind.UpSent, "d@x.in"));
+            File.AppendAllBytes(StatePath + ".journal", [0xFF, 0xFE, (byte)'\n']); // not UTF-8: skipped as well
             File.AppendAllText(StatePath + ".journal", "{\"Kind\":0,\"To\":\"d@x"); // killed while writing
 
             var state = store.Load();

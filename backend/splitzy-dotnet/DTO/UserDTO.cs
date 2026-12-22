@@ -65,8 +65,9 @@ namespace splitzy_dotnet.DTO
     }
     public class ResendVerificationRequest
     {
-        [Required, MaxLength(150)]
-        public string Email { get; set; } = null!;
+        // Not required: older apps send it in the query string, whatever the body holds
+        [MaxLength(150)]
+        public string? Email { get; set; }
     }
     public class ResetPasswordRequest
     {

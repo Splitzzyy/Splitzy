@@ -5,8 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
+using splitzy_dotnet.Services;
 
 namespace splitzy_dotnet.Controllers
 {
@@ -54,7 +53,7 @@ namespace splitzy_dotnet.Controllers
                 .Where(u => u.UserId == userId)
                 .Select(u => u.SessionsRevokedAt)
                 .FirstOrDefaultAsync();
-            if (revokedAt is DateTime revoked && !IssuedSince(User, revoked))
+            if (revokedAt is DateTime revoked && !SessionRevocation.IssuedSince(User, revoked))
                 return Unauthorized("This session has ended. Sign in again.");
 
             var rows = await _context.PushDevices
@@ -168,16 +167,6 @@ namespace splitzy_dotnet.Controllers
             await _context.SaveChangesAsync();
 
             return NoContent();
-        }
-
-        /// <summary>
-        /// Whether the caller's access token was issued at or after <paramref name="revokedAt"/> (UTC). Its
-        /// <c>iat</c> has whole seconds, so the comparison does too; a token without one is older than the check.
-        /// </summary>
-        public static bool IssuedSince(ClaimsPrincipal caller, DateTime revokedAt)
-        {
-            var revokedSeconds = new DateTimeOffset(DateTime.SpecifyKind(revokedAt, DateTimeKind.Utc)).ToUnixTimeSeconds();
-            return long.TryParse(caller.FindFirst(JwtRegisteredClaimNames.Iat)?.Value, out var issued) && issued >= revokedSeconds;
         }
 
         private async Task<NotificationSettingsDto> SettingsOfAsync(int userId)
