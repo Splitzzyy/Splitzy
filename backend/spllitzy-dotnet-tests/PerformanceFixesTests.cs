@@ -207,6 +207,28 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task Producer_WaitsForTheConfirm_AndDeclaresAMissingQueueAgain()
+        {
+            var connection = new Mock<IConnection>();
+            connection.Setup(c => c.IsOpen).Returns(true);
+            var declares = 0;
+            var producer = Producer(connection, () => declares++);
+            var channel = Mock.Get(await connection.Object.CreateChannelAsync());
+            await producer.SendMessageAsync(new { });
+            channel.Setup(c => c.BasicPublishAsync("", "main", true, It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()))
+                .Returns(async () => { await Task.Yield(); throw new IOException("no such queue"); });
+
+            await Assert.ThrowsAsync<IOException>(() => producer.SendMessageAsync(new { }));
+            channel.Reset();
+            await producer.SendMessageAsync(new { });
+
+            Assert.That(declares, Is.EqualTo(1), "the reset channel no longer counts");
+            channel.Verify(c => c.QueueDeclareAsync("main", true, false, false, null, false, false, It.IsAny<CancellationToken>()), Times.Once);
+            connection.Verify(c => c.CreateChannelAsync(It.Is<CreateChannelOptions?>(o =>
+                o != null && o.PublisherConfirmationsEnabled && o.PublisherConfirmationTrackingEnabled), It.IsAny<CancellationToken>()), Times.Exactly(3));
+        }
+
+        [Test]
         public async Task Producer_DeclaresAgain_AfterAFailedDeclare()
         {
             var connection = new Mock<IConnection>();

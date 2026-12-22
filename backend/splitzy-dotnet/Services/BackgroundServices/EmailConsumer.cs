@@ -135,7 +135,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
         private sealed class UnusableEmailException(string message) : Exception(message);
 
         /// <summary>Publishing waits for the broker's confirm and throws without one.</summary>
-        private static readonly CreateChannelOptions ConfirmedPublishing = new(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
+        public static readonly CreateChannelOptions ConfirmedPublishing = new(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true);
 
         private static readonly TimeSpan MaxConnectDelay = TimeSpan.FromSeconds(30);
 
