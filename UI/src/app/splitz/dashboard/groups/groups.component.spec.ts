@@ -116,6 +116,19 @@ describe('GroupsComponent', () => {
     component.members = [{ memberId: 7, memberName: 'Me', memberEmail: '' }, { memberId: 8, memberName: 'Bob <b>', memberEmail: '' }];
     text();
   };
+  // #164
+  it('marks members who have not signed up as pending', () => {
+    showMembers(true);
+    component.members = [
+      { memberId: 7, memberName: 'Ann', memberEmail: '', isRegistered: true },
+      { memberId: 8, memberName: 'bob', memberEmail: 'bob@example.com', isRegistered: false },
+      { memberId: 9, memberName: 'Cara', memberEmail: '' } // an older API
+    ];
+    text();
+    const badges = [...fixture.nativeElement.querySelectorAll('h4')].map(h => h.closest('.group').textContent.match(/Active|Pending/)?.[0]);
+    expect(badges).toEqual(['Active', 'Pending', 'Active']);
+  });
+
   const removeButtons = () => [...fixture.nativeElement.querySelectorAll('button[aria-label^="Remove "]')].map((b: any) => b.getAttribute('aria-label'));
 
   it('lets the creator remove others, but not leave', () => {
