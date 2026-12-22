@@ -65,6 +65,7 @@ namespace splitzy_dotnet.Controllers
         private async Task<List<GroupMember>> GetUserGroupMembers(int userId)
         {
             return await _context.GroupMembers
+                                .AsNoTracking()
                                 .Where(gm => gm.UserId == userId)
                                 .Include(gm => gm.Group)
                                 .ToListAsync();
@@ -207,9 +208,8 @@ namespace splitzy_dotnet.Controllers
         /// Best-effort: runs after commit, so a broker failure is logged instead of returning a 500
         /// for a change that was saved (which would invite a duplicate retry).
         /// </summary>
-        private async Task NotifyAddedUsersAsync(IEnumerable<User> users, string groupName, string addedBy)
-        {
-            foreach (var user in users)
+        private Task NotifyAddedUsersAsync(IEnumerable<User> users, string groupName, string addedBy) =>
+            Parallel.ForEachAsync(users, new ParallelOptions { MaxDegreeOfParallelism = 5 }, async (user, _) =>
             {
                 try
                 {
@@ -219,8 +219,7 @@ namespace splitzy_dotnet.Controllers
                 {
                     _logger.LogError(ex, "Failed to queue group email. UserId={UserId}", user.UserId);
                 }
-            }
-        }
+            });
 
         /// <summary>Push to the added users who have an account; placeholders get the invitation email only.</summary>
         private Task PushAddedUsersAsync(IEnumerable<User> users, int groupId, int addedByUserId) =>
