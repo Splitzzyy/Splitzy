@@ -203,7 +203,6 @@ namespace splitzy_dotnet.Application
             {
                 Environment.SetEnvironmentVariable("MW_API_KEY", mwSettings.ApiKey);
                 Environment.SetEnvironmentVariable("MW_TARGET", mwSettings.TargetUrl);
-                Environment.SetEnvironmentVariable("MW_SERVICE_NAME", mwSettings.ServiceName);
             }
             services.ConfigureMWInstrumentation(_config);
 

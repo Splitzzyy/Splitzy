@@ -1,4 +1,4 @@
-﻿using Middleware.APM;
+using Middleware.APM;
 using Serilog;
 using Serilog.Events;
 using Serilog.Sinks.OpenTelemetry;
@@ -19,7 +19,7 @@ try
     // ============================
     // Serilog bootstrap logger
     // ============================
-    Log.Logger = new LoggerConfiguration()
+    var loggerConfiguration = new LoggerConfiguration()
         .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
         .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
         .Enrich.FromLogContext()
@@ -30,35 +30,40 @@ try
         .Enrich.WithThreadId()
         .WriteTo.Console(
             outputTemplate:
-            "[{Timestamp:HH:mm:ss} {Level:u3}] {CorrelationId} {Message:lj}{NewLine}{Exception}")
-        .WriteTo.File(
-            path: "logs/splitzy-.log",
+            "[{Timestamp:HH:mm:ss} {Level:u3}] {CorrelationId} {Message:lj}{NewLine}{Exception}");
+
+    if (LogSinks.FilePath(builder.Configuration, builder.Environment) is { } logFile)
+    {
+        loggerConfiguration.WriteTo.File(
+            path: logFile,
             rollingInterval: RollingInterval.Day,
             retainedFileCountLimit: 14,
-            shared: true)
-        .WriteTo.OpenTelemetry(options =>
+            shared: true);
+    }
+
+    if (LogSinks.OpenTelemetry(builder.Configuration) is { } otel)
+    {
+        loggerConfiguration.WriteTo.OpenTelemetry(options =>
         {
-            options.Endpoint = Environment.GetEnvironmentVariable("MW_TARGET")
-                               ?? builder.Configuration["MW:TargetURL"]
-                               ?? "http://localhost:9319/v1/logs";
+            options.Endpoint = otel.Endpoint;
             options.Protocol = OtlpProtocol.HttpProtobuf;
             options.Headers = new Dictionary<string, string>
             {
-                ["Authorization"] = $"Bearer {Environment.GetEnvironmentVariable("MW_API_KEY") ?? builder.Configuration["MW:ApiKey"]}"
+                ["Authorization"] = $"Bearer {otel.ApiKey}"
             };
             options.ResourceAttributes = new Dictionary<string, object>
             {
-                ["service.name"] = Environment.GetEnvironmentVariable("SERVICE_NAME")
-                                   ?? builder.Configuration["MW:ServiceName"]
-                                   ?? "unknown_service"
+                ["service.name"] = otel.ServiceName
             };
-        })
-        .CreateLogger();
+        });
+    }
+
+    Log.Logger = loggerConfiguration.CreateLogger();
 
     // Replace default logging with Serilog
     builder.Host.UseSerilog();
 
-    Console.WriteLine("🌍 Environment: " + builder.Environment.EnvironmentName);
+    Log.Information("Environment: {EnvironmentName}", builder.Environment.EnvironmentName);
 
     // ============================
     // Startup.cs integration
