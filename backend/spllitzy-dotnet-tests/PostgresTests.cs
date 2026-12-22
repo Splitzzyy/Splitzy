@@ -598,6 +598,68 @@ namespace spllitzy_dotnet_tests
             Assert.That(nameQueries, Is.EqualTo(2), "members, and everyone else");
         }
 
+        [Test]
+        public async Task GroupSummary_LoadsOnlyWhatItShows()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            var gone = (await AddUsersAsync(1))[0];
+            await using (var seed = NewContext())
+            {
+                var shared = TestHelper.CreateTestExpense(group, bob, 90, "Dinner");
+                shared.Payers.First().PaidAmount = 50;
+                shared.Payers.Add(new ExpensePayer { UserId = ann, PaidAmount = 40 });
+                seed.Add(shared);
+                await seed.SaveChangesAsync();
+                seed.Add(TestHelper.CreateTestExpense(group, gone, 12.5m, "Taxi"));
+                var settlement = TestHelper.CreateTestSettlement(group, bob, gone, 10);
+                settlement.CreatedAt = new DateTime(2026, 1, 2, 3, 4, 5);
+                seed.Add(settlement);
+                await seed.SaveChangesAsync();
+            }
+            var queries = new List<string>();
+            await using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(_db)
+                .LogTo(queries.Add, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]).Options);
+
+            var summary = ((OkObjectResult)(await Groups(db, ann).GetGroupSummary(group)).Result!).Value;
+
+            Assert.That(JsonSerializer.Serialize(summary), Is.EqualTo(
+                $$"""{"GroupId":{{group}},"GroupName":"Trip","TotalMembers":2,"Usernames":["Ann","Bob"]""" +
+                ""","Expenses":[{"PaidBy":"Bob","PayerCount":2,"Name":"Dinner","Amount":90.00},{"PaidBy":"U0","PayerCount":1,"Name":"Taxi","Amount":12.50}]""" +
+                ""","Settlements":[{"PaidBy":"Bob","PaidTo":"U0","Amount":10.00,"CreatedAt":"2026-01-02T03:04:05"}]}"""));
+            Assert.That(queries, Is.Not.Empty);
+            Assert.That(string.Join('\n', queries), Does.Not.Contain("password_hash").And.Not.Contain("email").And.Not.Contain("split_per"));
+        }
+
+        [Test]
+        public async Task GroupSummary_IsOneSnapshot()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            var write = new AfterFirstQuery(() => AddExpenseAsync(group, ann, bob, 100));
+            await using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(_db).AddInterceptors(write).Options);
+
+            var summary = (GroupDTO.GroupSummaryDTO)((OkObjectResult)(await Groups(db, ann).GetGroupSummary(group)).Result!).Value!;
+
+            Assert.That(write.Done, Is.True);
+            Assert.That(summary.Expenses, Is.Empty, "added after the first query");
+        }
+
+        /// <summary>Runs a write of another request right after the context's first query.</summary>
+        private sealed class AfterFirstQuery(Func<Task> write) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+        {
+            public bool Done { get; private set; }
+
+            public override async ValueTask<System.Data.Common.DbDataReader> ReaderExecutedAsync(System.Data.Common.DbCommand command,
+                Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData, System.Data.Common.DbDataReader result, CancellationToken cancellationToken = default)
+            {
+                if (!Done)
+                {
+                    Done = true;
+                    await write();
+                }
+                return result;
+            }
+        }
+
         [TestCase("use_count = -1", "group_invite_links_use_count_not_negative")]
         [TestCase("max_uses = 0", "group_invite_links_max_uses_positive")]
         public async Task InviteLinks_RejectImpossibleLimits(string change, string constraint)

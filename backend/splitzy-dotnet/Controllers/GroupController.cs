@@ -10,6 +10,7 @@ using splitzy_dotnet.Services.Interfaces;
 using splitzy_dotnet.Services.Push;
 using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
+using System.Data;
 using static splitzy_dotnet.DTO.GroupDTO;
 
 namespace splitzy_dotnet.Controllers
@@ -84,30 +85,40 @@ namespace splitzy_dotnet.Controllers
         {
             try
             {
-                Group? group = await GetGroupWithMembersAndExpenses(groupId);
+                // One snapshot for all the queries below, so a write in between can't show up in only some of them
+                await using var tx = await _context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead);
+
+                // Only the columns the summary shows
+                var group = await _context.Groups
+                    .AsSplitQuery() // one join of all collections would return members × expenses × settlements rows
+                    .Where(g => g.GroupId == groupId)
+                    .Select(g => new
+                    {
+                        g.GroupId,
+                        g.Name,
+                        Members = g.GroupMembers.Select(gm => new { gm.UserId, gm.User.Name }).ToList(),
+                        Expenses = g.Expenses.OrderBy(e => e.ExpenseId).Select(e => new GroupExpenseDTO
+                        {
+                            PaidBy = e.PaidByUser.Name,
+                            PayerCount = e.Payers.Count,
+                            Name = e.Name,
+                            Amount = e.Amount
+                        }).ToList(),
+                        Settlements = g.Settlements.Select(s => new { s.PaidBy, s.PaidTo, s.Amount, s.CreatedAt }).ToList()
+                    })
+                    .FirstOrDefaultAsync();
 
                 if (group == null)
                     return NotFound("Group not found.");
 
-                if (!group.GroupMembers.Any(gm => gm.UserId == HttpContext.GetCurrentUserId()))
+                if (!group.Members.Any(m => m.UserId == HttpContext.GetCurrentUserId()))
                     return Forbid();
 
-                var userMap = group.GroupMembers.ToDictionary(
-                                    gm => gm.UserId,
-                                    gm => gm.User.Name
-                                );
+                var userMap = group.Members.ToDictionary(m => m.UserId, m => m.Name);
 
                 await AddMissingNamesAsync(userMap, group.Settlements.SelectMany(s => new[] { s.PaidBy, s.PaidTo }));
 
-                var usernames = group.GroupMembers.Select(gm => gm.User.Name).ToList();
-
-                var expenses = group.Expenses.Select(e => new GroupExpenseDTO
-                {
-                    PaidBy = e.PaidByUser.Name,
-                    PayerCount = e.Payers.Count,
-                    Name = e.Name,
-                    Amount = e.Amount
-                }).ToList();
+                var usernames = group.Members.Select(m => m.Name).ToList();
 
                 var settlements = group.Settlements.Select(s => new GroupSettlementDTO
                 {
@@ -123,7 +134,7 @@ namespace splitzy_dotnet.Controllers
                     GroupName = group.Name,
                     TotalMembers = usernames.Count,
                     Usernames = usernames,
-                    Expenses = expenses,
+                    Expenses = group.Expenses,
                     Settlements = settlements
                 };
 
@@ -145,18 +156,6 @@ namespace splitzy_dotnet.Controllers
 
             foreach (var user in await _context.Users.Where(u => missing.Contains(u.UserId)).Select(u => new { u.UserId, u.Name }).ToListAsync())
                 names[user.UserId] = user.Name;
-        }
-
-        private async Task<Group?> GetGroupWithMembersAndExpenses(int groupId)
-        {
-            return await _context.Groups
-                                .AsNoTracking()
-                                .AsSplitQuery() // one join of all collections would return members × expenses × settlements rows
-                                .Include(g => g.GroupMembers).ThenInclude(gm => gm.User)
-                                .Include(g => g.Expenses).ThenInclude(e => e.PaidByUser)
-                                .Include(g => g.Expenses).ThenInclude(e => e.Payers)
-                                .Include(g => g.Settlements)
-                                .FirstOrDefaultAsync(g => g.GroupId == groupId);
         }
 
         /// <summary>Each new email becomes a placeholder user and an invitation email, so one request can't send many.</summary>
