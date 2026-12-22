@@ -6,6 +6,9 @@ namespace splitzy_dotnet.Models;
 /// </summary>
 public class GroupInviteLink
 {
+    /// <summary>How long a new or reset link works.</summary>
+    public static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
+
     public int GroupId { get; set; }
 
     /// <summary>128 random bits. With the server's key it gives the token, so members can be shown the link again.</summary>
@@ -17,7 +20,7 @@ public class GroupInviteLink
 
     public DateTime CreatedAt { get; set; }
 
-    /// <summary>Null: never expires. Nothing sets it yet (#236).</summary>
+    /// <summary>Null only for links made before links expired: they work, and get a date when a member next asks for the link.</summary>
     public DateTime? ExpiresAt { get; set; }
 
     /// <summary>Null: no limit. Nothing sets it yet (#236).</summary>

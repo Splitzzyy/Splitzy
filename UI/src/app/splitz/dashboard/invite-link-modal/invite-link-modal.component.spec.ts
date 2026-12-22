@@ -67,6 +67,18 @@ describe('InviteLinkModalComponent', () => {
     });
   }
 
+  it('shows when the link expires', () => {
+    open();
+    http.expectOne(API).flush({ ...link('one', false), expiresAt: '2026-12-29T12:00:00Z' });
+    expect(text()).toContain('Expires on Dec 29, 2026.');
+  });
+
+  it('shows no date when the API sends none', () => {
+    open();
+    http.expectOne(API).flush(link('one', false));
+    expect(text()).not.toContain('Expires');
+  });
+
   it('resets only after a confirmation, and shows the new link', () => {
     open();
     http.expectOne(API).flush(link('one', true));

@@ -351,7 +351,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
   openRemoveMemberModal(member: { memberId: number, memberName: string }): void {
     this.confirmModalConfig = {
       title: 'Remove Member',
-      message: `Remove <strong>${escapeHtml(member.memberName)}</strong> from this group?<br>They can join again with the invite link until you reset it.`,
+      message: `Remove <strong>${escapeHtml(member.memberName)}</strong> from this group?<br>They can join again with the invite link until it expires or you reset it.`,
       confirmText: 'Remove', cancelText: 'Cancel', isDanger: true
     };
     this.pendingDeleteAction = () => this.endMembership(this.splitzService.removeMember(this.groupId, member.memberId), 'Member removed',

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using NUnit.Framework.Constraints;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -165,7 +166,7 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
-        public async Task ResettingOften_KeepsOneRow_AndStartsWithoutLimits()
+        public async Task ResettingOften_KeepsOneRow_AndStartsAfresh()
         {
             await LinkAsync(_ann);
             var link = await _db.GroupInviteLinks.SingleAsync();
@@ -176,7 +177,83 @@ namespace spllitzy_dotnet_tests
                 await Membership(_ann).ResetInviteLink(_trip.GroupId);
 
             link = await _db.GroupInviteLinks.SingleAsync();
-            Assert.That((link.ExpiresAt, link.MaxUses, link.UseCount), Is.EqualTo(((DateTime?)null, (int?)null, 0)));
+            Assert.That((link.MaxUses, link.UseCount), Is.EqualTo(((int?)null, 0)));
+            Assert.That(link.ExpiresAt, InSevenDays);
+        }
+
+        private static Constraint InSevenDays => Is.EqualTo(DateTime.UtcNow.AddDays(7)).Within(TimeSpan.FromMinutes(1));
+
+        private async Task<GroupInviteLink> SetExpiryAsync(DateTime? expires)
+        {
+            var link = await _db.GroupInviteLinks.SingleAsync();
+            link.ExpiresAt = expires;
+            await _db.SaveChangesAsync();
+            return link;
+        }
+
+        [Test]
+        public async Task NewLink_WorksForSevenDays_AndAskingAgainDoesNotExtendIt()
+        {
+            var body = Read(await Membership(_ann).GetInviteLink(_trip.GroupId)).Body;
+            Assert.That(body.GetProperty("ExpiresAt").GetDateTime(), InSevenDays);
+
+            var soon = DateTime.UtcNow.AddMinutes(5);
+            await SetExpiryAsync(soon);
+            var again = Read(await Membership(_bob).GetInviteLink(_trip.GroupId)).Body;
+
+            Assert.That(again.GetProperty("ExpiresAt").GetDateTime(), Is.EqualTo(soon));
+            Assert.That(again.GetProperty("Token").GetString(), Is.EqualTo(body.GetProperty("Token").GetString()));
+        }
+
+        [TestCase(false)]
+        [TestCase(true, Description = "the key has changed too")]
+        public async Task ExpiredLink_IsReplacedForAnyMember(bool keyChanged)
+        {
+            var old = await LinkAsync(_ann);
+            var link = await SetExpiryAsync(DateTime.UtcNow.AddSeconds(-1));
+            link.UseCount = 3;
+            await _db.SaveChangesAsync();
+            Assert.That(StatusAndCode(await Join(_cara, old)), Is.EqualTo((410, "LINK_EXPIRED")));
+
+            var config = keyChanged ? Config(new string('x', 40)) : Config();
+            var body = Read(await Membership(_bob, config).GetInviteLink(_trip.GroupId)).Body;
+            var fresh = body.GetProperty("Token").GetString()!;
+
+            Assert.That(fresh, Is.Not.EqualTo(old));
+            Assert.That(body.GetProperty("ExpiresAt").GetDateTime(), InSevenDays);
+            Assert.That((link.UseCount, link.CreatedByUserId), Is.EqualTo((0, (int?)_bob.UserId)));
+            Assert.That(StatusAndCode(await Join(_cara, old)), Is.EqualTo((404, "LINK_INVALID")));
+            Assert.That(StatusAndCode(await Membership(_cara, config).JoinGroup(new InviteTokenRequest { Token = fresh })), Is.EqualTo((200, (string?)null)));
+        }
+
+        [Test]
+        public async Task DisabledLink_StaysOff_AfterItsExpiry()
+        {
+            var old = await LinkAsync(_ann);
+            var off = Read(await Membership(_ann).DisableInviteLink(_trip.GroupId)).Body;
+            Assert.That(off.GetProperty("ExpiresAt").ValueKind, Is.EqualTo(JsonValueKind.Null));
+            await SetExpiryAsync(DateTime.UtcNow.AddDays(-1));
+
+            foreach (var member in new[] { _bob, _ann })
+                Assert.That(Read(await Membership(member).GetInviteLink(_trip.GroupId)).Body.GetProperty("Enabled").GetBoolean(), Is.False);
+            Assert.That(StatusAndCode(await Join(_cara, old)), Is.EqualTo((404, "LINK_INVALID")));
+
+            var reset = Read(await Membership(_ann).ResetInviteLink(_trip.GroupId)).Body;
+            Assert.That(reset.GetProperty("ExpiresAt").GetDateTime(), InSevenDays);
+        }
+
+        [Test]
+        public async Task LinkWithoutAnExpiry_Works_AndGetsOneWhenNextAskedFor()
+        {
+            var token = await LinkAsync(_ann);
+            await SetExpiryAsync(null);
+            Assert.That(StatusAndCode(await Preview(_cara, token)), Is.EqualTo((200, (string?)null)));
+
+            var body = Read(await Membership(_bob).GetInviteLink(_trip.GroupId)).Body;
+
+            Assert.That(body.GetProperty("Token").GetString(), Is.EqualTo(token));
+            Assert.That(body.GetProperty("ExpiresAt").GetDateTime(), InSevenDays);
+            Assert.That(StatusAndCode(await Join(_cara, token)), Is.EqualTo((200, (string?)null)));
         }
 
         [TestCase("abcdefghijklmnopqrs_-1", true)]
