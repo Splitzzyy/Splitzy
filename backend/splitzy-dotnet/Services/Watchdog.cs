@@ -100,7 +100,7 @@ namespace splitzy_dotnet.Services
         public static WatchdogState Closed(WatchdogState state) => state with { FailingSince = null, Incident = null };
     }
 
-    /// <summary>Bound from the "Watchdog" section (env: Watchdog__ProbeUrls__0, Watchdog__StateFile, Watchdog__OnlyTo).</summary>
+    /// <summary>Bound from the "Watchdog" section (env: Watchdog__ProbeUrls__0, Watchdog__StateFile, Watchdog__OnlyTo, Watchdog__OwnerEmail).</summary>
     public sealed class WatchdogOptions
     {
         /// <summary>Healthy only when every URL answers 2xx.</summary>
@@ -108,6 +108,8 @@ namespace splitzy_dotnet.Services
         public string StateFile { get; set; } = "/state/watchdog.json";
         /// <summary>For a manual test: email only this address. Empty means every verified user.</summary>
         public string? OnlyTo { get; set; }
+        /// <summary>Gets the owner-only alerts about RabbitMQ (OwnerAlerts.cs). Empty turns that check off.</summary>
+        public string? OwnerEmail { get; set; }
     }
 
     public enum WatchdogDeliveryKind { DownSent, UpSent, Rejected }
@@ -177,12 +179,18 @@ namespace splitzy_dotnet.Services
 
         public void Save(WatchdogState state)
         {
+            Replace(path, JsonSerializer.Serialize(state));
+            File.Delete(_journal);
+        }
+
+        /// <summary>Writes the whole file or nothing: temp file, then rename.</summary>
+        internal static void Replace(string path, string text)
+        {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             var temp = path + ".tmp";
             File.Delete(temp); // the mode below only applies to a new file
-            Write(temp, FileMode.CreateNew, JsonSerializer.Serialize(state));
+            Write(temp, FileMode.CreateNew, text);
             File.Move(temp, path, overwrite: true);
-            File.Delete(_journal);
         }
 
         private static void Write(string file, FileMode mode, string text)
@@ -288,6 +296,7 @@ namespace splitzy_dotnet.Services
         {
             services.Configure<EmailSettings>(config.GetSection("Email"));
             services.Configure<AppSettings>(config.GetSection("App"));
+            services.Configure<MessagingSettings>(config.GetSection("MessagingService"));
             services.Configure<WatchdogOptions>(config.GetSection("Watchdog"));
             services.AddSingleton<ISplitzyConfig, SplitzyConfig>();
             services.AddSingleton<IEmailService, EMailService>();
@@ -319,7 +328,37 @@ namespace splitzy_dotnet.Services
                 options,
                 logger);
 
-            return await runner.RunOnceAsync(DateTime.UtcNow, cts.Token) ? 0 : 1;
+            var sent = await runner.RunOnceAsync(DateTime.UtcNow, cts.Token);
+            // Afterwards and on its own, so that it can't change or delay the outage emails
+            sent &= await CheckForOwnerAsync(host.Services, options, logger, cts.Token);
+            return sent ? 0 : 1;
+        }
+
+        /// <summary>The owner-only RabbitMQ check. Off without Watchdog:OwnerEmail. False when an email could not be sent.</summary>
+        public static async Task<bool> CheckForOwnerAsync(IServiceProvider services, WatchdogOptions options, ILogger logger, CancellationToken ct)
+        {
+            if (string.IsNullOrWhiteSpace(options.OwnerEmail))
+                return true;
+
+            var messaging = services.GetRequiredService<ISplitzyConfig>().Messaging;
+            if (string.IsNullOrWhiteSpace(messaging.HostName) || string.IsNullOrWhiteSpace(messaging.DeadLetterQueue))
+            {
+                logger.LogWarning("Owner check: off, MessagingService:HostName or MessagingService:DeadLetterQueue is not set");
+                return true;
+            }
+
+            try
+            {
+                return await new OwnerAlertRunner(token => OwnerAlertRunner.CheckBrokerAsync(messaging, logger, token),
+                    services.GetRequiredService<IEmailService>(), options.OwnerEmail.Trim(),
+                    Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.StateFile))!, "owner-alerts.json"), logger)
+                    .RunOnceAsync(DateTime.UtcNow, ct);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError("Owner check failed ({Error})", ex.GetType().Name);
+                return false;
+            }
         }
 
         private static bool IsHttpUrl(string url) =>

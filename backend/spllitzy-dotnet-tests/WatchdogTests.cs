@@ -483,6 +483,80 @@ namespace spllitzy_dotnet_tests
             }
         }
 
+        // ---------- owner alerts: RabbitMQ and the dead-letter queues ----------
+
+        private string OwnerState => Path.Combine(_dir, "owner-alerts.json");
+
+        /// <summary>One run a minute: '+' fine, '-' broker unreachable, 'd' a dead letter waits, '?' the queues can't be counted.</summary>
+        private async Task RunOwnerAsync(string checks, int startMinute = 0)
+        {
+            for (var i = 0; i < checks.Length; i++)
+            {
+                var result = checks[i] switch
+                {
+                    '-' => new BrokerCheck("SocketException", null),
+                    'd' => new BrokerCheck(null, 2),
+                    '?' => new BrokerCheck(null, null),
+                    _ => new BrokerCheck(null, 0)
+                };
+                await new OwnerAlertRunner(_ => Task.FromResult(result), _mailer, "owner@x.in", OwnerState, NullLogger.Instance)
+                    .RunOnceAsync(At(startMinute + i));
+            }
+        }
+
+        [TestCase("++++", "")]
+        [TestCase("-----+", "", Description = "under 5 minutes: a restart")]
+        [TestCase("----------", "RabbitMQ can't be reached")]
+        [TestCase("-------+-++++", "RabbitMQ can't be reached|RabbitMQ can be reached again")]
+        [TestCase("dddd", "Messages in the dead-letter queue")]
+        [TestCase("d+d++++", "Messages in the dead-letter queue|The dead-letter queues are empty again")]
+        [TestCase("d------", "Messages in the dead-letter queue|RabbitMQ can't be reached", Description = "unknown is not empty")]
+        [TestCase("d???", "Messages in the dead-letter queue")]
+        public async Task OwnerAlert_OneEmailPerProblem_AndOneWhenItIsOver(string checks, string subjects)
+        {
+            await RunOwnerAsync(checks);
+            Assert.That(string.Join("|", _mailer.Sent.Select(m => m.Subject.Replace("Splitzy: ", ""))), Is.EqualTo(subjects));
+            Assert.That(_mailer.Sent.Select(m => m.To), Is.All.EqualTo("owner@x.in"), "nobody else");
+            Assert.That(File.ReadAllText(OwnerState), Does.Not.Contain("owner@x.in"));
+        }
+
+        [Test]
+        public async Task OwnerAlert_MailDown_IsTriedAgainUntilItIsSentOnce()
+        {
+            _mailer.FailAfter = 0;
+            await RunOwnerAsync("dd");
+            Assert.That(_mailer.Sent, Is.Empty);
+            _mailer.FailAfter = int.MaxValue;
+            await RunOwnerAsync("dd", 2);
+            Assert.That(_mailer.Sent, Has.Count.EqualTo(1));
+        }
+
+        [Test]
+        public async Task OwnerCheck_IsOffWithoutItsSettings_AndABrokenBrokerNeverThrows()
+        {
+            async Task<bool> Check(string? owner, params (string Key, string Value)[] settings)
+            {
+                var services = new ServiceCollection().AddLogging();
+                WatchdogProgram.ConfigureServices(services, new ConfigurationBuilder()
+                    .AddInMemoryCollection(settings.ToDictionary(s => s.Key, s => (string?)s.Value)).Build());
+                services.AddSingleton<IEmailService>(_mailer);
+                using var provider = services.BuildServiceProvider();
+                return await WatchdogProgram.CheckForOwnerAsync(provider, new WatchdogOptions { OwnerEmail = owner, StateFile = StatePath },
+                    NullLogger.Instance, CancellationToken.None);
+            }
+            (string, string)[] broker = [("MessagingService:HostName", "127.0.0.1"), ("MessagingService:Port", "1"), ("MessagingService:DeadLetterQueue", "dead")];
+            var state = Path.Combine(_dir, "state", "owner-alerts.json");
+
+            Assert.That(await Check("", broker), Is.True);
+            Assert.That(await Check(null), Is.True);
+            Assert.That(await Check("owner@x.in"), Is.True, "the settings of the outage check only");
+            Assert.That(File.Exists(state), Is.False, "nothing was checked");
+
+            Assert.That(await Check("owner@x.in", broker), Is.True);
+            Assert.That(File.ReadAllText(state), Does.Contain("Since"));
+            Assert.That(_mailer.Attempts, Is.Empty);
+        }
+
         // ---------- the --watchdog host ----------
 
         [Test]

@@ -5,6 +5,7 @@ How it works and why it's built this way: [`Arch/outage-alerts.md`](../../Arch/o
 [`watchdog.yaml`](watchdog.yaml) contains:
 - **In `splitzy`:** CronJob `splitzy-watchdog`, PVC `splitzy-watchdog-state` and NetworkPolicies `api-from-watchdog` and `watchdog-egress`.
 - **In `database`:** NetworkPolicy `postgres-from-watchdog`.
+- **In `messaging`:** NetworkPolicy `rabbitmq-from-watchdog`.
 
 Role `deployer` needs `get`/`patch` on `cronjobs/splitzy-watchdog` (apiGroup `batch`), so that "Build and Deploy (production)" can keep the image in step with the API.
 
@@ -78,6 +79,51 @@ A test incident counts toward the daily cap of 3 down emails.
 
 If step 2 shows `healthy=False`, remove the policy: `kubectl -n splitzy delete networkpolicy watchdog-egress`.
 
+## Owner alerts for RabbitMQ
+
+After each outage check, the job connects to RabbitMQ and counts the messages in the email and push dead-letter queues. It emails **only** the owner:
+- when RabbitMQ hasn't answered for 5 minutes, and when it is back
+- when a message waits in a dead-letter queue, and when both queues are empty again
+
+It is one email per problem: messages that arrive while the first one still waits don't send another. This check never counts as "Splitzy is down" and never emails users. It is off until `Watchdog.OwnerEmail` is set.
+
+**It can't report that email itself is down.** The failure is in the job's log (`could not email the owner`), the job fails, and the email is tried again every minute until it goes out. Emails that users didn't get in the meantime end up in the dead-letter queue, so the owner hears of it once email works again. A broker that accepts connections but no messages (disk or memory alarm) isn't reported either.
+
+Turn it on:
+
+1. Look up the dead-letter queue name, `MessagingService.DeadLetterQueue` in `splitzy-appsettings`. Below it is `<dlq>`; push uses `<dlq>.push`.
+2. Create a RabbitMQ user that can only count the messages of those two queues. It can't read, publish or delete them. Put a backslash before every dot in the name:
+   ```sh
+   kubectl -n messaging exec -it rabbitmq-0 -- rabbitmqctl add_user splitzy_watchdog   # asks for the password
+   kubectl -n messaging exec rabbitmq-0 -- rabbitmqctl set_permissions -p / splitzy_watchdog '^$' '^<dlq>(\.push)?$' '^$'
+   ```
+3. Save the current secret for the rollback, and make a copy to edit. Both files hold passwords:
+   ```sh
+   umask 077
+   kubectl -n splitzy get secret splitzy-watchdog-settings -o jsonpath='{.data.appsettings\.Production\.json}' | base64 -d > old.json
+   cp old.json new.json
+   ```
+   Add these two sections to `new.json`:
+   ```json
+   "Watchdog": { "OwnerEmail": "<owner address>" },
+   "MessagingService": { "HostName": "rabbitmq.messaging.svc.cluster.local", "Port": 5672, "UserName": "splitzy_watchdog", "Password": "...", "DeadLetterQueue": "<dlq>" }
+   ```
+4. Apply the manifest first (see "Apply or update" and "Test the egress policy"): it opens the way to RabbitMQ. Then update the secret:
+   ```sh
+   kubectl -n splitzy create secret generic splitzy-watchdog-settings --from-file=appsettings.Production.json=new.json --dry-run=client -o yaml | kubectl replace -f -
+   ```
+5. Check the log of the next run: no line may start with `Owner check:`, except `queue <dlq>.push does not exist` while push is off.
+6. Delete `new.json` now, and `old.json` once everything works.
+
+To see an email without breaking anything, put one test message in the dead-letter queue as an administrator, and remove **only that message** afterwards.
+
+Roll back: run the command of step 4 with `old.json`. The check is off from the next run on. The policy and the RabbitMQ user can stay, or go:
+
+```sh
+kubectl -n messaging delete networkpolicy rabbitmq-from-watchdog
+kubectl -n messaging exec rabbitmq-0 -- rabbitmqctl delete_user splitzy_watchdog
+```
+
 ## Pause and resume
 
 ```sh
@@ -98,6 +144,10 @@ kubectl -n splitzy logs job/<latest splitzy-watchdog job>
 | `healthy=False action=None` while the site is up | A probe is blocked. Check `api-from-watchdog`, `watchdog-egress` and the pod label. |
 | `could not refresh recipients; keeping N cached` | Postgres refused the query. Emails go to a stale list. |
 | `SendDown/SendUp sent to N recipients, M refused` | Emails sent. Refused addresses are skipped for good. |
+| `Owner check: RabbitMQ can't be reached (...)` | RabbitMQ is down, or `rabbitmq-from-watchdog`, `watchdog-egress` or the host name is wrong. `AuthenticationFailureException`: wrong user or password. |
+| `Owner check: can't look at queue ... (code 403)` | The RabbitMQ user has no permission for that queue. |
+| `Owner check: queue ... does not exist` | Normal for push while it is off. For the email queue, the name in the secret is wrong. |
+| `Owner check: could not email the owner` | Email is down or refused. It is tried again every minute. |
 | `Cannot load library libgssapi_krb5.so.2` | Harmless. Npgsql probes for Kerberos, and the API logs it too. |
 
 ## Owner alert
