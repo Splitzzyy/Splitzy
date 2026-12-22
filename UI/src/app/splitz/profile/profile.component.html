@@ -1,0 +1,132 @@
+<div class="max-w-4xl mx-auto p-4 lg:p-6 mb-20 lg:mb-0 min-h-[85vh] lg:min-h-screen transition-colors">
+  @if (loadError) {
+  <div class="text-center py-16">
+    <p role="alert" class="text-zinc-600 dark:text-zinc-300 mb-4">{{ loadError }}</p>
+    <button type="button" (click)="load()" [class]="primaryButton">Try again</button>
+  </div>
+  } @else if (!profile) {
+  <app-loader></app-loader>
+  } @else {
+  <div class="bg-white/95 dark:bg-zinc-800/95 border border-zinc-200/50 dark:border-zinc-700/50 shadow-lg rounded-3xl p-6 md:p-8 mb-6">
+    <h1 class="text-2xl sm:text-3xl font-black text-zinc-900 dark:text-white tracking-tight m-0 mb-1">My Profile</h1>
+    <p class="text-sm sm:text-base font-medium text-zinc-500 dark:text-zinc-400 m-0 break-words">
+      {{ profile.name }}@if (profile.createdAt) { · Member since {{ profile.createdAt | date:'mediumDate' }}}</p>
+  </div>
+
+  <section aria-labelledby="details-title" [class]="card">
+    <h2 id="details-title" [class]="heading">Your details</h2>
+    <form [formGroup]="nameForm" (ngSubmit)="saveName()" class="space-y-5">
+      <div>
+        <label for="name" [class]="label">Name</label>
+        <input id="name" type="text" formControlName="name" autocomplete="name" [class]="input"
+          [attr.aria-invalid]="invalid(nameForm.controls.name)" aria-describedby="name-error">
+        <p id="name-error" [class]="fieldError">
+          @if (invalid(nameForm.controls.name)) { Use 2 to 100 characters, only letters and spaces }</p>
+      </div>
+      <div>
+        <label for="email" [class]="label">Email</label>
+        <input id="email" type="email" [value]="profile.email" readonly autocomplete="email" aria-describedby="email-hint"
+          [class]="input + ' opacity-70'">
+        <p id="email-hint" class="mt-1 text-sm text-gray-500 dark:text-gray-400">Your email cannot be changed.</p>
+      </div>
+      <ng-container *ngTemplateOutlet="failure; context: { $implicit: nameForm }"></ng-container>
+      <button type="submit" [disabled]="nameForm.disabled" [class]="primaryButton">
+        {{ nameForm.disabled ? 'Saving...' : 'Save name' }}</button>
+    </form>
+  </section>
+
+  <section aria-labelledby="password-title" [class]="card">
+    <h2 id="password-title" [class]="heading">Password</h2>
+    @if (!profile.hasPassword) {
+    <p class="text-sm text-gray-600 dark:text-gray-400 m-0">You sign in with Google, so there is no password to change here.</p>
+    } @else {
+    <form [formGroup]="passwordForm" (ngSubmit)="changePassword()" class="space-y-5">
+      <!-- Tells password managers which account the new password belongs to -->
+      <input type="email" autocomplete="username" [value]="profile.email" readonly hidden>
+      @for (field of passwordFields; track field.name) {
+      <div>
+        <label [for]="field.name" [class]="label">{{ field.label }}</label>
+        <input [id]="field.name" [type]="showPasswords ? 'text' : 'password'" [formControlName]="field.name"
+          [attr.autocomplete]="field.autocomplete" [class]="input" [attr.aria-invalid]="invalid(passwordForm.get(field.name)!)"
+          [attr.aria-describedby]="field.name + '-error' + (field.name === 'newPassword' ? ' password-rule' : '')">
+        @if (field.name === 'newPassword') {
+        <p id="password-rule" class="mt-1 text-sm text-gray-500 dark:text-gray-400">8 to 128 characters</p>
+        }
+        <p [id]="field.name + '-error'" [class]="fieldError">
+          @if (invalid(passwordForm.get(field.name)!)) { {{ field.error }} }</p>
+      </div>
+      }
+      <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300 w-fit">
+        <input type="checkbox" [checked]="showPasswords" (change)="showPasswords = !showPasswords" class="h-4 w-4 accent-emerald-600">
+        Show passwords
+      </label>
+      <p class="text-sm text-gray-500 dark:text-gray-400">Your other devices are signed out; this one stays signed in.</p>
+      <ng-container *ngTemplateOutlet="failure; context: { $implicit: passwordForm }"></ng-container>
+      <button type="submit" [disabled]="passwordForm.disabled" [class]="primaryButton">
+        {{ passwordForm.disabled ? 'Saving...' : 'Change password' }}</button>
+    </form>
+    }
+  </section>
+
+  <section aria-labelledby="delete-title"
+    class="mt-10 border-2 border-red-200 dark:border-red-900 bg-red-50/50 dark:bg-red-950/20 rounded-3xl p-6 md:p-8">
+    <h2 id="delete-title" class="text-lg font-bold text-red-700 dark:text-red-400 m-0 mb-2">Delete account</h2>
+    <p class="text-sm text-gray-600 dark:text-gray-400 mb-5">Removes your account for good. All your balances must be settled first.</p>
+    <button type="button" (click)="openDelete()" [class]="dangerButton">Delete my account</button>
+  </section>
+
+  <!-- closedby: Chrome lets a second Escape or Back close a dialog even when (cancel) is prevented -->
+  <dialog #deleteDialog aria-labelledby="delete-dialog-title" [attr.closedby]="deleteForm.disabled ? 'none' : 'closerequest'"
+    (cancel)="onDeleteCancel($event)" (close)="onDeleteClosed()"
+    (click)="onDeleteClick($event)"
+    class="m-auto w-[calc(100%-2rem)] max-w-[500px] max-h-[90vh] overflow-y-auto rounded-2xl shadow-2xl bg-white dark:bg-zinc-800 backdrop:bg-black/60 backdrop:backdrop-blur-[4px]">
+    <div class="flex items-center justify-between p-6 bg-gradient-to-br from-red-500 to-red-600">
+      <h2 id="delete-dialog-title" class="text-xl font-bold text-white m-0">Delete your account?</h2>
+      <button type="button" aria-label="Close" (click)="closeDelete()" [disabled]="deleteForm.disabled"
+        class="bg-white/20 hover:bg-white/30 px-3 py-1.5 rounded-lg text-white disabled:opacity-50"><i class="fas fa-xmark"></i></button>
+    </div>
+    <form [formGroup]="deleteForm" (ngSubmit)="deleteAccount()" class="p-6 space-y-4">
+      <ul class="list-disc pl-5 space-y-1 text-sm text-gray-600 dark:text-gray-300">
+        <li>This cannot be undone.</li>
+        <li>Your name and email are removed.</li>
+        <li>Past expenses stay in your groups, shown as "Deleted user".</li>
+        <li>It is only possible when all your balances are settled.</li>
+      </ul>
+      @if (profile.hasPassword) {
+      <input type="email" autocomplete="username" [value]="profile.email" readonly hidden>
+      }
+      <div>
+        <label for="confirmation" [class]="label">
+          {{ profile.hasPassword ? 'Your password' : 'Type your email (' + profile.email + ') to confirm' }}</label>
+        <input id="confirmation" [type]="profile.hasPassword ? 'password' : 'email'" formControlName="confirmation" autofocus
+          [attr.autocomplete]="profile.hasPassword ? 'current-password' : 'off'" [class]="input"
+          [attr.aria-invalid]="invalid(deleteForm.controls.confirmation)" aria-describedby="confirmation-error">
+        <p id="confirmation-error" [class]="fieldError">
+          @if (invalid(deleteForm.controls.confirmation)) { {{ profile.hasPassword ? 'Enter your password' : 'Enter your email' }} }</p>
+      </div>
+      <ng-container *ngTemplateOutlet="failure; context: { $implicit: deleteForm }"></ng-container>
+      @if (openGroups.length) {
+      <ul aria-label="Groups with open balances" class="space-y-1 text-sm">
+        @for (group of openGroups; track group.groupId) {
+        <li><a [routerLink]="['/group', profile.userId, group.groupId]"
+            class="font-medium text-emerald-700 dark:text-emerald-400 underline break-words">{{ group.name }}</a></li>
+        }
+      </ul>
+      }
+      <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+        <button type="button" (click)="closeDelete()" [disabled]="deleteForm.disabled"
+          class="w-full sm:w-auto px-6 py-3 rounded-lg font-semibold text-sm bg-zinc-100 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 disabled:opacity-50">Cancel</button>
+        <button type="submit" [disabled]="deleteForm.disabled" [class]="dangerButton">
+          {{ deleteForm.disabled ? 'Deleting...' : 'Delete account' }}</button>
+      </div>
+    </form>
+  </dialog>
+  }
+</div>
+
+<ng-template #failure let-form>
+  @if (failed?.form === form) {
+  <p role="alert" class="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-3 text-sm text-red-700 dark:text-red-300">
+    {{ failed!.message }}</p>
+  }
+</ng-template>

@@ -84,6 +84,12 @@ export const routes: Routes = [
                     import('./splitz/all-groups/all-groups.component')
                         .then(m => m.AllGroupsComponent),
             },
+            {
+                path: 'profile',
+                loadComponent: () =>
+                    import('./splitz/profile/profile.component')
+                        .then(m => m.ProfileComponent),
+            },
         ],
     },
     { path: '**', redirectTo: '/dashboard' },

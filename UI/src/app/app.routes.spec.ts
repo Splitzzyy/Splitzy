@@ -33,7 +33,7 @@ describe('routes', () => {
   afterEach(() => localStorage.clear());
 
   for (const [address, expected] of [
-    ['/dashboard', '/dashboard'], ['/all-groups', '/all-groups'], ['/recent-activity', '/recent-activity'],
+    ['/dashboard', '/dashboard'], ['/all-groups', '/all-groups'], ['/recent-activity', '/recent-activity'], ['/profile', '/profile'],
     ['/group/7/5', '/group/7/5'], [`/join/${INVITE}`, `/join/${INVITE}`], ['/', '/dashboard'], ['/no-such-page', '/dashboard']
   ]) {
     it(`signed in, ${address} shows ${expected}`, async () => {
@@ -43,7 +43,7 @@ describe('routes', () => {
   }
 
   for (const [address, expected] of [
-    ['/', '/welcome'], ['/group/7/5', '/welcome'], ['/all-groups', '/welcome'], ['/no-such-page', '/welcome'], [`/join/${INVITE}`, `/join/${INVITE}`]
+    ['/', '/welcome'], ['/group/7/5', '/welcome'], ['/all-groups', '/welcome'], ['/profile', '/welcome'], ['/no-such-page', '/welcome'], [`/join/${INVITE}`, `/join/${INVITE}`]
   ]) {
     it(`signed out, ${address} shows ${expected}`, async () => {
       await open(address, false);

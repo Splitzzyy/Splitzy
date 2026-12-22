@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { AddMembersRequest, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastType } from '../splitz.model';
+import { AddMembersRequest, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastType } from '../splitz.model';
 import { Idempotent } from '../utils/idempotency.util';
 import { pendingInviteToken } from '../utils/pending-invite.util';
 import { TokenStorageService } from './token-storage.service';
@@ -236,6 +236,25 @@ export class SplitzService {
 
   removeMember(groupId: number, userId: number): Observable<any> {
     return this.http.delete<any>(`${this.GROUP_API}/${groupId}/members/${userId}`);
+  }
+
+  private readonly USER_API = `${this.BASE_URL}/api/User`; // not in environment.endpoints either, see GROUP_API
+
+  getProfile(): Observable<Profile> {
+    return this.http.get<Profile>(`${this.USER_API}/me`);
+  }
+
+  updateProfile(name: string): Observable<Profile> {
+    return this.http.put<Profile>(`${this.USER_API}/me`, { name });
+  }
+
+  /** Ends every other session; the answer holds a new one for this browser. */
+  changePassword(currentPassword: string, newPassword: string): Observable<LoginResponse> {
+    return this.http.post<LoginResponse>(`${this.USER_API}/change-password`, { currentPassword, newPassword });
+  }
+
+  deleteAccount(confirmation: { password: string } | { confirmEmail: string }): Observable<any> {
+    return this.http.post<any>(`${this.USER_API}/delete-account`, confirmation);
   }
 
   onDeleteExpense(expenseId: number): Observable<any> {
