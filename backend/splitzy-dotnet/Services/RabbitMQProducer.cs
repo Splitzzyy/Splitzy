@@ -59,8 +59,10 @@ public sealed class RabbitMqProducer : IMessageProducer, IAsyncDisposable
     /// </summary>
     private async Task<IConnection> GetConnectionAsync()
     {
-        if (_connection is { IsOpen: true })
-            return _connection;
+        // Read once: another request may replace the field between the check and the return
+        var current = _connection;
+        if (current is { IsOpen: true })
+            return current;
 
         await _connectLock.WaitAsync();
         try

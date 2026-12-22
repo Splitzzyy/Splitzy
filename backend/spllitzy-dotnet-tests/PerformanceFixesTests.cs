@@ -117,7 +117,7 @@ namespace spllitzy_dotnet_tests
                     i % 3 == 0 ? 1000m : 100m, balanced: i % 5 != 0);
 
                 var expected = OldSimplify(new(balances)).Select(s => (s.FromUser, s.ToUser, s.Amount));
-                var actual = ExpenseSimplifier.Simplify(new(balances)).Select(s => (s.FromUser, s.ToUser, s.Amount));
+                var actual = ExpenseSimplifier.Simplify(balances).Select(s => (s.FromUser, s.ToUser, s.Amount));
 
                 Assert.That(actual, Is.EqualTo(expected), $"case {i}");
             }
@@ -126,7 +126,8 @@ namespace spllitzy_dotnet_tests
         [Test]
         public void Simplify_DoesNotChangeItsInput()
         {
-            var balances = new Dictionary<int, decimal> { [1] = 30m, [2] = -10m, [3] = -20m, [4] = 0m };
+            // Read-only by type as well, so the signature cannot go back to one that may change it
+            IReadOnlyDictionary<int, decimal> balances = new Dictionary<int, decimal> { [1] = 30m, [2] = -10m, [3] = -20m, [4] = 0m };
             var before = balances.ToList();
 
             Assert.That(ExpenseSimplifier.Simplify(balances), Has.Count.EqualTo(2));
@@ -189,27 +190,73 @@ namespace spllitzy_dotnet_tests
             Assert.That(declared, Is.EqualTo(new[] { "main", "push", "main" }));
         }
 
+        /// <summary>A producer on mocked connections; <paramref name="onDeclare"/> runs on every queue declare.</summary>
+        private static RabbitMqProducer Producer(Mock<IConnection> connection, Action? onDeclare = null)
+        {
+            var config = new Mock<ISplitzyConfig>();
+            config.Setup(c => c.Messaging).Returns(new MessagingSettings { MainQueue = "main" });
+            var channel = new Mock<IChannel>();
+            channel.Setup(c => c.QueueDeclareAsync(It.IsAny<string>(), true, false, false,
+                    It.IsAny<IDictionary<string, object?>?>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+                .Returns(async () => { await Task.Yield(); onDeclare?.Invoke(); return new QueueDeclareOk("q", 0, 0); });
+            connection.Setup(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(channel.Object);
+            var factory = new Mock<IConnectionFactory>();
+            factory.Setup(f => f.CreateConnectionAsync(It.IsAny<CancellationToken>())).ReturnsAsync(connection.Object);
+            return new RabbitMqProducer(NullLogger<RabbitMqProducer>.Instance, config.Object, factory.Object);
+        }
+
         [Test]
-        public async Task CreateGroup_QueuesInvitationsInParallel_AndSurvivesABrokerError()
+        public async Task Producer_DeclaresAgain_AfterAFailedDeclare()
+        {
+            var connection = new Mock<IConnection>();
+            connection.Setup(c => c.IsOpen).Returns(true);
+            var declares = 0;
+            var producer = Producer(connection, () =>
+            {
+                if (++declares == 1)
+                    throw new InvalidOperationException("declare failed");
+            });
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => producer.SendMessageAsync(new { }));
+            await producer.SendMessageAsync(new { });
+            await producer.SendMessageAsync(new { });
+
+            Assert.That(declares, Is.EqualTo(2), "failed, declared again, then remembered");
+        }
+
+        [Test]
+        public async Task Producer_SurvivesTheConnectionBeingReplacedWhileItIsChecked()
+        {
+            var connection = new Mock<IConnection>();
+            var producer = Producer(connection);
+            connection.Setup(c => c.IsOpen).Returns(true);
+            await producer.SendMessageAsync(new { });
+
+            // Another request finds the connection closed and clears the field right after this one saw it open
+            var field = typeof(RabbitMqProducer).GetField("_connection",
+                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            connection.Setup(c => c.IsOpen).Returns(() =>
+            {
+                field.SetValue(producer, null);
+                return true;
+            });
+
+            await Assert.DoesNotThrowAsync(() => producer.SendMessageAsync(new { }));
+        }
+
+        /// <summary>Creates a group with 20 invitations, queued through <paramref name="send"/>.</summary>
+        private async Task<(ActionResult Result, Mock<ILogger<GroupController>> Log)> InviteTwentyAsync(Func<EmailMessage, Task> send)
         {
             using var db = NewContext();
             var me = TestHelper.CreateTestUser("me@example.com", "Me");
             db.Add(me);
             await db.SaveChangesAsync();
 
-            int running = 0, peak = 0, sent = 0;
             var producer = new Mock<IMessageProducer>();
-            producer.Setup(p => p.SendMessageAsync(It.IsAny<EmailMessage>())).Returns(async (EmailMessage m) =>
-            {
-                var now = Interlocked.Increment(ref running);
-                lock (producer) peak = Math.Max(peak, now);
-                await Task.Delay(50);
-                Interlocked.Decrement(ref running);
-                Interlocked.Increment(ref sent);
-                if (m.ToEmail == "p3@example.com")
-                    throw new InvalidOperationException("broker error");
-            });
-            var controller = new GroupController(db, NullLogger<GroupController>.Instance, producer.Object);
+            producer.Setup(p => p.SendMessageAsync(It.IsAny<EmailMessage>())).Returns(send);
+            var log = new Mock<ILogger<GroupController>>();
+            var controller = new GroupController(db, log.Object, producer.Object);
             TestHelper.SetCaller(controller, me.UserId);
 
             var result = await controller.CreateGroup(new GroupDTO.CreateGroupRequest
@@ -217,10 +264,60 @@ namespace spllitzy_dotnet_tests
                 GroupName = "Trip",
                 UserEmails = Enumerable.Range(0, 20).Select(i => $"p{i}@example.com").ToList()
             });
+            return (result, log);
+        }
+
+        private static int Errors(Mock<ILogger<GroupController>> log) =>
+            log.Invocations.Count(i => i.Method.Name == nameof(ILogger.Log) && (LogLevel)i.Arguments[0] == LogLevel.Error);
+
+        [Test]
+        public async Task CreateGroup_QueuesInvitationsFiveAtATime_AndSurvivesABrokerError()
+        {
+            int running = 0, peak = 0, sent = 0;
+            var gate = new object();
+            var fiveRunning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            var (result, log) = await InviteTwentyAsync(async m =>
+            {
+                lock (gate)
+                {
+                    peak = Math.Max(peak, ++running);
+                    if (running == 5)
+                        fiveRunning.TrySetResult();
+                }
+                // Every send waits until five run at once. The timeout only ends the test if that never happens.
+                await Task.WhenAny(fiveRunning.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+                fiveRunning.TrySetResult();
+                lock (gate)
+                {
+                    running--;
+                    sent++;
+                }
+                if (m.ToEmail == "p3@example.com")
+                    throw new InvalidOperationException("broker error");
+            });
 
             Assert.That(result, Is.TypeOf<OkObjectResult>());
-            Assert.That(sent, Is.EqualTo(20));
-            Assert.That(peak, Is.InRange(2, 5));
+            Assert.That(sent, Is.EqualTo(20), "one failure does not stop the others");
+            Assert.That(peak, Is.EqualTo(5));
+            Assert.That(Errors(log), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task CreateGroup_BrokerDown_StopsTryingAndLogsOneError()
+        {
+            var tries = 0;
+            var (result, log) = await InviteTwentyAsync(_ =>
+            {
+                Interlocked.Increment(ref tries);
+                throw new RabbitMQ.Client.Exceptions.BrokerUnreachableException(new Exception("down"));
+            });
+
+            Assert.That(result, Is.TypeOf<OkObjectResult>(), "the group is saved");
+            Assert.That(tries, Is.InRange(1, 5), "only the sends already running are tried");
+            Assert.That(Errors(log), Is.EqualTo(1));
+            Assert.That(log.Invocations.Single(i => (LogLevel)i.Arguments[0] == LogLevel.Error).Arguments[2].ToString(),
+                Does.Contain("20 group emails"));
         }
 
         // ---------- #226 ----------

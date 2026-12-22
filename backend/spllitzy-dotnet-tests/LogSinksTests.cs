@@ -33,6 +33,9 @@ namespace spllitzy_dotnet_tests
             Assert.That(LogSinks.OpenTelemetry(Config(settings)), Is.EqualTo(("https://x", "k", "splitzy")));
             Assert.That(LogSinks.OpenTelemetry(Config([.. settings, ("MW_TARGET", "https://y"), ("MW_API_KEY", "k2"), ("SERVICE_NAME", "beta")])),
                 Is.EqualTo(("https://y", "k2", "beta")));
+            // A secret file or environment variable often ends with a newline
+            Assert.That(LogSinks.OpenTelemetry(Config(("MW_TARGET", " https://x\n"), ("MW_API_KEY", "k\r\n"), ("SERVICE_NAME", "splitzy "))),
+                Is.EqualTo(("https://x", "k", "splitzy")));
         }
 
         [Test]
@@ -40,6 +43,7 @@ namespace spllitzy_dotnet_tests
         {
             Assert.That(LogSinks.FilePath(Config(), Env("Production")), Is.Null);
             Assert.That(LogSinks.FilePath(Config(), Env("Beta")), Is.Null);
+            Assert.That(LogSinks.FilePath(Config(("LOG_FILE", " ")), Env("Production")), Is.Null);
             Assert.That(LogSinks.FilePath(Config(), Env("Development")), Is.EqualTo("logs/splitzy-.log"));
             Assert.That(LogSinks.FilePath(Config(("LOG_FILE", "/logs/api-.log")), Env("Production")), Is.EqualTo("/logs/api-.log"));
         }

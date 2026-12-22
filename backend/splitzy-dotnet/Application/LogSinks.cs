@@ -25,6 +25,6 @@ namespace splitzy_dotnet.Application
             FirstSet(config["LOG_FILE"]) ?? (env.IsDevelopment() ? "logs/splitzy-.log" : null);
 
         private static string? FirstSet(params string?[] values) =>
-            values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+            values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim(); // secrets often end with a newline
     }
 }

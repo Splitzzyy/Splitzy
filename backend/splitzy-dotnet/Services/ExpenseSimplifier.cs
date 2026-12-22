@@ -7,7 +7,7 @@ public static class ExpenseSimplifier
     /// The transfers that settle the balances: repeatedly the largest debtor pays the largest creditor. Equal
     /// balances are taken in the dictionary's order. The input is not changed.
     /// </summary>
-    public static List<ExpensesDTO> Simplify(Dictionary<int, decimal> netBalances)
+    public static List<ExpensesDTO> Simplify(IReadOnlyDictionary<int, decimal> netBalances)
     {
         var result = new List<ExpensesDTO>();
 
