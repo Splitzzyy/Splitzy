@@ -21,7 +21,11 @@ export class AppComponent implements OnInit {
   ) {
     console.log('[APP] constructor');
     // Older versions queued offline requests here, with their tokens and passwords, and never sent them
-    indexedDB.deleteDatabase('offline-db');
+    try {
+      indexedDB.deleteDatabase('offline-db');
+    } catch (error) {
+      console.warn('No access to IndexedDB', error); // blocked by the browser: the app must still start
+    }
   }
 
   ngOnInit(): void {

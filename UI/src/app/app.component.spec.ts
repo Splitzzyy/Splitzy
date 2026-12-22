@@ -20,6 +20,11 @@ describe('AppComponent', () => {
     expect(app).toBeTruthy();
   });
 
+  it('starts when the browser blocks IndexedDB', () => {
+    spyOn(indexedDB, 'deleteDatabase').and.throwError(new DOMException('denied', 'SecurityError'));
+    expect(() => TestBed.createComponent(AppComponent)).not.toThrow();
+  });
+
   it('deletes the outbox older versions filled while offline, and sends nothing from it', async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const open = indexedDB.open('offline-db', 1);

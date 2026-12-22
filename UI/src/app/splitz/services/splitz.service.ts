@@ -75,7 +75,8 @@ export class SplitzService {
     });
   }
 
-  private clearLocalSession(): void {
+  /** Signs out in this browser only, e.g. when the API rejected the refresh token. */
+  clearLocalSession(): void {
     // Stop auto-refresh
     this.tokenRefreshService.stopAutoRefresh();
 
@@ -115,9 +116,9 @@ export class SplitzService {
     const url = `${this.BASE_URL}${this.ENDPOINTS.GROUP}/${groupId}`;
     return this.http.get<any>(url);
   }
-  onSaveExpense(expense: any) {
+  onSaveExpense({ idempotencyKey, ...expense }: any) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.EXPENSE}`;
-    return this.http.post<any>(url, expense);
+    return this.http.post<any>(url, expense, { headers: { 'Idempotency-Key': idempotencyKey } });
   }
 
   onCreateGroup(group: any) {

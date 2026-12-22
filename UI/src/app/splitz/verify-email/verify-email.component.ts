@@ -58,7 +58,8 @@ export class VerifyEmailComponent implements OnInit, OnDestroy {
           }, error: (error) => {
             this.showLoader = false;
             this.isLoading = false;
-            this.errorMessage = apiErrorMessage(error, 'Could not verify your email. Please try again.');
+            // A toast: this page is left at once
+            this.splitzService.show(apiErrorMessage(error, 'Could not verify your email. Please try again.'), 'error');
             console.error('Verifiy Email Failed with error:', error);
             this.router.navigate(['/login']);
           }

@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
+import { ToastComponent } from '../toast/toast.component';
 import { VerifyEmailComponent } from './verify-email.component';
 import { environment } from '../../../environments/environment';
 
@@ -60,12 +61,16 @@ describe('VerifyEmailComponent', () => {
     });
   }
 
-  it('shows readable text when the API cannot be reached', () => {
+  it('shows readable text, on the login page too, when the API cannot be reached', () => {
+    const toast = TestBed.createComponent(ToastComponent); // part of AppComponent, so it outlives this page
     TestBed.inject(ActivatedRoute).queryParams = of({ token: 'abc' });
-    spyOn(TestBed.inject(Router), 'navigate');
+    const navigate = spyOn(TestBed.inject(Router), 'navigate');
     component.ngOnInit();
     TestBed.inject(HttpTestingController).expectOne(`${environment.apiBaseUrl}${environment.endpoints.VERIFY_EMAIL}`).error(new ProgressEvent('error'));
-    expect(component.errorMessage).toBe('Could not verify your email. Please try again.');
+    expect(navigate).toHaveBeenCalledOnceWith(['/login']);
+    fixture.destroy();
+    toast.detectChanges();
+    expect(toast.nativeElement.textContent).toContain('Could not verify your email. Please try again.');
   });
 
   it('posts the token of the link in the body, not in the URL', () => {

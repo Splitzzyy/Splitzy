@@ -73,6 +73,45 @@ describe('DashboardComponent', () => {
       expect(saveButton().disabled).withContext('can try again').toBeFalse();
     });
 
+    it('sends the same key again only for the same expense, so a lost answer adds nothing twice', () => {
+      const lost = () => {
+        saveButton().click();
+        refresh();
+        const sent = http.expectOne(url);
+        sent.error(new ProgressEvent('error'));
+        refresh();
+        return sent.request;
+      };
+      const [first, again] = [lost(), lost()];
+      expect(first.headers.get('Idempotency-Key')).toMatch(/^\d+(-\d+){3}$/);
+      expect(first.body.idempotencyKey).toBeUndefined();
+      expect(again.headers.get('Idempotency-Key')).toBe(first.headers.get('Idempotency-Key'));
+
+      modal().amount = 120;
+      refresh();
+      const edited = lost();
+      expect(edited.body.amount).toBe(120);
+      expect(edited.headers.get('Idempotency-Key')).not.toBe(first.headers.get('Idempotency-Key'));
+    });
+
+    it('cannot be closed while saving, so the answer never reaches another form', () => {
+      const close = () => {
+        const backdrop = fixture.nativeElement.querySelector('app-expense-modal > div') as HTMLElement;
+        const [x, cancel] = [backdrop.querySelector('button')!, saveButton().previousElementSibling as HTMLButtonElement];
+        [x, cancel, backdrop].forEach(e => e.click());
+        refresh();
+      };
+      saveButton().click();
+      refresh();
+      close();
+      expect(modal()?.description).toBe('Dinner');
+
+      http.expectOne(url).error(new ProgressEvent('error'));
+      refresh();
+      close();
+      expect(modal()).toBeUndefined();
+    });
+
     it('sends it once when the button is pressed twice, and closes when it is saved', () => {
       saveButton().click();
       refresh();

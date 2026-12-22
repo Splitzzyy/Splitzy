@@ -21,7 +21,7 @@ describe('authInterceptor', () => {
     const storage = jasmine.createSpyObj('TokenStorageService', ['getToken', 'setToken', 'clearTokenAndCookies']);
     storage.getToken.and.callFake(() => token);
     storage.setToken.and.callFake((t: string) => (token = t));
-    splitz = jasmine.createSpyObj('SplitzService', ['logout']);
+    splitz = jasmine.createSpyObj('SplitzService', ['logout', 'clearLocalSession']);
     TestBed.configureTestingModule({
       providers: [
         provideHttpClient(withInterceptors([authInterceptor])),
@@ -67,6 +67,34 @@ describe('authInterceptor', () => {
     refresh.error(new ProgressEvent('error'));
 
     expect(failed).toBeTrue();
+    expect(splitz.logout).not.toHaveBeenCalled();
+    expect(splitz.clearLocalSession).not.toHaveBeenCalled();
+  });
+
+  for (const status of [0, 400, 409, 500]) {
+    it(`stays signed in when the request fails with ${status} after a good refresh`, async () => {
+      let failed: number | undefined;
+      client.post('/api/a', {}).subscribe({ error: e => (failed = e.status) });
+      http.expectOne('/api/a').flush('expired', { status: 401, statusText: 'Unauthorized' });
+      (await sentRequests(http, refreshUrl))[0].flush({ accessToken: 'new' });
+      const retried = http.expectOne('/api/a');
+      if (status) retried.flush('no', { status, statusText: 'Error' });
+      else retried.error(new ProgressEvent('error'));
+
+      expect(failed).toBe(status);
+      expect(splitz.logout).not.toHaveBeenCalled();
+      expect(splitz.clearLocalSession).not.toHaveBeenCalled();
+    });
+  }
+
+  it('signs out exactly once when the refresh is rejected', async () => {
+    let failed: number | undefined;
+    client.post('/api/a', {}).subscribe({ error: e => (failed = e.status) });
+    http.expectOne('/api/a').flush('expired', { status: 401, statusText: 'Unauthorized' });
+    (await sentRequests(http, refreshUrl))[0].flush('no', { status: 401, statusText: 'Unauthorized' });
+
+    expect(failed).toBe(401);
+    expect(splitz.clearLocalSession).toHaveBeenCalledTimes(1);
     expect(splitz.logout).not.toHaveBeenCalled();
   });
 });

@@ -166,6 +166,24 @@ describe('GroupsComponent', () => {
       expect(saveButton().disabled).withContext('can try again').toBeFalse();
     });
 
+    it('cannot be closed while saving, so the answer never reaches another form', () => {
+      const close = () => {
+        const backdrop = fixture.nativeElement.querySelector('app-expense-modal > div') as HTMLElement;
+        const [x, cancel] = [backdrop.querySelector('button')!, saveButton().previousElementSibling as HTMLButtonElement];
+        [x, cancel, backdrop].forEach(e => e.click());
+        refresh();
+      };
+      saveButton().click();
+      refresh();
+      close();
+      expect(modal()?.description).toBe('Dinner');
+
+      http.expectOne(url).error(new ProgressEvent('error'));
+      refresh();
+      close();
+      expect(modal()).toBeUndefined();
+    });
+
     it('sends it once when the button is pressed twice, and closes when it is saved', () => {
       saveButton().click();
       refresh();
