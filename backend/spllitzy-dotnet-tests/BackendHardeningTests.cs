@@ -56,7 +56,7 @@ namespace spllitzy_dotnet_tests
                 MainQueue = "main", RetryQueue = "retry", DeadLetterQueue = "dead", MaxRetryCount = 5, RetryDelayTimeoutSeconds = 3000
             });
             _log = new Recorder<AuthController>();
-            _jwt = new JWTService(NullLogger<JWTService>.Instance, _config.Object);
+            _jwt = new JWTService(_config.Object);
             _auth = new AuthController(_context, _jwt, _log, _producer.Object, _config.Object, new MemoryCache(new MemoryCacheOptions()))
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }

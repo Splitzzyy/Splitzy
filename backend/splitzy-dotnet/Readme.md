@@ -50,6 +50,9 @@ cd Splitzy/backend/splitzy-dotnet
    - `MessagingService:*` (RabbitMQ host, port, credentials and queue names)
    - `Email:*` (SMTP sender) and `Google:ClientId`
    - `Push:*` (optional, push notifications to the Android app through Firebase Cloud Messaging): `Push:Enabled` (default `false`), `Push:ProjectId` (Firebase project id) and `Push:CredentialsFile` (path of the Firebase service account key; a secret, mount it). When enabled, startup fails unless the project id is set and the key file exists.
+   - `Google:AndroidClientId` (optional): also accept Google sign-in tokens issued to the Android app
+   - `MW:ApiKey`, `MW:TargetUrl`, `MW:ServiceName` (optional): middleware.io telemetry and log export
+   - `AppVersion:AndroidMinimumVersionCode` (default `0`, off): mandatory Android update. Requests whose `X-Android-Version-Code` is below it get `426` and the app shows its update screen; web and requests without the header are unaffected. Publish the matching release first. An invalid value turns the gate off and logs a warning at startup.
    - Set the frontend URLs under `App`: `FrontendBaseUrl` (used for links in emails) and `AllowedOrigins` (CORS). They can also be set with environment variables, e.g. `App__FrontendBaseUrl=https://splitzy.example.com` and `App__AllowedOrigins__0=https://splitzy.example.com`. Note that arrays merge by index across config files, so an override file should list every origin.
 
    Environment variables use `__` as the separator, e.g. `Postgres__ConnectionString`.

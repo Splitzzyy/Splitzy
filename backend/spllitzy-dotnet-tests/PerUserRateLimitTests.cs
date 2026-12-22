@@ -2,13 +2,11 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 using Moq;
 using splitzy_dotnet.Application;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Services;
-using splitzy_dotnet.Services.Interfaces;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -37,7 +35,7 @@ namespace spllitzy_dotnet_tests
         {
             var config = new Mock<ISplitzyConfig>();
             config.Setup(c => c.Jwt).Returns(Jwt);
-            _jwt = new JWTService(Mock.Of<ILogger<JWTService>>(), config.Object);
+            _jwt = new JWTService(config.Object);
 
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseTestServer();
@@ -122,7 +120,7 @@ namespace spllitzy_dotnet_tests
             // Signed with another key: not validated, so it must not unlock a fresh per-user bucket
             var forger = new Mock<ISplitzyConfig>();
             forger.Setup(c => c.Jwt).Returns(new JwtSettings { Key = new string('x', 64), Issuer = Jwt.Issuer, Audience = Jwt.Audience, ExpiryMinutes = 10 });
-            var forged = new JWTService(Mock.Of<ILogger<JWTService>>(), forger.Object);
+            var forged = new JWTService(forger.Object);
 
             await CallTimes("10.0.0.1", null, 60);
 

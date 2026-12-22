@@ -10,7 +10,7 @@ Beta runs the `beta` branch on the homelab server next to production, so changes
 | UI container | `splitzy-ui` (network `cloudflare`) | `splitzy-ui-beta` (network `cloudflare`) |
 | Database | `splitzy` on the `postgres` container | `splitzy_beta` on the same server, login `splitzy_beta` |
 | RabbitMQ | `splitzy-main-queue`, `splitzy-retry-queue`, `splitzy-dead-letter-queue` on `rabbit-mq` | `splitzy-beta.main-queue`, `splitzy-beta.retry-queue`, `splitzy-beta.dead-letter-queue`, user `splitzy_beta` |
-| Images | `localhost/splitzy-api:latest`, `localhost/splitzy-ui:latest` (built on the server by `deploy/deploy.sh`) | `localhost/splitzy-api:beta`, `localhost/splitzy-ui:beta` (built on the server, never pushed) |
+| Images | `rghvgrv/splitzy-api`, `rghvgrv/splitzy-ui` on Docker Hub (built and deployed to Kubernetes by the "Build and Deploy (production)" workflow) | `localhost/splitzy-api:beta`, `localhost/splitzy-ui:beta` (built on the server, never pushed) |
 | Email | sent | **disabled** (beta holds a copy of real users) |
 
 All commands run on the server as `splitzy@homelab` with rootless Podman.
@@ -18,7 +18,7 @@ All commands run on the server as `splitzy@homelab` with rootless Podman.
 ## ⚠️ Rules that keep production safe
 
 1. `~/splitzy-beta.env` must only ever contain `Database=splitzy_beta` and queue names starting with `splitzy-beta.`. The API applies migrations at startup, so a wrong database name would migrate production.
-2. Never tag beta images `latest` or `previous`. Production runs `latest`, and `deploy/deploy.sh` rolls back to `previous`.
+2. Tag beta images `beta` only, never `latest`, and never push them.
 3. Keep email disabled in beta. With real SMTP settings, beta would email real users.
 4. The `splitzy_beta` database login has no rights on production tables, and the `splitzy_beta` RabbitMQ user can only use `splitzy-beta.*` queues. Don't widen either.
 

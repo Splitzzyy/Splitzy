@@ -100,22 +100,7 @@ namespace splitzy_dotnet.Controllers
             _context.Expenses.Add(expense);
             await _context.SaveChangesAsync();
 
-            _context.ExpenseSplits.AddRange(
-                splits.Select(s => new ExpenseSplit
-                {
-                    ExpenseId = expense.ExpenseId,
-                    UserId = s.UserId,
-                    OwedAmount = s.Amount
-                })
-            );
-            _context.ExpensePayers.AddRange(
-                payments.Select(p => new ExpensePayer
-                {
-                    ExpenseId = expense.ExpenseId,
-                    UserId = p.UserId,
-                    PaidAmount = p.Amount
-                })
-            );
+            AddSplitAndPayerRows(expense.ExpenseId, splits, payments);
 
             _context.ActivityLogs.Add(new ActivityLog
             {
@@ -275,23 +260,8 @@ namespace splitzy_dotnet.Controllers
             expense.UpdatedByUserId = userId;
 
             _context.ExpenseSplits.RemoveRange(expense.ExpenseSplits);
-            _context.ExpenseSplits.AddRange(
-                splits.Select(s => new ExpenseSplit
-                {
-                    ExpenseId = expense.ExpenseId,
-                    UserId = s.UserId,
-                    OwedAmount = s.Amount
-                })
-            );
             _context.ExpensePayers.RemoveRange(expense.Payers);
-            _context.ExpensePayers.AddRange(
-                payments.Select(p => new ExpensePayer
-                {
-                    ExpenseId = expense.ExpenseId,
-                    UserId = p.UserId,
-                    PaidAmount = p.Amount
-                })
-            );
+            AddSplitAndPayerRows(expense.ExpenseId, splits, payments);
 
             _context.ActivityLogs.Add(new ActivityLog
             {
@@ -395,6 +365,22 @@ namespace splitzy_dotnet.Controllers
                 Message = "Expense details fetched successfully",
                 Data = response
             });
+        }
+
+        private void AddSplitAndPayerRows(int expenseId, IEnumerable<SplitDetailDto> splits, IEnumerable<SplitDetailDto> payments)
+        {
+            _context.ExpenseSplits.AddRange(splits.Select(s => new ExpenseSplit
+            {
+                ExpenseId = expenseId,
+                UserId = s.UserId,
+                OwedAmount = s.Amount
+            }));
+            _context.ExpensePayers.AddRange(payments.Select(p => new ExpensePayer
+            {
+                ExpenseId = expenseId,
+                UserId = p.UserId,
+                PaidAmount = p.Amount
+            }));
         }
 
         /// <summary>

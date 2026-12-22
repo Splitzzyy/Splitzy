@@ -8,7 +8,6 @@ import { LoginRequest, LoginResponse } from '../splitz.model';
 import { environment } from '../../../environments/environment';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
-import { TokenRefreshService } from '../services/token-refresh.service';
 
 
 @Component({
@@ -29,8 +28,7 @@ export class LoginPageComponent implements AfterViewInit, OnDestroy {
 
   constructor(
     private fb: FormBuilder,
-    private splitzService: SplitzService,
-    private tokenRefreshService: TokenRefreshService
+    private splitzService: SplitzService
   ) {
     this.loginForm = this.fb.group({
       email: ['', [Validators.required, Validators.email]],

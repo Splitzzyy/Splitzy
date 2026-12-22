@@ -55,8 +55,6 @@ Design notes (outage alerts, balance repair, recent activity): [`Arch/`](Arch/RE
 ### Frontend Application
 - Angular 20 with standalone components
 - Tailwind CSS for responsive UI
-- Service Worker for offline support
-- IndexedDB for client-side caching
 
 ### Data Storage
 - PostgreSQL with Entity Framework migrations

@@ -4,7 +4,6 @@ import { ToastComponent } from './splitz/toast/toast.component';
 import { SyncService } from './splitz/services/sync.service';
 import { NetworkStatusBannerComponent } from "./splitz/network-status-banner/network-status-banner.component";
 import { SplitzService } from './splitz/services/splitz.service';
-import { TokenRefreshService } from './splitz/services/token-refresh.service';
 import { ApiAvailabilityService } from './splitz/services/api-availability.service';
 import { ServiceUnavailableComponent } from './splitz/service-unavailable/service-unavailable.component';
 import { CommonModule } from '@angular/common';
@@ -22,7 +21,6 @@ export class AppComponent implements OnInit {
   constructor(
     private sync: SyncService,
     private splitzService: SplitzService,
-    private tokenRefreshService: TokenRefreshService,
     private apiAvailabilityService: ApiAvailabilityService
   ) {
     console.log('[APP] constructor');
