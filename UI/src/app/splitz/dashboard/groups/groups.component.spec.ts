@@ -117,6 +117,11 @@ describe('GroupsComponent', () => {
     text();
   };
   // #164
+  it('shortens names, but not "Deleted user"', () => {
+    expect(component.formatName('Ann Sharma')).toBe('Ann S.');
+    expect(component.formatName('Deleted user')).toBe('Deleted user');
+  });
+
   it('marks members who have not signed up as pending', () => {
     showMembers(true);
     component.members = [

@@ -224,6 +224,12 @@ namespace splitzy_dotnet.Controllers
                     })
                     .ToListAsync();
 
+                var removedIds = logs.Where(l => l.ActionType == "RemoveMember").Select(l => ActivityLog.RemovedUserId(l.Description)).OfType<int>().ToList();
+                var removedNames = removedIds.Count == 0 ? [] : await _context.Users
+                    .Where(u => removedIds.Contains(u.UserId))
+                    .Select(u => new { u.UserId, u.Name })
+                    .ToDictionaryAsync(u => u.UserId, u => u.Name);
+
                 // An AddExpense log repeats its expense's row; skip it only when that row is in the feed. Every
                 // AddExpense log is written with its ExpenseId, and the id is cleared only when the expense is
                 // deleted (ON DELETE SET NULL), so a log without one has no row and is kept.
@@ -254,7 +260,8 @@ namespace splitzy_dotnet.Controllers
                             "RemoveMember" => "removed",
                             _ => log.ActionType.ToLower()
                         },
-                        ExpenseName = log.Description ?? "",
+                        ExpenseName = log.ActionType == "RemoveMember" && ActivityLog.RemovedUserId(log.Description) is int removedId
+                            && removedNames.TryGetValue(removedId, out var removedName) ? removedName : log.Description ?? "",
                         GroupName = groupName,
                         CreatedAt = log.CreatedAt,
                         Impact = new ActivityImpact

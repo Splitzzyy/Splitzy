@@ -32,6 +32,14 @@ describe('DashboardComponent', () => {
     expect(component).toBeTruthy();
   });
 
+  it("keeps the account's name for the sidebar, also after a Google login with another one", () => {
+    localStorage.setItem('userName', 'Google Name');
+    TestBed.inject(HttpTestingController).expectOne(`${environment.apiBaseUrl}${environment.endpoints.DASHBOARD}`)
+      .flush({ userName: 'Ann', oweTo: [], owedFrom: [], groupWiseSummary: [] });
+    expect(localStorage.getItem('userName')).toBe('Ann');
+    localStorage.removeItem('userName');
+  });
+
   // An expense that cannot be saved (e.g. offline) must keep the form
   describe('saving an expense', () => {
     const url = `${environment.apiBaseUrl}${environment.endpoints.EXPENSE}`;

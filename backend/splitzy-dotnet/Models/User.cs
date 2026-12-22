@@ -23,6 +23,16 @@ public partial class User
     /// </summary>
     public DateTime? SessionsRevokedAt { get; set; }
 
+    // A deleted account keeps its row, for the expenses and settlements it is part of, but nothing personal: no password,
+    // not registered, and this name and email.
+    public const string DeletedName = "Deleted user";
+    private const string DeletedEmailDomain = "@deleted.invalid";
+
+    public static string DeletedEmail(int userId) => $"deleted-{userId}{DeletedEmailDomain}";
+
+    /// <summary>Such an email must not be signed up with or invited: that would claim a deleted account's row.</summary>
+    public static bool IsDeletedEmail(string email) => email.EndsWith(DeletedEmailDomain, StringComparison.OrdinalIgnoreCase);
+
     public virtual ICollection<ActivityLog> ActivityLogs { get; set; } = new List<ActivityLog>();
 
     public virtual ICollection<ExpenseSplit> ExpenseSplits { get; set; } = new List<ExpenseSplit>();

@@ -33,7 +33,7 @@ namespace spllitzy_dotnet_tests
     /// it. Each run uses a database of its own and drops it afterwards.
     /// </summary>
     [TestFixture, Category("Integration")]
-    public class PostgresTests
+    public partial class PostgresTests
     {
         private const string Variable = "SPLITZY_TEST_POSTGRES";
         private readonly string _name = "splitzy_test_" + Guid.NewGuid().ToString("N");
@@ -484,12 +484,15 @@ namespace spllitzy_dotnet_tests
         /// Starts the call while another transaction holds the group's lock, makes the change in that transaction once the
         /// call waits for the lock, commits, and returns the call's answer.
         /// </summary>
-        private async Task<IActionResult> WhileWaitingForTheGroup(int group, string change, Func<SplitzyContext, Task<IActionResult>> call)
+        private Task<IActionResult> WhileWaitingForTheGroup(int group, string change, Func<SplitzyContext, Task<IActionResult>> call) =>
+            WhileWaitingFor($"SELECT 1 FROM groups WHERE group_id = {group} FOR NO KEY UPDATE", change, call);
+
+        private async Task<IActionResult> WhileWaitingFor(string rowLock, string change, Func<SplitzyContext, Task<IActionResult>> call)
         {
             await using var holder = new NpgsqlConnection(_db);
             await holder.OpenAsync();
             await using var tx = await holder.BeginTransactionAsync();
-            await RunAsync(holder, $"SELECT 1 FROM groups WHERE group_id = {group} FOR NO KEY UPDATE");
+            await RunAsync(holder, rowLock);
 
             await using var db = NewContext();
             var running = Task.Run(() => call(db));
@@ -498,9 +501,9 @@ namespace spllitzy_dotnet_tests
                 if (running.IsCompleted)
                 {
                     await running; // its own error, if it failed
-                    Assert.Fail("the call finished without waiting for the group lock");
+                    Assert.Fail("the call finished without waiting for the lock");
                 }
-                Assert.That(waited, Is.LessThan(200), "the call never waited for the group lock");
+                Assert.That(waited, Is.LessThan(200), "the call never waited for the lock");
                 await Task.Delay(50);
             }
 

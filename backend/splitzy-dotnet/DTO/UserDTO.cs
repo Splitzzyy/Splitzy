@@ -77,6 +77,40 @@ namespace splitzy_dotnet.DTO
         public string NewPassword { get; set; } = null!;
     }
 
+    public class ProfileDTO
+    {
+        public int UserId { get; set; }
+        public string Name { get; set; } = null!;
+        public string Email { get; set; } = null!;
+        public DateTime? CreatedAt { get; set; }
+        /// <summary>False for accounts made with Google that never set a password.</summary>
+        public bool HasPassword { get; set; }
+    }
+    public class UpdateProfileRequest
+    {
+        [Required(ErrorMessage = "Name is required."), MaxLength(100, ErrorMessage = "Name can have at most 100 characters.")]
+        public string Name { get; set; } = null!;
+    }
+    public class ChangePasswordRequest
+    {
+        // Not required: accounts without a password get their own message
+        [MaxLength(1024, ErrorMessage = "Current password is too long.")]
+        public string? CurrentPassword { get; set; }
+        [Required(ErrorMessage = "New password is required.")]
+        [MinLength(8, ErrorMessage = "New password must have at least 8 characters.")]
+        [MaxLength(128, ErrorMessage = "New password can have at most 128 characters.")]
+        public string NewPassword { get; set; } = null!;
+    }
+    public class DeleteAccountRequest
+    {
+        /// <summary>Needed when the account has a password.</summary>
+        [MaxLength(1024, ErrorMessage = "Password is too long.")]
+        public string? Password { get; set; }
+        /// <summary>The account's email; needed when it has no password.</summary>
+        [MaxLength(150, ErrorMessage = "Email is too long.")]
+        public string? ConfirmEmail { get; set; }
+    }
+
     public class ReminderRequestForPayment
     {
         /// <summary>

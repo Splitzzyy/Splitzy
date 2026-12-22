@@ -476,7 +476,7 @@ namespace spllitzy_dotnet_tests
             Assert.That(StatusAndCode(await Membership(_ann).RemoveMember(_trip.GroupId, _bob.UserId)), Is.EqualTo((200, (string?)null)));
             Assert.That(await IsMemberAsync(_bob), Is.False);
             var log = await _db.ActivityLogs.SingleAsync();
-            Assert.That((log.ActionType, log.UserId, log.Description), Is.EqualTo(("RemoveMember", _ann.UserId, "Bob")));
+            Assert.That((log.ActionType, log.UserId, log.Description), Is.EqualTo(("RemoveMember", _ann.UserId, $"user:{_bob.UserId}")), "by id: the feed shows the current name");
             Assert.That(StatusAndCode(await Membership(_ann).RemoveMember(_trip.GroupId, _bob.UserId)), Is.EqualTo((404, "MEMBER_NOT_FOUND")));
         }
 

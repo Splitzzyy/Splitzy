@@ -531,7 +531,11 @@ namespace splitzy_dotnet.Controllers
             if (former.Count == 0)
                 return null;
 
-            var names = await _context.Users.Where(u => former.Contains(u.UserId)).OrderBy(u => u.UserId).Select(u => u.Name).ToListAsync();
+            var users = await _context.Users.Where(u => former.Contains(u.UserId)).OrderBy(u => u.UserId).Select(u => new { u.Name, u.Email }).ToListAsync();
+            if (users.Any(u => Models.User.IsDeletedEmail(u.Email)))
+                return "Someone in this expense has deleted their account, so it can't be changed.";
+
+            var names = users.Select(u => u.Name).ToList();
             return $"{string.Join(", ", names)} {(names.Count == 1 ? "is" : "are")} no longer in this group. Add them back to change this expense.";
         }
 

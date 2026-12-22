@@ -25,6 +25,7 @@ export class ApiAvailabilityService {
     environment.endpoints.VERIFY_EMAIL,
     environment.endpoints.RESEND_VERIFICATION,
     environment.endpoints.GOOGLELOGIN,
+    '/api/User/', // the profile page shows its own errors and keeps what was typed
   ];
 
   /**
