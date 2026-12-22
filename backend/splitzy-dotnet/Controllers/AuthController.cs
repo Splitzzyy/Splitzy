@@ -366,8 +366,8 @@ namespace splitzy_dotnet.Controllers
         /// Logs out the current user.
         /// </summary>
         /// <remarks>
-        /// For JWT-based authentication, logout is handled entirely on the client
-        /// by removing the stored token.
+        /// Deletes the session's refresh token (from the cookie, or from the body with <c>X-Platform: mobile</c>) and
+        /// clears the cookie. The access token is not revoked: the client drops it, and it expires on its own.
         /// </remarks>
         [HttpPost("logout")]
         [ProducesResponseType(typeof(ApiResponse<string>), StatusCodes.Status200OK)]

@@ -68,6 +68,10 @@ namespace splitzy_dotnet.DTO
 
     public class ReminderRequestForPayment
     {
+        /// <summary>
+        /// Must be positive, otherwise ignored: the reminder states the debt the server computes. Kept because
+        /// clients still send it.
+        /// </summary>
         public decimal Amount { get; set; }
         public int OwedUserId { get; set; }   // who owes money
         public int OwedToUserId { get; set; } // who will receive

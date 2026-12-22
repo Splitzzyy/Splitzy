@@ -3,8 +3,6 @@
     public interface IJWTService
     {
         string GenerateAccessToken(int id);
-        bool ValidateToken(string token);
-        string GetUserIdFromToken(string token);
         /// <summary>Reset token bound to the user's current password hash, so it stops working once the password changes.</summary>
         string GeneratePasswordResetToken(int userId, string? currentPasswordHash);
         /// <summary>Validates signature, lifetime and purpose; throws SecurityTokenException when invalid.</summary>
