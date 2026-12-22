@@ -8,6 +8,11 @@ public partial class Group
 
     public DateTime? CreatedAt { get; set; }
 
+    /// <summary>The only one who may delete the group. Null for groups older than this column: any member may.</summary>
+    public int? CreatedByUserId { get; set; }
+
+    public bool CanBeDeletedBy(int userId) => CreatedByUserId is null || CreatedByUserId == userId;
+
     public virtual ICollection<ActivityLog> ActivityLogs { get; set; } = new List<ActivityLog>();
 
     public virtual ICollection<Expense> Expenses { get; set; } = new List<Expense>();

@@ -303,6 +303,7 @@ namespace splitzy_dotnet.Controllers
                 var group = new Group
                 {
                     Name = request.GroupName,
+                    CreatedByUserId = creatorUserId,
                     CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
                 };
 
@@ -497,6 +498,7 @@ namespace splitzy_dotnet.Controllers
                     group.GroupId,
                     group.Name,
                     group.CreatedAt,
+                    CanDelete = group.CanBeDeletedBy(userId),
                     GroupBalance = Math.Round(groupBalance, 2),
                     MembersCount = members.Count,
                     Expenses = expenseList,
@@ -689,6 +691,13 @@ namespace splitzy_dotnet.Controllers
 
                 if (!await _context.GroupMembers.AnyAsync(gm => gm.GroupId == groupId && gm.UserId == userId))
                     return Forbid();
+
+                if (!group.CanBeDeletedBy(userId))
+                    return StatusCode(StatusCodes.Status403Forbidden, new ApiResponse<object>
+                    {
+                        Success = false,
+                        Message = "Only the person who created this group can delete it."
+                    });
 
                 var hasPendingBalance = await _context.GroupBalances
                     .AnyAsync(b => b.GroupId == groupId && b.NetBalance != 0);

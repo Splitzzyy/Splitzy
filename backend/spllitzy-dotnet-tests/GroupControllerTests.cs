@@ -290,6 +290,34 @@ namespace spllitzy_dotnet_tests
             Assert.That(result.Result, Is.TypeOf<ForbidResult>());
         }
 
+        // #232: new groups remember their creator, who alone may delete them; older groups have none (null)
+        [TestCase("creator", 200)]
+        [TestCase("someone else", 403)]
+        [TestCase("nobody", 200)]
+        public async Task DeleteGroup_OnlyByTheCreator_WhenKnown(string createdBy, int status)
+        {
+            var (me, other) = (TestHelper.CreateTestUser("me@example.com"), TestHelper.CreateTestUser("other@example.com"));
+            _context.AddRange(me, other);
+            await _context.SaveChangesAsync();
+            TestHelper.SetCaller(_controller, other.UserId);
+            await _controller.CreateGroup(new GroupDTO.CreateGroupRequest { GroupName = "Trip", UserEmails = ["me@example.com"] });
+            var group = _context.Groups.Single();
+            Assert.That(group.CreatedByUserId, Is.EqualTo(other.UserId));
+            if (createdBy != "someone else")
+                group.CreatedByUserId = createdBy == "creator" ? me.UserId : null;
+            await _context.SaveChangesAsync();
+            TestHelper.SetCaller(_controller, me.UserId);
+
+            var overview = JsonSerializer.SerializeToElement(((OkObjectResult)await _controller.GetGroupOverview(group.GroupId)).Value);
+            var result = (ObjectResult)await _controller.DeleteGroup(group.GroupId);
+
+            Assert.That(result.StatusCode, Is.EqualTo(status));
+            Assert.That(overview.GetProperty("CanDelete").GetBoolean(), Is.EqualTo(status == 200), "what the clients go by");
+            Assert.That(_context.Groups.Any(), Is.EqualTo(status == 403));
+            if (status == 403)
+                Assert.That(((ApiResponse<object>)result.Value!).Message, Does.Contain("created this group"));
+        }
+
         [Test]
         public async Task DeleteGroup_CallerNotMember_Returns403()
         {

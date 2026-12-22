@@ -17,6 +17,7 @@ export interface Group {
   description?: string;
   memberCount?: number;
   createdDate?: Date;
+  canDelete?: boolean;
 }
 
 export interface MonthlyChartData {
@@ -109,7 +110,8 @@ export class GroupsComponent implements OnInit {
         balance: data.groupBalance ?? 0,
         description: '',
         memberCount: data.membersCount,
-        createdDate: data.createdAt
+        createdDate: data.createdAt,
+        canDelete: data.canDelete
       };
       this.expenses = data.expenses || [];
       this.settlements = data.settlements || [];

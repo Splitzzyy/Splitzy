@@ -24,4 +24,16 @@ describe('GroupsComponent', () => {
   it('should create', () => {
     expect(component).toBeTruthy();
   });
+
+  // #232: only the creator may delete a group; an API without canDelete leaves the button as it was
+  for (const [canDelete, shown] of [[true, true], [undefined, true], [false, false]] as const) {
+    it(`${shown ? 'shows' : 'hides'} "Delete Group" when canDelete is ${canDelete}`, () => {
+      component.groupData = { id: 1, name: 'Trip', balance: 0, canDelete };
+      fixture.componentRef.changeDetectorRef.markForCheck();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.textContent.includes('Add Member')).toBeTrue();
+      expect(fixture.nativeElement.textContent.includes('Delete Group')).toBe(shown);
+    });
+  }
 });
