@@ -112,16 +112,6 @@ namespace splitzy_dotnet.Controllers
         [ProducesResponseType(typeof(ApiResponse<string>), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> Login([FromBody] LoginRequestDTO user)
         {
-            if (!ModelState.IsValid)
-            {
-                _logger.LogError("Invalid login request payload");
-                return BadRequest(new ApiResponse<string>
-                {
-                    Success = false,
-                    Message = "Invalid request"
-                });
-            }
-
             user.Email = Helper.NormalizeEmail(user.Email);
             var loginUser = await _context.Users.FirstOrDefaultAsync(u => u.Email == user.Email);
             // Always checks a password, so the response time does not tell whether the account exists
@@ -203,16 +193,6 @@ namespace splitzy_dotnet.Controllers
         [ProducesResponseType(typeof(ApiResponse<string>), StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> Signup([FromBody] SignupRequestDTO request)
         {
-            if (!ModelState.IsValid)
-            {
-                _logger.LogWarning("Invalid signup request payload");
-                return BadRequest(new ApiResponse<string>
-                {
-                    Success = false,
-                    Message = "Invalid input"
-                });
-            }
-
             request.Email = Helper.NormalizeEmail(request.Email);
 
             var existing = await _context.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
@@ -489,7 +469,6 @@ namespace splitzy_dotnet.Controllers
             {
                 Success = true,
                 Message = "Login successful",
-        [MinimumDuration(EmailAnswerMs)]
                 Data = isMobile
                     ? new { Id = userId, Token = accessToken, RefreshToken = refreshToken }
                     : new { Id = userId, Token = accessToken, RefreshToken = (string?)null }
@@ -510,6 +489,7 @@ namespace splitzy_dotnet.Controllers
         [AllowAnonymous]
         [EnableRateLimiting("login")]
         [HttpPost("forget-password")]
+        [MinimumDuration(EmailAnswerMs)]
         public async Task<IActionResult> ForgetPassword([FromBody] ForgetPasswordRequestUser request)
         {
             request.Email = Helper.NormalizeEmail(request.Email ?? "");
@@ -562,15 +542,6 @@ namespace splitzy_dotnet.Controllers
         [HttpPost("verify")]
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
         {
-            if (!ModelState.IsValid)
-            {
-                return BadRequest(new
-                {
-                    success = false,
-                    message = "Password must be 8 to 128 characters"
-                });
-            }
-
             PasswordResetClaims claims;
 
             try
@@ -959,7 +930,6 @@ namespace splitzy_dotnet.Controllers
             await transaction.CommitAsync();
 
             return Ok(new
-        [MinimumDuration(EmailAnswerMs)]
             {
                 code = "VERIFIED",
                 message = "Email verified successfully"
@@ -989,6 +959,7 @@ namespace splitzy_dotnet.Controllers
         [AllowAnonymous]
         [EnableRateLimiting("login")]
         [HttpPost("resend-verification")]
+        [MinimumDuration(EmailAnswerMs)]
         public async Task<IActionResult> ResendVerification(
             [FromQuery, MaxLength(150)] string? email = null, [FromBody] ResendVerificationRequest? request = null)
         {

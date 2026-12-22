@@ -432,20 +432,6 @@ namespace spllitzy_dotnet_tests
             Assert.That(_context.Users.Single().PasswordHash, Is.EqualTo(hash));
         }
 
-        [Test]
-        public async Task ResetPassword_InvalidModel_Returns400AndKeepsPassword()
-        {
-            var hash = HashingService.HashPassword("oldpass1");
-            var user = await AddVerifiedUserAsync(hash);
-            var token = _jwt.GeneratePasswordResetToken(user.UserId, hash);
-            _auth.ModelState.AddModelError(nameof(ResetPasswordRequest.NewPassword), "too short");
-
-            var result = await _auth.ResetPassword(new ResetPasswordRequest { Token = token, NewPassword = "" });
-
-            Assert.That(result, Is.TypeOf<BadRequestObjectResult>());
-            Assert.That(_context.Users.Single().PasswordHash, Is.EqualTo(hash));
-        }
-
         // ---------- All email templates encode ----------
 
         [Test]

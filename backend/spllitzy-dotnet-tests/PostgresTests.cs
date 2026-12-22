@@ -559,6 +559,23 @@ namespace spllitzy_dotnet_tests
             }
         }
 
+        [TestCase("login", "{\"email\":\"ann@x.in\"}", "Password")]
+        [TestCase("signup", "{\"name\":\"Ann\",\"email\":\"ann@x.in\",\"password\":\"short\"}", "Password")]
+        [TestCase("verify", "{\"token\":\"x\",\"newPassword\":\"short\"}", "NewPassword")]
+        public async Task InvalidInput_IsRefusedBeforeTheAction(string path, string body, string field)
+        {
+            await using var factory = Api();
+            using var client = Client(factory);
+
+            using var response = await client.PostAsync($"/api/Auth/{path}", new StringContent(body, Encoding.UTF8, "application/json"));
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+            Assert.That((int)response.StatusCode, Is.EqualTo(400));
+            Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("application/json"));
+            Assert.That(problem.GetProperty("title").GetString(), Is.EqualTo("One or more validation errors occurred."));
+            Assert.That(problem.GetProperty("errors").EnumerateObject().Select(e => e.Name), Is.EqualTo(new[] { field }));
+        }
+
         [Test]
         public async Task GroupPage_LooksUpEveryoneWhoLeft_InOneQuery()
         {
