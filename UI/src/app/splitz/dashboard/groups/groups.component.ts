@@ -105,7 +105,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
 
   private getDataFromRouteParams(): void {
     this.route.params.subscribe(params => {
-      this.userId = params['userId'];
+      this.userId = this.splitzService.getUserId(); // not the one in the URL: the link may come from someone else
       this.groupId = +params['groupId'];
 
       if (!this.groupData) {
@@ -140,9 +140,13 @@ export class GroupsComponent implements OnInit, OnDestroy {
       ].sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
       this.buildChartData();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error fetching group data:', error);
       this.groupData = null;
+      if ((error?.status === 403 || error?.status === 404) && !this.destroyed) {
+        this.splitzService.show('This group no longer exists, or you are not in it.', 'error');
+        this.router.navigate(['/dashboard'], { replaceUrl: true });
+      }
     }
   }
 

@@ -53,7 +53,6 @@ export class MainLayoutComponent implements OnInit {
             this.splitzService.setToken(response.accessToken);
             this.token = response.accessToken;
             this.showLoader = false;
-            this.router.navigateByUrl('/dashboard', { replaceUrl: true });
           }
         },
         error: (error: any) => {
@@ -64,13 +63,11 @@ export class MainLayoutComponent implements OnInit {
       });
       return;
     }
-      this.router.navigateByUrl('/dashboard', { replaceUrl: true });
       return;
     }
 
     if (this.userId && this.token) {
       this.showLoader = false;
-      this.router.navigateByUrl('/dashboard', { replaceUrl: true });
       return;
     }
 

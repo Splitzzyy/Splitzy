@@ -59,6 +59,7 @@ export const routes: Routes = [
             import('./layout/main-layout/main-layout.component')
                 .then(m => m.MainLayoutComponent),
         children: [
+            { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
             {
                 path: 'dashboard',
                 loadComponent: () =>

@@ -109,7 +109,7 @@ describe('GroupsComponent', () => {
   };
   const showMembers = (canRemoveMembers?: boolean) => {
     component.groupId = 1;
-    component.userId = '7'; // from the route: a string
+    component.userId = '7'; // from localStorage: a string
     component.activeTab = 'members';
     component.showGroupMenu = true;
     component.groupData = { id: 1, name: 'Trip', balance: 0, canRemoveMembers };
