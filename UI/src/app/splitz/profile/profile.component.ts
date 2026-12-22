@@ -25,10 +25,8 @@ export class ProfileComponent implements OnInit {
   openGroups: { groupId: number; name: string }[] = [];
   showPasswords = false;
 
-  // Same rule as on the sign-up page, for the name without spaces around it
-  readonly nameForm = new FormGroup({
-    name: text(Validators.pattern(/^\s*[a-zA-Z][a-zA-Z\s]*[a-zA-Z]\s*$/), Validators.required, Validators.maxLength(100))
-  });
+  // Every name the API accepts, also "José" and "O'Brien": 1 to 100 characters without the spaces around it
+  readonly nameForm = new FormGroup({ name: text(Validators.required, Validators.pattern(/^\s*\S(.{0,98}\S)?\s*$/)) });
   readonly passwordForm = new FormGroup({
     currentPassword: text(Validators.required),
     newPassword: text(Validators.required, Validators.minLength(8), Validators.maxLength(128)),

@@ -21,7 +21,7 @@
         <input id="name" type="text" formControlName="name" autocomplete="name" [class]="input"
           [attr.aria-invalid]="invalid(nameForm.controls.name)" aria-describedby="name-error">
         <p id="name-error" [class]="fieldError">
-          @if (invalid(nameForm.controls.name)) { Use 2 to 100 characters, only letters and spaces }</p>
+          @if (invalid(nameForm.controls.name)) { Enter a name of at most 100 characters }</p>
       </div>
       <div>
         <label for="email" [class]="label">Email</label>

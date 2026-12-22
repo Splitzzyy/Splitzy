@@ -117,12 +117,23 @@ describe('profile page', () => {
       expect(button('Save name').disabled).toBeFalse();
     });
 
-    for (const name of ['', '   ', 'A', ' A ', 'Ann2', 'a'.repeat(101)]) {
+    for (const name of ['José', "O'Brien", 'Ann-Marie 2', 'A', 'अनु', 'a'.repeat(100), ` ${'a'.repeat(100)} `]) {
+      it(`"${name.slice(0, 12)}" (${name.length}) is saved`, async () => {
+        await open();
+        type('name', name);
+        submitForm('name');
+        const sent = http.expectOne(`${USER}/me`);
+        expect(sent.request.body).toEqual({ name: name.trim() });
+        sent.flush({ ...ANN, name: name.trim() });
+      });
+    }
+
+    for (const name of ['', '   ', 'a'.repeat(101)]) {
       it(`"${name.slice(0, 10)}" (${name.length}) is not sent`, async () => {
         await open();
         type('name', name);
         submitForm('name');
-        expect(page.querySelector('#name-error')!.textContent).toContain('Use 2 to 100 characters');
+        expect(page.querySelector('#name-error')!.textContent).toContain('Enter a name of at most 100 characters');
       });
     }
 
