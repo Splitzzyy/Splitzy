@@ -128,6 +128,18 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
  ```
   Mobile clients send `X-Platform: mobile` to receive the refresh token in the body, and must send it in the body of `/api/Auth/refresh`; web clients get it as an HTTP-only cookie.
 
+### Profile
+
+Refusals are `{ "success": false, "message": "..." }`, also for an invalid body.
+
+- **GET** `/api/User/me` → `{ "userId": 1, "name": "Alice", "email": "alice@example.com", "createdAt": "2026-01-01T10:00:00Z", "hasPassword": true }`. `hasPassword` is `false` for accounts made with Google that never set a password (except those made between #188 and this endpoint, which can't be told apart).
+- **PUT** `/api/User/me` – `{ "name": "Alice B" }` → the same object.
+- **POST** `/api/User/change-password` – `{ "currentPassword": "...", "newPassword": "..." }` → a new session, like login. Every other session ends and all push devices are removed, so the app must register its device again. Wrong password: `400`.
+- **POST** `/api/User/delete-account` – `{ "password": "..." }`, or `{ "confirmEmail": "..." }` for an account without a password. `409` with `groups: [{ groupId, name }]` while a balance is open.
+  - The `users` row stays, as "Deleted user" with the email `deleted-<id>@deleted.invalid` and no password, so expenses, settlements and other people's balances don't change. Such an email can't be signed up with or invited. The old email can sign up again as a new account.
+  - The user leaves every group. Groups they created pass to the longest-standing registered member; without one the group has no creator, so any member can delete it or manage its invite link and nobody can remove members. Groups with nobody else in them are deleted.
+  - Expenses the user was part of can't be changed or deleted any more.
+
 ### Group Management
 
 - **POST** `/api/Group/CreateGroup`
