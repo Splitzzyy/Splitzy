@@ -70,6 +70,7 @@ export class AllGroupsComponent implements OnInit {
     this.splitzService.onCreateGroup(group).pipe(finalize(() => this.savingGroup = false)).subscribe({
       next: (response: any) => {
         this.closeGroupModal();
+        this.loadAllGroups();
         this.splitzService.show('Group created successfully!', 'success');
       },
       error: (error: any) => {
