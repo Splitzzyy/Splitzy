@@ -197,6 +197,8 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 await _channel!.BasicPublishAsync(
                     exchange: "",
                     routingKey: _config.Messaging.DeadLetterQueue,
+                    mandatory: false,
+                    basicProperties: new BasicProperties { Persistent = true },
                     body: originalBody
                 );
 
@@ -219,6 +221,8 @@ namespace splitzy_dotnet.Services.BackgroundServices
             await _channel!.BasicPublishAsync(
                 exchange: "",
                 routingKey: target,
+                mandatory: false,
+                basicProperties: new BasicProperties { Persistent = true },
                 body: retryBody
             );
         }

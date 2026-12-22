@@ -98,6 +98,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 _logger.LogWarning("Push moved to DEAD queue. EventId={EventId}", pushEvent?.EventId);
 
             await _channel!.BasicPublishAsync(exchange: "", routingKey: queue,
+                mandatory: false, basicProperties: new BasicProperties { Persistent = true },
                 body: message is null ? ea.Body : Encoding.UTF8.GetBytes(JsonSerializer.Serialize(message)));
             await _channel!.BasicAckAsync(ea.DeliveryTag, false);
         }
