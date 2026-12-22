@@ -2,7 +2,8 @@ name: Build and Deploy (production)
 
 # Builds images on the self-hosted runner "splitzy-build" (Docker-in-Docker on the k3s cluster),
 # pushes them to Docker Hub and rolls them out with the runner "splitzy-deploy", whose Kubernetes
-# access is limited to updating splitzy-api / splitzy-ui in namespace splitzy.
+# access is limited to updating splitzy-api / splitzy-ui in namespace splitzy, plus get/patch on
+# cronjob/splitzy-watchdog to keep the outage watchdog's image in step (deploy/k8s/README.md).
 #
 # The runner group of splitzy-deploy only accepts this file on refs/heads/main.
 # Never add pull_request / pull_request_target triggers: these jobs run on the cluster,
@@ -135,6 +136,18 @@ jobs:
             ~/kubectl -n splitzy set image deploy/splitzy-ui nginx="$REGISTRY/splitzy-ui:$tag"
             echo "UI_ROLLED_OUT=true" >> "$GITHUB_ENV"
             ~/kubectl -n splitzy rollout status deploy/splitzy-ui --timeout=2m
+          fi
+
+      # OPS-4: the outage watchdog runs the API image, so it follows each API deploy. Until deploy/k8s/watchdog.yaml
+      # and the Role change are applied this step only warns; it never fails (or rolls back) the deploy.
+      - name: Update watchdog image
+        if: env.DEPLOY_API == 'true'
+        continue-on-error: true
+        run: |
+          if ~/kubectl -n splitzy get cronjob/splitzy-watchdog >/dev/null 2>&1; then
+            ~/kubectl -n splitzy set image cronjob/splitzy-watchdog watchdog="$REGISTRY/splitzy-api:${GITHUB_SHA::12}"
+          else
+            echo "::warning::cronjob/splitzy-watchdog not found or not allowed: apply deploy/k8s/watchdog.yaml and the deployer Role change (OPS-4)"
           fi
 
       - name: Roll back on failure

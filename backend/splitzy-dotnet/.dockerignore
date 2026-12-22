@@ -1,8 +1,28 @@
-bin/
-obj/
+**/bin/
+**/obj/
 .vscode/
+.vs/
+.idea/
 .git/
-.env
+.github/
+.gitignore
+Dockerfile
+.dockerignore
 *.md
 **/*Tests*
 **/*tests*
+**/TestResults/
+logs/
+
+# Local settings and keys: never bake secrets into an image
+.env
+.env.*
+# All JSON but the placeholder settings: a service-account key can have any name, and publish copies *.json
+**/*.json
+!appsettings.json
+secrets/
+**/*.pfx
+**/*.key
+**/*.pem
+**/*.user
+**/*.suo

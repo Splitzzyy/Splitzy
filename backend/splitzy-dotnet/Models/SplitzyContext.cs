@@ -33,10 +33,16 @@ public partial class SplitzyContext : DbContext
 
     public virtual DbSet<GroupInvite> GroupInvites { get; set; }
 
+    public DbSet<GroupInviteLink> GroupInviteLinks { get; set; }
+
     public DbSet<RefreshToken> RefreshTokens { get; set; }
     public virtual DbSet<EmailVerification> EmailVerifications { get; set; }
 
     public DbSet<IdempotencyKey> IdempotencyKeys { get; set; }
+
+    public DbSet<PushDevice> PushDevices { get; set; }
+
+    public DbSet<NotificationSettings> NotificationSettings { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -168,6 +174,39 @@ public partial class SplitzyContext : DbContext
                 .HasForeignKey(d => d.GroupId)
                 .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("group_invites_group_id_fkey");
+        });
+
+        modelBuilder.Entity<GroupInviteLink>(entity =>
+        {
+            entity.HasKey(e => e.GroupId).HasName("group_invite_links_pkey"); // one link per group
+
+            entity.ToTable("group_invite_links", t =>
+            {
+                t.HasCheckConstraint("group_invite_links_use_count_not_negative", "use_count >= 0");
+                t.HasCheckConstraint("group_invite_links_max_uses_positive", "max_uses > 0"); // null passes: no limit
+            });
+
+            entity.HasIndex(e => e.TokenHash, "group_invite_links_token_hash_key").IsUnique();
+            entity.HasIndex(e => e.CreatedByUserId, "ix_group_invite_links_created_by");
+
+            entity.Property(e => e.GroupId).ValueGeneratedNever().HasColumnName("group_id");
+            entity.Property(e => e.LinkId).HasColumnName("link_id");
+            entity.Property(e => e.TokenHash).HasMaxLength(64).HasColumnName("token_hash");
+            entity.Property(e => e.CreatedByUserId).HasColumnName("created_by");
+            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+            entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+            entity.Property(e => e.MaxUses).HasColumnName("max_uses");
+            entity.Property(e => e.UseCount).HasColumnName("use_count");
+            entity.Property(e => e.DisabledAt).HasColumnName("disabled_at");
+
+            entity.HasOne(e => e.Group).WithOne()
+                .HasForeignKey<GroupInviteLink>(e => e.GroupId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("group_invite_links_group_id_fkey");
+            entity.HasOne<User>().WithMany()
+                .HasForeignKey(e => e.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("group_invite_links_created_by_fkey");
         });
 
         modelBuilder.Entity<GroupBalance>(entity =>
@@ -324,7 +363,14 @@ public partial class SplitzyContext : DbContext
 
             entity.ToTable("groups");
 
+            entity.HasIndex(e => e.CreatedByUserId, "ix_groups_created_by_user_id");
+
             entity.Property(e => e.GroupId).HasColumnName("group_id");
+            entity.Property(e => e.CreatedByUserId).HasColumnName("created_by_user_id");
+            entity.HasOne<User>().WithMany()
+                .HasForeignKey(e => e.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("groups_created_by_user_id_fkey");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("CURRENT_TIMESTAMP")
                 .HasColumnType("timestamp without time zone")
@@ -332,6 +378,51 @@ public partial class SplitzyContext : DbContext
             entity.Property(e => e.Name)
                 .HasMaxLength(100)
                 .HasColumnName("name");
+        });
+
+        modelBuilder.Entity<PushDevice>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("push_devices_pkey");
+
+            entity.ToTable("push_devices");
+
+            entity.HasIndex(e => e.InstallationId, "push_devices_installation_id_key").IsUnique();
+            entity.HasIndex(e => e.Token, "push_devices_token_key").IsUnique();
+            entity.HasIndex(e => e.UserId, "ix_push_devices_user_id");
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.InstallationId).HasColumnName("installation_id");
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            // A delete or update of a row whose token changed meanwhile fails instead of touching the new token
+            entity.Property(e => e.Token)
+                .HasMaxLength(1024)
+                .IsConcurrencyToken()
+                .HasColumnName("token");
+
+            entity.HasOne(d => d.User).WithMany()
+                .HasForeignKey(d => d.UserId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("push_devices_user_id_fkey");
+        });
+
+        modelBuilder.Entity<NotificationSettings>(entity =>
+        {
+            entity.HasKey(e => e.UserId).HasName("notification_settings_pkey");
+
+            entity.ToTable("notification_settings");
+
+            entity.Property(e => e.UserId)
+                .ValueGeneratedNever()
+                .HasColumnName("user_id");
+            entity.Property(e => e.Expenses).HasColumnName("expenses");
+            entity.Property(e => e.Settlements).HasColumnName("settlements");
+            entity.Property(e => e.Groups).HasColumnName("groups");
+            entity.Property(e => e.Reminders).HasColumnName("reminders");
+
+            entity.HasOne(d => d.User).WithOne()
+                .HasForeignKey<NotificationSettings>(d => d.UserId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("notification_settings_user_id_fkey");
         });
 
         modelBuilder.Entity<GroupMember>(entity =>
@@ -347,6 +438,7 @@ public partial class SplitzyContext : DbContext
                 .HasColumnType("timestamp without time zone")
                 .HasColumnName("joined_at");
             entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.NotificationsMuted).HasColumnName("notifications_muted");
 
             // A user is a member of a group at most once
             entity.HasIndex(e => new { e.GroupId, e.UserId })
@@ -421,6 +513,9 @@ public partial class SplitzyContext : DbContext
             // Concurrency token: a write based on a stale password hash (e.g. a login rehash racing a
             // password reset, or two resets with the same link) fails instead of overwriting the newer one.
             entity.Property(e => e.PasswordHash).HasColumnName("password_hash").IsConcurrencyToken();
+            entity.Property(e => e.SessionsRevokedAt)
+                .HasColumnType("timestamp without time zone")
+                .HasColumnName("sessions_revoked_at");
             // No DB default: EF omits a bool equal to its CLR default (false) on insert,
             // so a default of true would silently mark every new user verified.
             entity.Property(e => e.IsEmailVerified)

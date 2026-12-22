@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
+using splitzy_dotnet.Services.Push;
 using System.Text.Json;
 
 namespace splitzy_dotnet.Controllers
@@ -16,10 +17,12 @@ namespace splitzy_dotnet.Controllers
     public class ExpenseController : ControllerBase
     {
         private readonly SplitzyContext _context;
+        private readonly IPushNotifier _push;
 
-        public ExpenseController(SplitzyContext context)
+        public ExpenseController(SplitzyContext context, IPushNotifier? push = null)
         {
             _context = context;
+            _push = push ?? NoPushNotifier.Instance;
         }
 
         /// <summary>
@@ -41,12 +44,19 @@ namespace splitzy_dotnet.Controllers
             if (dto == null)
                 return BadRequest("Invalid input");
 
-            if (!await _context.Groups.AnyAsync(g => g.GroupId == dto.GroupId))
-                return BadRequest("Invalid group");
+            // Before the lock, so outsiders can't hold up a group
+            var callerId = HttpContext.GetCurrentUserId();
+            if (!await _context.GroupMembers.AnyAsync(gm => gm.GroupId == dto.GroupId && gm.UserId == callerId))
+                return await _context.Groups.AnyAsync(g => g.GroupId == dto.GroupId) ? Forbid() : BadRequest("Invalid group");
+
+            // Before reading the members: nobody may leave between that check and the new expense
+            using var tx = await _context.Database.BeginTransactionAsync();
+            await _context.LockGroupAsync(dto.GroupId);
 
             var memberIds = await GetMemberIdsAsync(dto.GroupId);
+            if (memberIds.Count == 0)
+                return BadRequest("Invalid group"); // deleted meanwhile
 
-            var callerId = HttpContext.GetCurrentUserId();
             if (!memberIds.Contains(callerId))
                 return Forbid();
 
@@ -71,9 +81,6 @@ namespace splitzy_dotnet.Controllers
             var (payments, paymentsError) = ResolvePayments(dto.Payments, dto.PaidByUserId, amount, memberIds);
             if (paymentsError != null)
                 return BadRequest(paymentsError);
-
-            using var tx = await _context.Database.BeginTransactionAsync();
-            await _context.LockGroupAsync(dto.GroupId);
 
             if (!await TryApplyBalanceChangesAsync(dto.GroupId, Changes(payments, splits)))
                 return BadRequest(BalanceLimitError);
@@ -109,6 +116,17 @@ namespace splitzy_dotnet.Controllers
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
 
+            await _push.NotifyAsync(new PushEvent
+            {
+                Type = PushEventType.ExpenseAdded,
+                ActorUserId = callerId,
+                RecipientUserIds = splits.Select(s => s.UserId).Concat(payments.Select(p => p.UserId)).ToList(),
+                GroupId = dto.GroupId,
+                ExpenseId = expense.ExpenseId,
+                ExpenseName = expense.Name,
+                Amount = expense.Amount
+            });
+
             return Ok(new
             {
                 message = "Expense added successfully",
@@ -135,8 +153,12 @@ namespace splitzy_dotnet.Controllers
             if (expense == null)
                 return NotFound("Expense not found");
 
-            if (!(await GetMemberIdsAsync(expense.GroupId)).Contains(userId))
+            var memberIds = await GetMemberIdsAsync(expense.GroupId);
+            if (!memberIds.Contains(userId))
                 return Forbid();
+
+            if (await FormerMembersErrorAsync(expense, memberIds) is { } formerError)
+                return BadRequest(formerError);
 
             if (!await TryApplyBalanceChangesAsync(expense.GroupId, Reversal(expense)))
                 return BadRequest(BalanceLimitError);
@@ -177,6 +199,9 @@ namespace splitzy_dotnet.Controllers
         [Idempotent]
         public async Task<IActionResult> UpdateExpense([FromBody] UpdateExpenseDto dto)
         {
+            if (dto == null)
+                return BadRequest("Invalid input");
+
             using var tx = await _context.Database.BeginTransactionAsync();
             int userId = HttpContext.GetCurrentUserId();
             var expense = await LoadExpenseForWriteAsync(dto.ExpenseId);
@@ -191,6 +216,9 @@ namespace splitzy_dotnet.Controllers
 
             if (!memberIds.Contains(userId))
                 return Forbid();
+
+            if (await FormerMembersErrorAsync(expense, memberIds) is { } formerError)
+                return BadRequest(formerError);
 
             if (dto.Payments == null && expense.Payers.Count > 1)
                 return Conflict("This expense has several payers. Send payments to change it.");
@@ -217,6 +245,13 @@ namespace splitzy_dotnet.Controllers
             if (!await TryApplyBalanceChangesAsync(expense.GroupId, Reversal(expense).Concat(Changes(payments, splits))))
                 return BadRequest(BalanceLimitError);
 
+            // Everyone involved before or after the change hears about it, including people taken off the expense
+            var involved = expense.ExpenseSplits.Select(s => s.UserId)
+                .Concat(PayersOf(expense).Select(p => p.UserId))
+                .Concat(splits.Select(s => s.UserId))
+                .Concat(payments.Select(p => p.UserId))
+                .ToList();
+
             expense.Name = dto.Name;
             expense.Amount = amount;
             expense.PaidByUserId = dto.PaidByUserId;
@@ -242,6 +277,17 @@ namespace splitzy_dotnet.Controllers
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
 
+            await _push.NotifyAsync(new PushEvent
+            {
+                Type = PushEventType.ExpenseUpdated,
+                ActorUserId = userId,
+                RecipientUserIds = involved,
+                GroupId = expense.GroupId,
+                ExpenseId = expense.ExpenseId,
+                ExpenseName = expense.Name,
+                Amount = amount
+            });
+
             return Ok(new { message = "Expense updated successfully" });
         }
 
@@ -258,6 +304,7 @@ namespace splitzy_dotnet.Controllers
         public async Task<IActionResult> GetExpenseDetails(int expenseId)
         {
             var expense = await _context.Expenses
+                .AsNoTracking()
                 .Include(e => e.ExpenseSplits)
                 .Include(e => e.Payers)
                 .FirstOrDefaultAsync(e => e.ExpenseId == expenseId);
@@ -281,6 +328,7 @@ namespace splitzy_dotnet.Controllers
                                 .ToList();
 
             var users = await _context.Users
+                                    .AsNoTracking()
                                     .Where(u => userIds.Contains(u.UserId))
                                     .ToDictionaryAsync(u => u.UserId, u => u.Name);
 
@@ -460,6 +508,20 @@ namespace splitzy_dotnet.Controllers
         private static IEnumerable<(int UserId, decimal Change)> Reversal(Expense expense) =>
             expense.ExpenseSplits.Select(s => (s.UserId, s.OwedAmount))
                 .Concat(PayersOf(expense).Select(p => (p.UserId, -p.PaidAmount)));
+
+        /// <summary>
+        /// People leave a group with a settled balance (#236). Changing or deleting an expense they were part of would
+        /// give them a balance again, in a group they can't open. Null when everyone involved is still a member.
+        /// </summary>
+        private async Task<string?> FormerMembersErrorAsync(Expense expense, HashSet<int> memberIds)
+        {
+            var former = Reversal(expense).Select(c => c.UserId).Where(id => !memberIds.Contains(id)).Distinct().ToList();
+            if (former.Count == 0)
+                return null;
+
+            var names = await _context.Users.Where(u => former.Contains(u.UserId)).OrderBy(u => u.UserId).Select(u => u.Name).ToListAsync();
+            return $"{string.Join(", ", names)} {(names.Count == 1 ? "is" : "are")} no longer in this group. Add them back to change this expense.";
+        }
 
         private async Task<HashSet<int>> GetMemberIdsAsync(int groupId)
         {

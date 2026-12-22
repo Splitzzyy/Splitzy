@@ -73,7 +73,7 @@ export class JwtDecoderService {
    */
   private atob(str: string): string {
     let output = '';
-    str += new Array(5 - str.length % 4).join('=');
+    str += '='.repeat((4 - str.length % 4) % 4);
     str = str.replace(/\-/g, '+').replace(/_/g, '/');
 
     try {

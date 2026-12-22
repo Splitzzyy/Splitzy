@@ -6,6 +6,7 @@ using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using splitzy_dotnet.Services.Interfaces;
+using splitzy_dotnet.Services.Push;
 
 namespace splitzy_dotnet.Controllers
 {
@@ -18,12 +19,15 @@ namespace splitzy_dotnet.Controllers
         private readonly SplitzyContext _context;
         private readonly IMessageProducer _messageProducer;
         private readonly ILogger<DashboardController> _logger;
+        private readonly IPushNotifier _push;
 
-        public DashboardController(SplitzyContext context, IMessageProducer messageProducer, ILogger<DashboardController> logger)
+        public DashboardController(SplitzyContext context, IMessageProducer messageProducer, ILogger<DashboardController> logger,
+            IPushNotifier? push = null)
         {
             _context = context;
             _messageProducer = messageProducer;
             _logger = logger;
+            _push = push ?? NoPushNotifier.Instance;
         }
 
         /// <summary>
@@ -161,6 +165,8 @@ namespace splitzy_dotnet.Controllers
                     .Take(20)
                     .Select(e => new
                     {
+                        e.ExpenseId,
+                        e.GroupId,
                         e.PaidByUserId,
                         e.Amount,
                         e.Name,
@@ -194,7 +200,9 @@ namespace splitzy_dotnet.Controllers
                         {
                             Type = impactAmount >= 0 ? "get_back" : "owe",
                             Amount = Math.Abs(impactAmount)
-                        }
+                        },
+                        GroupId = expense.GroupId,
+                        ExpenseId = expense.ExpenseId
                     });
                 }
 
@@ -204,6 +212,8 @@ namespace splitzy_dotnet.Controllers
                     .Take(20)
                     .Select(a => new
                     {
+                        a.GroupId,
+                        a.ExpenseId,
                         a.UserId,
                         a.ActionType,
                         a.Description,
@@ -214,17 +224,16 @@ namespace splitzy_dotnet.Controllers
                     })
                     .ToListAsync();
 
+                // An AddExpense log repeats its expense's row; skip it only when that row is in the feed. Every
+                // AddExpense log is written with its ExpenseId, and the id is cleared only when the expense is
+                // deleted (ON DELETE SET NULL), so a log without one has no row and is kept.
+                var expenseIdsInFeed = expenses.Select(e => e.ExpenseId).ToHashSet();
+
                 foreach (var log in logs)
                 {
                     var groupName = log.GroupName ?? "";
 
-                    bool isAlreadyAdded = activities.Any(a =>
-                        a.Action == "added" &&
-                        a.ExpenseName == log.Description &&
-                        a.GroupName == groupName
-                    );
-
-                    if (log.ActionType == "AddExpense" && isAlreadyAdded)
+                    if (log.ActionType == "AddExpense" && log.ExpenseId is int id && expenseIdsInFeed.Contains(id))
                         continue;
 
                     string actorName = log.UserId == userId
@@ -239,6 +248,10 @@ namespace splitzy_dotnet.Controllers
                             "AddExpense" => "added",
                             "UpdateExpense" => "updated",
                             "DeleteExpense" => "deleted",
+                            // Shown as: Bob joined "via link" in "Trip"; Ann removed "Bob" in "Trip"
+                            "JoinGroup" => "joined",
+                            "LeaveGroup" => "left",
+                            "RemoveMember" => "removed",
                             _ => log.ActionType.ToLower()
                         },
                         ExpenseName = log.Description ?? "",
@@ -248,7 +261,10 @@ namespace splitzy_dotnet.Controllers
                         {
                             Type = "info",
                             Amount = log.Amount ?? 0
-                        }
+                        },
+                        GroupId = log.GroupId,
+                        // Null once the expense is deleted (activity_log.expense_id is ON DELETE SET NULL)
+                        ExpenseId = log.ExpenseId
                     });
                 }
 
@@ -261,16 +277,21 @@ namespace splitzy_dotnet.Controllers
             }
             catch (Exception ex)
             {
-                return StatusCode(500, $"An error occurred while fetching recent activity: {ex.Message}");
+                _logger.LogError(ex, "Error occurred while fetching recent activity");
+                return StatusCode(500, "An error occurred while fetching recent activity.");
             }
         }
+
+        /// <summary>One reminder per creditor and debtor in this time.</summary>
+        public static readonly TimeSpan ReminderCooldown = IdempotentAttribute.Retention;
 
         /// <summary>
         /// Sends a reminder email to someone who owes the caller money.
         /// </summary>
         /// <remarks>The caller must be the person owed (<c>OwedToUserId</c>). The debt is recomputed on the
         /// server exactly as the dashboard shows it, and the reminder states that amount, not the one in the
-        /// request. No email is sent when nothing is owed.</remarks>
+        /// request. No email is sent when nothing is owed, or when the caller already reminded this person within
+        /// <see cref="ReminderCooldown"/>.</remarks>
         /// <param name="request">The reminder request containing the debtor and creditor. Cannot be null.</param>
         /// <returns>An IActionResult indicating the outcome of the reminder operation. Returns a success message if the reminder
         /// is sent; otherwise, returns a message describing why the reminder was not sent.</returns>
@@ -321,6 +342,31 @@ namespace splitzy_dotnet.Controllers
             if (amountOwed <= 0)
                 return BadRequest(new { success = false, message = "This person does not owe you anything" });
 
+            // The last reminder to this person is a row in the idempotency table: it is shared by all replicas, unique
+            // per (creditor, debtor), and cleaned up after the same 24 hours. The leading space keeps it apart from
+            // the clients' own keys: the Idempotency-Key header is trimmed.
+            var reminderKey = $" reminder:{request.OwedUserId}";
+            IdempotencyKey? reminder;
+
+            // Locked, so of several requests at once only one sees that the cooldown is over
+            await using (var transaction = await _context.Database.BeginTransactionAsync())
+            {
+                await _context.LockUserAsync(userId);
+                var now = DateTime.UtcNow;
+                reminder = await _context.IdempotencyKeys.FindAsync(userId, reminderKey);
+
+                // 400, not 429: the Android app answers any 429 by blocking all of its requests for a minute
+                if (reminder?.CreatedAt > now - ReminderCooldown)
+                    return BadRequest(new { success = false, message = "You already reminded this person in the last 24 hours" });
+
+                if (reminder == null)
+                    _context.IdempotencyKeys.Add(reminder = new IdempotencyKey { UserId = userId, Key = reminderKey, RequestHash = "" });
+                reminder.CreatedAt = now;
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+            }
+
             try
             {
                 await _messageProducer.SendMessageAsync(new EmailMessage
@@ -329,14 +375,39 @@ namespace splitzy_dotnet.Controllers
                     TemplateType = "Reminder",
                     Payload = new { UserName = owedUser.Name, Amount = amountOwed, OwedTo = owedToUser.Name }
                 });
-
-                return Ok(new { success = true, message = "Reminder sent", amount = amountOwed });
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to queue reminder. OwedUserId={OwedUserId}", request.OwedUserId);
+                try
+                {
+                    _context.IdempotencyKeys.Remove(reminder); // nothing was sent: allow another try
+                    await _context.SaveChangesAsync();
+                }
+                catch (Exception undoError)
+                {
+                    _logger.LogError(undoError, "Failed to undo the reminder cooldown. OwedUserId={OwedUserId}", request.OwedUserId);
+                }
                 return StatusCode(500, new { success = false, message = "Failed to send reminder" });
             }
+
+            // The email is queued, so from here on the reminder counts as sent
+            try
+            {
+                await _push.NotifyAsync(new PushEvent
+                {
+                    Type = PushEventType.Reminder,
+                    ActorUserId = userId,
+                    RecipientUserIds = [owedUser.UserId],
+                    Amount = amountOwed
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to queue reminder push. OwedUserId={OwedUserId}", request.OwedUserId);
+            }
+
+            return Ok(new { success = true, message = "Reminder sent", amount = amountOwed });
         }
     }
 }

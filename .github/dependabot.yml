@@ -36,6 +36,25 @@ updates:
         patterns:
           - "*"
 
+  # The API image's base images are pinned by digest: without this they would get no security updates
+  - package-ecosystem: "docker"
+    directory: "/backend/splitzy-dotnet"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Kolkata"
+    open-pull-requests-limit: 1
+    labels:
+      - "dependencies"
+      - "backend"
+    commit-message:
+      prefix: "build"
+    groups:
+      backend-docker-all:
+        patterns:
+          - "*"
+
   - package-ecosystem: "npm"
     directory: "/UI"
     schedule:

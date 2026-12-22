@@ -21,6 +21,7 @@ export class VerifyEmailComponent implements OnInit, OnDestroy {
   showLoader = true;
   loaderText = 'Verifying your email...';
   private destroy$ = new Subject<void>();
+  private redirectTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
     private fb: FormBuilder,
@@ -45,7 +46,7 @@ export class VerifyEmailComponent implements OnInit, OnDestroy {
             if (response.code === 'VERIFIED' || response.code === 'ALREADY_VERIFIED') {
               this.showLoader = false;
               this.successMessage = response.message;
-              setTimeout(() => {
+              this.redirectTimer = setTimeout(() => {
                 this.router.navigate(['/login']);
               }, 2000);
             }
@@ -66,6 +67,7 @@ export class VerifyEmailComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    clearTimeout(this.redirectTimer);
     this.destroy$.next();
     this.destroy$.complete();
   }
@@ -99,22 +101,15 @@ export class VerifyEmailComponent implements OnInit, OnDestroy {
       this.splitzService.resendVerificationEmail(email)
         .pipe(takeUntil(this.destroy$))
         .subscribe({
-          next: (response: any) => {
+          // The API answers an empty 200 whether or not the account exists
+          next: () => {
             this.showLoader = false;
             this.isLoading = false;
-
-            if (response.success) {
-              this.successMessage = 'Verification link sent successfully! Please check your email.';
-              this.verifyEmailForm.disable();
-              setTimeout(() => {
-                this.router.navigate(['/login'], {
-                  queryParams: { email: email }
-                });
-              }, 3000);
-            } else {
-              this.errorMessage = response.message || 'Failed to send verification link. Please try again.';
-              this.verifyEmailForm.enable();
-            }
+            this.successMessage = 'If this email still needs verifying, a new link is on its way. Please check your inbox.';
+            this.verifyEmailForm.disable();
+            this.redirectTimer = setTimeout(() => {
+              this.router.navigate(['/login']);
+            }, 3000);
           },
           error: (error: any) => {
             this.showLoader = false;

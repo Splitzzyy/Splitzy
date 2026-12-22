@@ -46,6 +46,10 @@ jobs:
         with:
           fetch-depth: 2
 
+      # OPS-5: the uptime alert script's tests (stubbed curl/gh, instant)
+      - name: Test uptime script
+        run: bash .github/scripts/uptime.test.sh
+
       - name: Detect changed paths
         id: filter
         run: |
@@ -58,6 +62,16 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
+
+    # For the integration tests (PostgresTests); a throwaway database, so the password is no secret
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 15
 
     steps:
       - name: Checkout code
@@ -75,6 +89,8 @@ jobs:
         run: dotnet build backend/splitzy-dotnet --configuration Release --no-restore
 
       - name: Test
+        env:
+          SPLITZY_TEST_POSTGRES: Host=localhost;Username=postgres;Password=test
         run: dotnet test backend/spllitzy-dotnet-tests --configuration Release
 
   ui-build:

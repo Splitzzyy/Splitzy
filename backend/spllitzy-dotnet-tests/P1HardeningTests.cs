@@ -99,6 +99,33 @@ namespace spllitzy_dotnet_tests
             Assert.That(EmailConsumer.NextQueue(new EmailMessage(), noRetry), Is.EqualTo("main"));
         }
 
+        // ---------- MQ-3: retried and dead-lettered messages survive a broker restart ----------
+
+        [TestCase(typeof(EmailConsumer), "{\"ToEmail\":\"ann@example.com\",\"TemplateType\":\"WelcomeGoogle\",\"Payload\":{\"UserName\":\"Ann\"}}", "retry.3000ms")]
+        [TestCase(typeof(EmailConsumer), "not json", "dead")]
+        [TestCase(typeof(PushConsumer), "{}", "retry.push.3000ms")]
+        [TestCase(typeof(PushConsumer), "not json", "dead.push")]
+        public async Task FailedMessage_IsRepublishedAsPersistent(Type consumerType, string body, string queue)
+        {
+            var config = new Mock<ISplitzyConfig>();
+            config.Setup(c => c.Messaging).Returns(Queues);
+            var logger = Activator.CreateInstance(typeof(Microsoft.Extensions.Logging.Abstractions.NullLogger<>).MakeGenericType(consumerType));
+            var consumer = Activator.CreateInstance(consumerType, logger, new Mock<IServiceScopeFactory>().Object, config.Object)!;
+
+            const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            var channel = new Mock<IChannel>();
+            consumerType.GetField("_channel", Private)!.SetValue(consumer, channel.Object);
+
+            var delivery = new RabbitMQ.Client.Events.BasicDeliverEventArgs(
+                "tag", 7, false, "", "main", new BasicProperties(), System.Text.Encoding.UTF8.GetBytes(body));
+            await (Task)consumerType.GetMethod("OnMessageReceived", Private)!.Invoke(consumer, [this, delivery])!;
+
+            var publish = channel.Invocations.Single(i => i.Method.Name == nameof(IChannel.BasicPublishAsync));
+            Assert.That(publish.Arguments[1], Is.EqualTo(queue));
+            Assert.That(((IReadOnlyBasicProperties)publish.Arguments[3]).Persistent, Is.True);
+            channel.Verify(c => c.BasicAckAsync(7, false, It.IsAny<CancellationToken>()), Times.Once);
+        }
+
         // ---------- MQ-2: one connection for every message ----------
 
         private static (RabbitMqProducer producer, Mock<IConnectionFactory> factory, Mock<IConnection> connection) Producer(
@@ -191,7 +218,11 @@ namespace spllitzy_dotnet_tests
         {
             var services = new ServiceCollection();
             var config = new ConfigurationBuilder()
-                .AddInMemoryCollection(new Dictionary<string, string?> { ["App:FrontendBaseUrl"] = "https://example.com" })
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["App:FrontendBaseUrl"] = "https://example.com",
+                    ["Jwt:Key"] = new string('a', 32), ["OtpJwt:Key"] = new string('b', 32)
+                })
                 .Build();
             new Startup(config, Mock.Of<IWebHostEnvironment>(e => e.EnvironmentName == "Production"))
                 .ConfigureServices(services);
@@ -283,8 +314,8 @@ namespace spllitzy_dotnet_tests
             expense.ExpenseSplits.Add(new ExpenseSplit { UserId = friend.UserId, OwedAmount = 50 });
             context.Add(expense);
             context.AddRange(
-                // Same expense as the row above: must not be listed twice
-                new ActivityLog { GroupId = group.GroupId, UserId = me.UserId, ActionType = "AddExpense", Description = "Rent", CreatedAt = DateTime.UtcNow.AddMinutes(-2) },
+                // Same expense as the row above: must not be listed twice (AddExpense logs always carry the ExpenseId)
+                new ActivityLog { GroupId = group.GroupId, UserId = me.UserId, ActionType = "AddExpense", Description = "Rent", CreatedAt = DateTime.UtcNow.AddMinutes(-2), Expense = expense },
                 new ActivityLog { GroupId = group.GroupId, UserId = friend.UserId, ActionType = "DeleteExpense", Description = "Snacks", CreatedAt = DateTime.UtcNow.AddMinutes(-1) });
             await context.SaveChangesAsync();
             context.ChangeTracker.Clear();

@@ -8,3 +8,4 @@ namespace splitzy_dotnet.Models
         public int RetryCount { get; set; } = 0;
     }
 }
+

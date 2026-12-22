@@ -1,9 +1,10 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { AddMembersRequest, GoogleLoginRequest, LoginRequest, LoginResponse, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastType } from '../splitz.model';
+import { AddMembersRequest, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastType } from '../splitz.model';
+import { pendingInviteToken } from '../utils/pending-invite.util';
 import { TokenStorageService } from './token-storage.service';
 import { TokenRefreshService } from './token-refresh.service';
 
@@ -102,8 +103,10 @@ export class SplitzService {
     return !!this.getUserId();
   }
 
+  /** Where signed-in people go: the dashboard, or the group invite they opened before signing in. */
   redirectToDashboard(): void {
-    this.router.navigateByUrl('/dashboard', { replaceUrl: true });
+    const invite = pendingInviteToken();
+    this.router.navigateByUrl(invite ? `/join/${invite}` : '/dashboard', { replaceUrl: true });
   }
   onFetchDashboardData() {
     const url = `${this.BASE_URL}${this.ENDPOINTS.DASHBOARD}`;
@@ -159,7 +162,7 @@ export class SplitzService {
             this.setUserId(response.data.id);
             this.setToken(response.data.token);
 
-            this.router.navigateByUrl('/dashboard', { replaceUrl: true });
+            this.redirectToDashboard();
           }
           else {
             this.router.navigate(['/login']);
@@ -201,6 +204,37 @@ export class SplitzService {
     return this.http.delete<any>(url);
   }
 
+  // #236. Not in environment.endpoints: production gets that file from a deploy secret, which would lack them.
+  private readonly GROUP_API = `${this.BASE_URL}/api/Group`;
+
+  getInviteLink(groupId: number): Observable<InviteLink> {
+    return this.http.post<InviteLink>(`${this.GROUP_API}/${groupId}/invite-link`, {});
+  }
+
+  resetInviteLink(groupId: number): Observable<InviteLink> {
+    return this.http.post<InviteLink>(`${this.GROUP_API}/${groupId}/invite-link/reset`, {});
+  }
+
+  disableInviteLink(groupId: number): Observable<InviteLink> {
+    return this.http.delete<InviteLink>(`${this.GROUP_API}/${groupId}/invite-link`);
+  }
+
+  previewInvite(token: string): Observable<InvitePreview> {
+    return this.http.post<InvitePreview>(`${this.GROUP_API}/join/preview`, { token });
+  }
+
+  joinGroup(token: string): Observable<JoinedGroup> {
+    return this.http.post<JoinedGroup>(`${this.GROUP_API}/join`, { token });
+  }
+
+  leaveGroup(groupId: number): Observable<any> {
+    return this.http.post<any>(`${this.GROUP_API}/${groupId}/leave`, {});
+  }
+
+  removeMember(groupId: number, userId: number): Observable<any> {
+    return this.http.delete<any>(`${this.GROUP_API}/${groupId}/members/${userId}`);
+  }
+
   onDeleteExpense(expenseId: number): Observable<any> {
     const url = `${this.BASE_URL}${this.ENDPOINTS.DELETE_EXPENSE}/${expenseId}`;
     return this.http.delete<any>(url);
@@ -222,8 +256,7 @@ export class SplitzService {
   }
   verifyEmail(token: string): Observable<any> {
     const url = `${this.BASE_URL}${this.ENDPOINTS.VERIFY_EMAIL}`;
-    const params = new HttpParams().set('token', token);
-    return this.http.get(url, { params });
+    return this.http.post<any>(url, { token });
   }
 
   resendVerificationEmail(email: string): Observable<any> {

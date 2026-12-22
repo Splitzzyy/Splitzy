@@ -164,7 +164,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
       error: (error) => {
         console.error('Error sending reminder:', error);
         this.splitzService.show(
-          'Failed to send reminder. Please try again.',
+          apiErrorMessage(error, 'Failed to send reminder. Please try again.'),
           'error',
         );
       },

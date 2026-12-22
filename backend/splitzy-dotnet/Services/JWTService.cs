@@ -24,7 +24,9 @@ namespace splitzy_dotnet.Services
             var claims = new[]
             {
                 new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
-                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+                // When it was issued: requests that must not outlive a revocation (User.SessionsRevokedAt) compare it
+                new Claim(JwtRegisteredClaimNames.Iat, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
             };
 
             var key = new SymmetricSecurityKey(
@@ -42,37 +44,6 @@ namespace splitzy_dotnet.Services
             );
 
             return new JwtSecurityTokenHandler().WriteToken(token);
-        }
-
-        public bool ValidateToken(string token)
-        {
-            var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_config.Jwt.Key));
-            var createToken = new TokenValidationParameters
-            {
-                ValidateIssuer = true,
-                ValidateAudience = true,
-                ValidateLifetime = true,
-                ValidateIssuerSigningKey = true,
-                ValidIssuer = _config.Jwt.Issuer,
-                ValidAudience = _config.Jwt.Audience,
-                IssuerSigningKey = key
-            };
-
-            var output = new JwtSecurityTokenHandler().ValidateToken(token, createToken, out var validatedToken);
-
-            if (output.Identity?.IsAuthenticated == true)
-            {
-                return true;
-            }
-
-            return false;
-        }
-        public string GetUserIdFromToken(string token)
-        {
-            var tokenHandler = new JwtSecurityTokenHandler();
-            var securityToken = tokenHandler.ReadJwtToken(token);
-            var userId = securityToken.Claims.First(claim => claim.Type == "id").Value;
-            return userId;
         }
 
         public string GeneratePasswordResetToken(int userId, string? currentPasswordHash)
@@ -139,10 +110,8 @@ namespace splitzy_dotnet.Services
                 principal.FindFirst(ResetStampClaim)?.Value);
         }
 
-        // ponytail: links emailed before the stamp existed carry no stamp; they keep working (as before) until
-        // they expire after OtpJwt:ExpiryMinutes, so a deploy breaks no link. Only this server can sign tokens.
         public bool IsPasswordStampCurrent(PasswordResetClaims claims, string? currentPasswordHash) =>
-            claims.PasswordStamp == null ||
+            claims.PasswordStamp != null &&
             CryptographicOperations.FixedTimeEquals(
                 Encoding.UTF8.GetBytes(claims.PasswordStamp),
                 Encoding.UTF8.GetBytes(PasswordStamp(currentPasswordHash)));

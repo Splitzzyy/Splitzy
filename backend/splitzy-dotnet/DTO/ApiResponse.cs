@@ -1,4 +1,4 @@
-namespace splitzy_dotnet.DTO
+﻿namespace splitzy_dotnet.DTO
 {
     public class ApiResponse<T>
     {

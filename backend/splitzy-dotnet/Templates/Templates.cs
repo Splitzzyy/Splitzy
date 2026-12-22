@@ -180,18 +180,56 @@ namespace splitzy_dotnet.Templates
                 <p>To view the expenses, check your balance, and settle up, please create an account.</p>
                 
                 <p style="margin: 25px 0;">
-                    <a href="{SignupUrl}" style="background-color: #4CAF50; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; font-weight: bold; display: inline-block;">
+                    <a href="{E(SignupUrl)}" style="background-color: #4CAF50; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; font-weight: bold; display: inline-block;">
                         Accept Invite & Sign Up
                     </a>
                 </p>
                 
                 <p style="font-size: 0.9em; color: #555;">
                     If the button above doesn't work, click this link to join:<br>
-                    <a href="{SignupUrl}">{SignupUrl}</a>
+                    <a href="{E(SignupUrl)}">{E(SignupUrl)}</a>
                 </p>
             """;
 
             return Layout($"You've been added to {E(groupName)}", body);
+        }
+    }
+    // --- Outage emails (OPS-4, sent by the watchdog) ---
+    public class ServiceDownTemplate : EmailTemplateBase
+    {
+        public const string Subject = "Splitzy is down";
+
+        public string Build(DateTime downSinceUtc)
+        {
+            var body = $"""
+                <p>Hi,</p>
+                <p>Splitzy has been unavailable since <strong>{E(Ist(downSinceUtc))}</strong>. We're on it.</p>
+                <p>Your groups, expenses and balances are safe. We'll email you again as soon as it's back.</p>
+                <p style="font-size: 0.9em; color: #555;"><a href="{E(SiteUrl)}">{E(SiteUrl)}</a></p>
+            """;
+
+            return Layout("Splitzy is down", body);
+        }
+    }
+
+    public class ServiceUpTemplate : EmailTemplateBase
+    {
+        public const string Subject = "Splitzy is back up";
+
+        public string Build(DateTime downSinceUtc, DateTime upAtUtc)
+        {
+            var body = $"""
+                <p>Hi,</p>
+                <p>Splitzy is working again since <strong>{E(Ist(upAtUtc))}</strong> (it was unavailable from {E(Ist(downSinceUtc))}).</p>
+                <p>Sorry for the interruption. Everything you saved before the outage is there.</p>
+                <p style="margin: 25px 0;">
+                    <a href="{E(SiteUrl)}" style="background-color: #4F46E5; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; font-weight: bold; display: inline-block;">
+                        Open Splitzy
+                    </a>
+                </p>
+            """;
+
+            return Layout("Splitzy is back up", body);
         }
     }
 }

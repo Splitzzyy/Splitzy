@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging;
 using Moq;
 using splitzy_dotnet.Controllers;
@@ -42,7 +43,8 @@ namespace spllitzy_dotnet_tests
             config.Setup(c => c.App).Returns(new AppSettings { FrontendBaseUrl = "https://splitzy.test" });
 
             _controller = new AuthController(_context, _jwt.Object, new Mock<ILogger<AuthController>>().Object,
-                producer.Object, config.Object)
+                producer.Object, config.Object,
+                new MemoryCache(new MemoryCacheOptions()))
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };
@@ -146,7 +148,7 @@ namespace spllitzy_dotnet_tests
             _context.Users.Add(user);
             await _context.SaveChangesAsync();
 
-            var result = await _controller.ResendVerification("Carol@Example.com");
+            var result = await _controller.ResendVerification(request: new ResendVerificationRequest { Email = "Carol@Example.com" });
 
             Assert.That(result, Is.TypeOf<OkResult>());
             var verification = _context.EmailVerifications.Single(v => v.UserId == user.UserId);
