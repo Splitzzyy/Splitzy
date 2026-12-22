@@ -56,7 +56,7 @@ namespace spllitzy_dotnet_tests
             return config;
         }
 
-        private static JWTService NewJwt() => new(new Mock<ILogger<JWTService>>().Object, Config().Object);
+        private static JWTService NewJwt() => new(Config().Object);
 
         private static AuthController NewController(SplitzyContext context) =>
             new(context, NewJwt(), new Mock<ILogger<AuthController>>().Object, new Mock<IMessageProducer>().Object, Config().Object,

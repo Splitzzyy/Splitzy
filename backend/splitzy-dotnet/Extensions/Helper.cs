@@ -1,5 +1,4 @@
 ﻿using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using splitzy_dotnet.DTO;
 using splitzy_dotnet.Models;
 using System.Text.Json;

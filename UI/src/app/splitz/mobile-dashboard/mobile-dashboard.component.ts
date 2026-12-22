@@ -26,9 +26,7 @@ export class MobileDashboardComponent{
 
   @Output() createGroup = new EventEmitter<void>();
   @Output() addExpense = new EventEmitter<number>();
-  @Output() settleUp = new EventEmitter<void>();
   @Output() viewAllGroups = new EventEmitter<void>();
-  @Output() openMenuEvent = new EventEmitter<void>();
   @Output() sendReminder = new EventEmitter<any>();
 
   showDebtsModal = false;
@@ -36,15 +34,6 @@ export class MobileDashboardComponent{
 
   get displayGroups() {
     return this.groups.slice(0, 2);
-  }
-
-  getCurrentDate(): string {
-    return new Date().toLocaleDateString('en-US', { 
-      weekday: 'long', 
-      year: 'numeric', 
-      month: 'long', 
-      day: 'numeric' 
-    });
   }
 
   getInitials(name: string): string {

@@ -17,7 +17,6 @@ export class SplitzService {
 
   private userIdSubject = new BehaviorSubject<string | null>(null);
   private tokenSubject = new BehaviorSubject<string | null>(null);
-  public token$ = this.tokenSubject.asObservable();
   private toasts$ = new BehaviorSubject<Toast[]>([]);
   private id = 0;
 
