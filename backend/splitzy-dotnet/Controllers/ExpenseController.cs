@@ -206,6 +206,9 @@ namespace splitzy_dotnet.Controllers
         [Idempotent]
         public async Task<IActionResult> UpdateExpense([FromBody] UpdateExpenseDto dto)
         {
+            if (dto == null)
+                return BadRequest("Invalid input");
+
             using var tx = await _context.Database.BeginTransactionAsync();
             int userId = HttpContext.GetCurrentUserId();
             var expense = await LoadExpenseForWriteAsync(dto.ExpenseId);
@@ -320,6 +323,7 @@ namespace splitzy_dotnet.Controllers
         public async Task<IActionResult> GetExpenseDetails(int expenseId)
         {
             var expense = await _context.Expenses
+                .AsNoTracking()
                 .Include(e => e.ExpenseSplits)
                 .Include(e => e.Payers)
                 .FirstOrDefaultAsync(e => e.ExpenseId == expenseId);
@@ -343,6 +347,7 @@ namespace splitzy_dotnet.Controllers
                                 .ToList();
 
             var users = await _context.Users
+                                    .AsNoTracking()
                                     .Where(u => userIds.Contains(u.UserId))
                                     .ToDictionaryAsync(u => u.UserId, u => u.Name);
 

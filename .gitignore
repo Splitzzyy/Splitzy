@@ -32,3 +32,9 @@ Thumbs.db
 *.jks
 *.keystore
 google-services.json
+
+# Firebase service account key (Push:CredentialsFile; the path is set per deployment, so these are the usual names)
+*firebase-adminsdk*.json
+*service[-_]account*.json
+*serviceAccount*.json
+*fcm*.json

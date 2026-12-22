@@ -46,37 +46,6 @@ namespace splitzy_dotnet.Services
             return new JwtSecurityTokenHandler().WriteToken(token);
         }
 
-        public bool ValidateToken(string token)
-        {
-            var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_config.Jwt.Key));
-            var createToken = new TokenValidationParameters
-            {
-                ValidateIssuer = true,
-                ValidateAudience = true,
-                ValidateLifetime = true,
-                ValidateIssuerSigningKey = true,
-                ValidIssuer = _config.Jwt.Issuer,
-                ValidAudience = _config.Jwt.Audience,
-                IssuerSigningKey = key
-            };
-
-            var output = new JwtSecurityTokenHandler().ValidateToken(token, createToken, out var validatedToken);
-
-            if (output.Identity?.IsAuthenticated == true)
-            {
-                return true;
-            }
-
-            return false;
-        }
-        public string GetUserIdFromToken(string token)
-        {
-            var tokenHandler = new JwtSecurityTokenHandler();
-            var securityToken = tokenHandler.ReadJwtToken(token);
-            var userId = securityToken.Claims.First(claim => claim.Type == "id").Value;
-            return userId;
-        }
-
         public string GeneratePasswordResetToken(int userId, string? currentPasswordHash)
         {
             var claims = new[]

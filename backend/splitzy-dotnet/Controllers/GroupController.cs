@@ -2,11 +2,13 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using RabbitMQ.Client.Exceptions;
 using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using splitzy_dotnet.Services.Interfaces;
 using splitzy_dotnet.Services.Push;
+using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
 using static splitzy_dotnet.DTO.GroupDTO;
 
@@ -65,6 +67,7 @@ namespace splitzy_dotnet.Controllers
         private async Task<List<GroupMember>> GetUserGroupMembers(int userId)
         {
             return await _context.GroupMembers
+                                .AsNoTracking()
                                 .Where(gm => gm.UserId == userId)
                                 .Include(gm => gm.Group)
                                 .ToListAsync();
@@ -205,21 +208,35 @@ namespace splitzy_dotnet.Controllers
 
         /// <summary>
         /// Best-effort: runs after commit, so a broker failure is logged instead of returning a 500
-        /// for a change that was saved (which would invite a duplicate retry).
+        /// for a change that was saved (which would invite a duplicate retry). Once the broker is unreachable the
+        /// rest is not tried, and the whole batch logs one error.
         /// </summary>
         private async Task NotifyAddedUsersAsync(IEnumerable<User> users, string groupName, string addedBy)
         {
-            foreach (var user in users)
+            var notQueued = new ConcurrentBag<int>();
+            Exception? error = null;
+
+            await Parallel.ForEachAsync(users, new ParallelOptions { MaxDegreeOfParallelism = 5 }, async (user, _) =>
             {
+                if (error is BrokerUnreachableException)
+                {
+                    notQueued.Add(user.UserId);
+                    return;
+                }
+
                 try
                 {
                     await _messageProducer.SendMessageAsync(GroupNotification(user, groupName, addedBy));
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Failed to queue group email. UserId={UserId}", user.UserId);
+                    error = ex;
+                    notQueued.Add(user.UserId);
                 }
-            }
+            });
+
+            if (error != null)
+                _logger.LogError(error, "Failed to queue {Count} group emails. UserIds={UserIds}", notQueued.Count, notQueued.Order());
         }
 
         /// <summary>Push to the added users who have an account; placeholders get the invitation email only.</summary>

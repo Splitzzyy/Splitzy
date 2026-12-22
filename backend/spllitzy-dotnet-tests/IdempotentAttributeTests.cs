@@ -189,6 +189,23 @@ namespace spllitzy_dotnet_tests
             Assert.That(((ContentResult)second!).StatusCode, Is.EqualTo(201));
         }
 
+        [Test]
+        public void PollDelay_BacksOff_AndStaysWithinTheWait()
+        {
+            var remaining = TimeSpan.FromSeconds(10); // the wait for a request in flight
+            var delays = new List<double>();
+            while (remaining > TimeSpan.Zero)
+            {
+                var delay = IdempotentAttribute.PollDelay(delays.Count, remaining);
+                delays.Add(delay.TotalMilliseconds);
+                remaining -= delay;
+            }
+
+            Assert.That(delays.Take(5), Is.EqualTo(new[] { 100, 250, 500, 1000, 1000 }));
+            Assert.That(delays.Sum(), Is.EqualTo(10_000), "the last poll is at the deadline, not after it");
+            Assert.That(delays, Has.Count.EqualTo(13), "was 40 with a fixed 250 ms");
+        }
+
         /// <summary>Leaves a claimed, still-running row for "k1" with the hash of an amount-10 request.</summary>
         private async Task SimulateInFlightAsync()
         {
