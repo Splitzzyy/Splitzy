@@ -9,6 +9,13 @@ using System.Text;
 using System.Text.Json;
 
 /// <summary>
+/// The message was written to the broker, but no confirm came. It may still be delivered, so sending it again can
+/// deliver it twice. Any other error of a send means that the broker doesn't have it.
+/// </summary>
+public sealed class UnconfirmedMessageException(Exception inner)
+    : Exception("The broker did not confirm the message; it may still be delivered", inner);
+
+/// <summary>
 /// Publishes to the main queue over one shared connection (registered as a singleton); each message uses its
 /// own short-lived channel, because channels are not safe to share between concurrent publishers. One channel behind a
 /// lock saves about 4 ms per message but takes twice as long for 50 at once, and one stuck send would hold up all others.
@@ -111,42 +118,61 @@ public sealed class RabbitMqProducer : IMessageProducer, IAsyncDisposable
         {
             var connection = await GetConnectionAsync();
             using var timeout = new CancellationTokenSource(ConfirmTimeout);
-            await using var channel = await connection.CreateChannelAsync(EmailConsumer.ConfirmedPublishing, timeout.Token);
-
             var declared = _declared.GetOrCreateValue(connection);
-            if (!declared.ContainsKey(queue))
-            {
-                await channel.QueueDeclareAsync(queue: queue,
-                                                durable: true,
-                                                exclusive: false,
-                                                autoDelete: false,
-                                                arguments: null,
-                                                cancellationToken: timeout.Token);
-                declared.TryAdd(queue, 0); // only after success, so a failed declare is tried again
-            }
-
-            var json = JsonSerializer.Serialize(message);
-            var body = Encoding.UTF8.GetBytes(json);
-
-            var properties = new BasicProperties
-            {
-                Persistent = true
-            };
-
+            IChannel? channel = null;
             try
             {
-                // Returns once the broker has the message. mandatory: or it confirms one for a missing queue too
-                await channel.BasicPublishAsync(exchange: "",
-                                                routingKey: queue,
-                                                mandatory: true,
-                                                basicProperties: properties,
-                                                body: body,
-                                                cancellationToken: timeout.Token);
+                try
+                {
+                    channel = await connection.CreateChannelAsync(EmailConsumer.ConfirmedPublishing, timeout.Token);
+                    if (!declared.ContainsKey(queue))
+                    {
+                        await channel.QueueDeclareAsync(queue: queue,
+                                                        durable: true,
+                                                        exclusive: false,
+                                                        autoDelete: false,
+                                                        arguments: null,
+                                                        cancellationToken: timeout.Token);
+                        declared.TryAdd(queue, 0); // only after success, so a failed declare is tried again
+                    }
+                }
+                catch (Exception ex) when (ex is OperationCanceledException or TimeoutException)
+                {
+                    throw new BrokerUnreachableException(ex); // connected, but it doesn't answer
+                }
+
+                var json = JsonSerializer.Serialize(message);
+                var body = Encoding.UTF8.GetBytes(json);
+
+                var properties = new BasicProperties
+                {
+                    Persistent = true
+                };
+
+                try
+                {
+                    // Returns once the broker has the message. mandatory: or it confirms one for a missing queue too
+                    await channel.BasicPublishAsync(exchange: "",
+                                                    routingKey: queue,
+                                                    mandatory: true,
+                                                    basicProperties: properties,
+                                                    body: body,
+                                                    cancellationToken: timeout.Token);
+                }
+                catch (PublishException)
+                {
+                    declared.TryRemove(queue, out _); // it may have been deleted: the next message declares it again
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    throw new UnconfirmedMessageException(ex);
+                }
             }
-            catch
+            finally
             {
-                declared.TryRemove(queue, out _); // it may have been deleted: the next message declares it again
-                throw;
+                if (channel is not null)
+                    await CloseAsync(channel, wait: !timeout.IsCancellationRequested);
             }
 
             _logger.LogInformation("Message published to {Queue}", queue);
@@ -156,6 +182,26 @@ public sealed class RabbitMqProducer : IMessageProducer, IAsyncDisposable
             _logger.LogError(ex, "Could not publish message");
             throw;
         }
+    }
+
+    /// <summary>Closing waits for the broker too, so nobody waits for it once the broker has stopped answering.</summary>
+    private async Task CloseAsync(IChannel channel, bool wait)
+    {
+        async Task Close()
+        {
+            try
+            {
+                await channel.DisposeAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Could not close a RabbitMQ channel: {Error}", ex.GetType().Name);
+            }
+        }
+
+        var closing = Close();
+        if (wait)
+            await closing;
     }
 
     public async ValueTask DisposeAsync()
