@@ -127,7 +127,7 @@ namespace spllitzy_dotnet_tests
             var config = new Mock<ISplitzyConfig>();
             config.Setup(c => c.App).Returns(new AppSettings { FrontendBaseUrl = "https://splitzy.test" });
             var auth = new AuthController(context, new Mock<IJWTService>().Object, new Mock<ILogger<AuthController>>().Object,
-                producer.Object, config.Object)
+                producer.Object, config.Object, new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };

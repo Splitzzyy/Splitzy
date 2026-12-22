@@ -18,6 +18,17 @@ namespace splitzy_dotnet.Extensions
 
         public static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
 
+        public const int MaxPageSize = 200;
+
+        /// <summary>
+        /// Optional paging: everything when neither value is given (as before paging existed), otherwise at most
+        /// <see cref="MaxPageSize"/> rows. Out-of-range values are clamped.
+        /// </summary>
+        public static IQueryable<T> Page<T>(this IQueryable<T> query, int? limit, int? offset) =>
+            limit is null && offset is null
+                ? query
+                : query.Skip(Math.Max(offset ?? 0, 0)).Take(Math.Clamp(limit ?? MaxPageSize, 1, MaxPageSize));
+
         /// <summary>
         /// A client-controlled value made safe to log: line breaks removed, so it can't start a fake log entry.
         /// </summary>

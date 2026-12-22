@@ -34,7 +34,7 @@ namespace spllitzy_dotnet_tests
                 new Mock<IJWTService>().Object,
                 new Mock<ILogger<AuthController>>().Object,
                 _mockMessageProducer.Object,
-                config.Object)
+                config.Object, new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };

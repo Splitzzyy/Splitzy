@@ -37,6 +37,7 @@ namespace splitzy_dotnet.Extensions
         public string MainQueue { get; set; } = null!;
         public string RetryQueue { get; set; } = null!;
         public string DeadLetterQueue { get; set; } = null!;
+        /// <summary>Wait before the first retry, in MILLISECONDS despite the name (renaming would break deployed settings).</summary>
         public int RetryDelayTimeoutSeconds { get; set; }
         public int MaxRetryCount { get; set; }
         public string HostName { get; set; } = default!;
@@ -107,23 +108,23 @@ namespace splitzy_dotnet.Extensions
         public PushSettings Push { get; }
 
         public SplitzyConfig(
-            IOptionsMonitor<GoogleSettings> google,
-            IOptionsMonitor<JwtSettings> jwt,
-            IOptionsMonitor<OtpJwtSettings> otpJwt,
-            IOptionsMonitor<EmailSettings> email,
-            IOptionsMonitor<MessagingSettings> messaging,
-            IOptionsMonitor<MWSettings> mw,
-            IOptionsMonitor<AppSettings> app,
-            IOptionsMonitor<PushSettings> push)
+            IOptions<GoogleSettings> google,
+            IOptions<JwtSettings> jwt,
+            IOptions<OtpJwtSettings> otpJwt,
+            IOptions<EmailSettings> email,
+            IOptions<MessagingSettings> messaging,
+            IOptions<MWSettings> mw,
+            IOptions<AppSettings> app,
+            IOptions<PushSettings> push)
         {
-            Google = google.CurrentValue;
-            Jwt = jwt.CurrentValue;
-            OtpJwt = otpJwt.CurrentValue;
-            Email = email.CurrentValue;
-            Messaging = messaging.CurrentValue;
-            MW = mw.CurrentValue;
-            App = app.CurrentValue;
-            Push = push.CurrentValue;
+            Google = google.Value;
+            Jwt = jwt.Value;
+            OtpJwt = otpJwt.Value;
+            Email = email.Value;
+            Messaging = messaging.Value;
+            MW = mw.Value;
+            App = app.Value;
+            Push = push.Value;
         }
     }
 }

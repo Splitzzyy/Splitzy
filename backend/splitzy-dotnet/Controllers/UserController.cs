@@ -27,11 +27,13 @@ namespace splitzy_dotnet.Controllers
         /// Retrieves the users the caller knows: the caller and everyone who shares a group with them.
         /// </summary>
         /// <remarks>Never the whole user table: that would expose every user's email address.</remarks>
+        /// <param name="limit">Optional page size (at most 200). Without limit and offset, everyone is returned.</param>
+        /// <param name="offset">Optional number of users to skip.</param>
         /// <returns>A list of users.</returns>
         [HttpGet("GetAllUsers")]
         [ProducesResponseType(typeof(List<LoginUserDTO>), 200)]
         [ProducesResponseType(500)]
-        public async Task<ActionResult<List<LoginUserDTO>>> GetAll()
+        public async Task<ActionResult<List<LoginUserDTO>>> GetAll([FromQuery] int? limit = null, [FromQuery] int? offset = null)
         {
             int currentUserId = HttpContext.GetCurrentUserId();
             try
@@ -43,6 +45,8 @@ namespace splitzy_dotnet.Controllers
                 var users = await _context.Users
                     .Where(u => u.UserId == currentUserId ||
                                 u.GroupMembers.Any(gm => myGroupIds.Contains(gm.GroupId)))
+                    .OrderBy(u => u.UserId)
+                    .Page(limit, offset)
                     .Select(u => new LoginUserDTO
                     {
                         Name = u.Name,
@@ -109,7 +113,8 @@ namespace splitzy_dotnet.Controllers
             }
             catch (Exception ex)
             {
-                return StatusCode(500, $"An error occurred while retrieving the summary: {ex.Message}");
+                _logger.LogError(ex, "Error occurred while retrieving the user summary");
+                return StatusCode(500, "An error occurred while retrieving the summary.");
             }
         }
     }

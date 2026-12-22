@@ -51,7 +51,8 @@ namespace spllitzy_dotnet_tests
             config.Setup(c => c.OtpJwt).Returns(new OtpJwtSettings { Key = new string('o', 64), ExpiryMinutes = 10 });
 
             _jwt = new JWTService(new Mock<ILogger<JWTService>>().Object, config.Object);
-            _auth = new AuthController(_context, _jwt, new Mock<ILogger<AuthController>>().Object, _producer.Object, config.Object)
+            _auth = new AuthController(_context, _jwt, new Mock<ILogger<AuthController>>().Object, _producer.Object, config.Object,
+                new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };
@@ -149,7 +150,8 @@ namespace spllitzy_dotnet_tests
             }
 
             AuthController Controller(SplitzyContext db) =>
-                new(db, _jwt, new Mock<ILogger<AuthController>>().Object, _producer.Object, _config.Object)
+                new(db, _jwt, new Mock<ILogger<AuthController>>().Object, _producer.Object, _config.Object,
+                    new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))
                 {
                     ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
                 };
@@ -235,9 +237,9 @@ namespace spllitzy_dotnet_tests
         }
 
         [TestCase("", false)]
-        [TestCase("12345", false)]
-        [TestCase("123456", true)]
-        public void ResetPasswordRequest_RequiresSixCharacters(string password, bool valid)
+        [TestCase("1234567", false)]
+        [TestCase("12345678", true)]
+        public void ResetPasswordRequest_RequiresEightCharacters(string password, bool valid)
         {
             var request = new ResetPasswordRequest { Token = "t", NewPassword = password };
 
@@ -411,10 +413,11 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
-        public async Task ResetPassword_LinkIssuedBeforeDeploy_StillWorks()
+        public async Task ResetPassword_LinkWithoutPasswordStamp_IsRejected()
         {
-            var user = await AddVerifiedUserAsync(HashingService.HashPassword("oldpass1"));
-            // Token exactly as the previous version issued it: no reset stamp claim
+            var hash = HashingService.HashPassword("oldpass1");
+            var user = await AddVerifiedUserAsync(hash);
+            // Issued before reset links were single-use; the last of those expired long ago
             var legacy = new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
                 issuer: "splitzy",
                 audience: "splitzy-users",
@@ -425,8 +428,8 @@ namespace spllitzy_dotnet_tests
 
             var result = await _auth.ResetPassword(new ResetPasswordRequest { Token = legacy, NewPassword = "newpass1" });
 
-            Assert.That(result, Is.TypeOf<OkObjectResult>());
-            Assert.That(HashingService.VerifyPassword("newpass1", _context.Users.Single().PasswordHash!), Is.True);
+            Assert.That(result, Is.TypeOf<UnauthorizedObjectResult>());
+            Assert.That(_context.Users.Single().PasswordHash, Is.EqualTo(hash));
         }
 
         [Test]
@@ -463,6 +466,24 @@ namespace spllitzy_dotnet_tests
             {
                 Assert.That(html, Does.Not.Contain("<i>x</i>"));
                 Assert.That(html, Does.Contain("&lt;i&gt;x&lt;/i&gt;&quot;"));
+            }
+        }
+
+        [Test]
+        public void GroupInvitation_EncodesTheSignupUrl()
+        {
+            var site = EmailTemplateBase.SiteUrl;
+            try
+            {
+                EmailTemplateBase.SiteUrl = "https://x.in/?a=1&b=\"<i>";
+                var html = new GroupInvitationTemplate().Build("Ann", "Trip");
+
+                Assert.That(html, Does.Not.Contain(EmailTemplateBase.SiteUrl));
+                Assert.That(html, Does.Contain(">https://x.in/?a=1&amp;b=&quot;&lt;i&gt;</a>"));
+            }
+            finally
+            {
+                EmailTemplateBase.SiteUrl = site;
             }
         }
 

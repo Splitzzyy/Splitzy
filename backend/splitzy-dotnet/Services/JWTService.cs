@@ -141,10 +141,8 @@ namespace splitzy_dotnet.Services
                 principal.FindFirst(ResetStampClaim)?.Value);
         }
 
-        // ponytail: links emailed before the stamp existed carry no stamp; they keep working (as before) until
-        // they expire after OtpJwt:ExpiryMinutes, so a deploy breaks no link. Only this server can sign tokens.
         public bool IsPasswordStampCurrent(PasswordResetClaims claims, string? currentPasswordHash) =>
-            claims.PasswordStamp == null ||
+            claims.PasswordStamp != null &&
             CryptographicOperations.FixedTimeEquals(
                 Encoding.UTF8.GetBytes(claims.PasswordStamp),
                 Encoding.UTF8.GetBytes(PasswordStamp(currentPasswordHash)));

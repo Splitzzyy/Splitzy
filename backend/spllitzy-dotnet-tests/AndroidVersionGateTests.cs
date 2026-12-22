@@ -197,14 +197,14 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
-        public async Task BlockLog_StripsLineBreaksFromClientValues()
+        public async Task BlockLog_IsDebugOnly_AndStripsLineBreaksFromClientValues()
         {
             // CodeQL cs/log-forging: the header and path are client-controlled; a line break would forge a log entry
             var recorder = new WarningRecorder();
             var builder = WebApplication.CreateBuilder();
             builder.WebHost.UseTestServer();
             builder.Configuration[AndroidVersionGate.ConfigKey] = "19";
-            builder.Logging.AddProvider(recorder);
+            builder.Logging.AddProvider(recorder).AddFilter<WarningRecorder>(null, LogLevel.Debug);
             await using var app = builder.Build();
 
             app.UseAndroidVersionGate();
@@ -214,7 +214,7 @@ namespace spllitzy_dotnet_tests
             request.Headers.TryAddWithoutValidation(AndroidVersionGate.Header, "1\r\nFAKE");
 
             Assert.That((int)(await client.SendAsync(request)).StatusCode, Is.EqualTo(StatusCodes.Status426UpgradeRequired));
-            var line = recorder.Infos.Single(i => i.StartsWith("Blocked Android"));
+            var line = recorder.Debugs.Single(i => i.StartsWith("Blocked Android"));
             Assert.That(line, Does.Not.Contain("\r").And.Not.Contain("\n"));
             Assert.That(line, Does.Contain("versionCode 1FAKE below"));
         }
@@ -228,14 +228,14 @@ namespace spllitzy_dotnet_tests
         private sealed class WarningRecorder : ILoggerProvider, ILogger
         {
             public readonly List<string> Warnings = new();
-            public readonly List<string> Infos = new();
+            public readonly List<string> Debugs = new();
             public ILogger CreateLogger(string categoryName) => this;
             public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
             public bool IsEnabled(LogLevel logLevel) => true;
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
             {
                 if (logLevel == LogLevel.Warning) lock (Warnings) Warnings.Add(formatter(state, exception));
-                if (logLevel == LogLevel.Information) lock (Infos) Infos.Add(formatter(state, exception));
+                if (logLevel == LogLevel.Debug) lock (Debugs) Debugs.Add(formatter(state, exception));
             }
             public void Dispose() { }
         }
