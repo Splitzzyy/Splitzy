@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Observable, timer, Subscription, BehaviorSubject } from 'rxjs';
-import { switchMap, catchError, tap, finalize, shareReplay } from 'rxjs/operators';
+import { switchMap, catchError, filter, tap, finalize, shareReplay } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
 import { JwtDecoderService } from './jwt-decoder.service';
 import { TokenStorageService } from './token-storage.service';
@@ -53,6 +53,7 @@ export class TokenRefreshService {
         // First refresh after calculated interval, then every REFRESH_BEFORE_EXPIRY
         this.refreshSubscription = timer(refreshIn, this.REFRESH_BEFORE_EXPIRY)
             .pipe(
+                filter(() => navigator.onLine), // offline: try again at the next tick
                 switchMap(() => this.sharedRefresh()),
                 catchError(error => {
                     console.error('Token refresh failed:', error);
@@ -176,6 +177,12 @@ export class TokenRefreshService {
                 if (error instanceof HttpErrorResponse && error.status === 401) {
                     console.error('Refresh token invalid or expired');
                     this.performLogout('Refresh token expired or invalid');
+                    throw error;
+                }
+
+                // Offline says nothing about the session: keep it, the next request or tick refreshes
+                if (!navigator.onLine) {
+                    this.retryCount = 0;
                     throw error;
                 }
 

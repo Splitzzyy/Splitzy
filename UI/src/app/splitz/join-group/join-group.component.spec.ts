@@ -122,7 +122,7 @@ describe('JoinGroupComponent', () => {
     expect(text()).toContain('Trip');
   });
 
-  it('does not queue anything while offline', () => {
+  it('sends nothing while offline', () => {
     spyOnProperty(navigator, 'onLine').and.returnValue(false);
     open();
     expect(text()).toContain('Try again');

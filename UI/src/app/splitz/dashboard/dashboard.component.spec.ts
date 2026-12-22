@@ -1,10 +1,13 @@
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 
 import { throwError } from 'rxjs';
 import { SplitzService } from '../services/splitz.service';
+import { environment } from '../../../environments/environment';
+import { ExpenseModalComponent } from './expense-modal/expense-modal.component';
 import { DashboardComponent } from './dashboard.component';
 
 describe('DashboardComponent', () => {
@@ -25,6 +28,62 @@ describe('DashboardComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  // An expense that cannot be saved (e.g. offline) must keep the form
+  describe('saving an expense', () => {
+    const url = `${environment.apiBaseUrl}${environment.endpoints.EXPENSE}`;
+    let http: HttpTestingController;
+    let show: jasmine.Spy;
+    const refresh = () => {
+      fixture.componentRef.changeDetectorRef.markForCheck();
+      fixture.detectChanges();
+    };
+    const modal = () => fixture.debugElement.query(By.directive(ExpenseModalComponent))?.componentInstance as ExpenseModalComponent;
+    const saveButton = () => ([...fixture.nativeElement.querySelectorAll('app-expense-modal button')] as HTMLButtonElement[])
+      .find(b => b.textContent!.includes('Add Expense'))!;
+
+    beforeEach(() => {
+      http = TestBed.inject(HttpTestingController);
+      show = spyOn(TestBed.inject(SplitzService), 'show');
+      component.showLoader = false;
+      component.userId = 7;
+      component.selectedGroupId = 1;
+      component.addOrEdit = 'Add';
+      component.selectedGroupMembers = [{ memberId: 7, memberName: 'Me' }, { memberId: 8, memberName: 'Bob' }];
+      component.showExpenseModal = true;
+      refresh();
+      modal().description = 'Dinner';
+      modal().amount = 100;
+      modal().paidBy = 7;
+      modal().splitMembers.forEach(m => (m.isSelected = true));
+      refresh();
+    });
+
+    it('offline: shows the error and keeps what was typed', () => {
+      spyOnProperty(navigator, 'onLine').and.returnValue(false);
+      saveButton().click();
+      refresh();
+      http.expectOne(url).error(new ProgressEvent('error'));
+      refresh();
+
+      expect(show.calls.allArgs()).toEqual([['Failed to add expense. Please try again.', 'error']]);
+      expect(modal().description).toBe('Dinner');
+      expect(modal().amount).toBe(100);
+      expect(saveButton().disabled).withContext('can try again').toBeFalse();
+    });
+
+    it('sends it once when the button is pressed twice, and closes when it is saved', () => {
+      saveButton().click();
+      refresh();
+      expect(saveButton().disabled).toBeTrue();
+      saveButton().click();
+      http.expectOne(url).flush({});
+      refresh();
+
+      expect(show.calls.allArgs()).toEqual([['Expense Added Successfully!', 'success']]);
+      expect(modal()).toBeUndefined();
+    });
   });
 
   it('shows why the API refused a reminder', () => {

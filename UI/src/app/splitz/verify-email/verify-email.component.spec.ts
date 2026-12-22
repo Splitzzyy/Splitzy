@@ -60,6 +60,14 @@ describe('VerifyEmailComponent', () => {
     });
   }
 
+  it('shows readable text when the API cannot be reached', () => {
+    TestBed.inject(ActivatedRoute).queryParams = of({ token: 'abc' });
+    spyOn(TestBed.inject(Router), 'navigate');
+    component.ngOnInit();
+    TestBed.inject(HttpTestingController).expectOne(`${environment.apiBaseUrl}${environment.endpoints.VERIFY_EMAIL}`).error(new ProgressEvent('error'));
+    expect(component.errorMessage).toBe('Could not verify your email. Please try again.');
+  });
+
   it('posts the token of the link in the body, not in the URL', () => {
     TestBed.inject(ActivatedRoute).queryParams = of({ token: 'abc' });
     spyOn(TestBed.inject(Router), 'navigate');

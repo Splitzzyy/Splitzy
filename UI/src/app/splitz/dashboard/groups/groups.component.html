@@ -823,7 +823,7 @@
 
 <!-- Modals -->
 @if (showExpenseModal) {
-<app-expense-modal [groupId]="groupId" [expenseId]="expenseId" [members]="members" [addOrEdit]="addOrEdit"
+<app-expense-modal [groupId]="groupId" [expenseId]="expenseId" [members]="members" [addOrEdit]="addOrEdit" [saving]="savingExpense"
   (close)="closeExpenseModal()" (save)="handleExpenseSave($event)"
   (edit)="handleExpenseEdit($event)"></app-expense-modal>
 }

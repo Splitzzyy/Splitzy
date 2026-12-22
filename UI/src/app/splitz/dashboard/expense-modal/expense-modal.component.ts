@@ -20,6 +20,8 @@ export class ExpenseModalComponent implements OnInit {
   @Input() currentUserId!: number;
   @Input() addOrEdit: 'Add' | 'Edit' | null = null;
   @Input() expenseId: number | null = null;
+  /** The parent is saving; it closes the form once that worked, so a failure keeps what was typed. */
+  @Input() saving = false;
   @Output() close = new EventEmitter<void>();
   @Output() save = new EventEmitter<any>();
   @Output() edit = new EventEmitter<any>();
@@ -271,7 +273,7 @@ export class ExpenseModalComponent implements OnInit {
   }
 
   saveExpense() {
-    if (!this.isValid()) return;
+    if (this.saving || !this.isValid()) return;
 
     // Always sent: the API refuses (409) an edit without payments of an expense that has several payers
     const payments = this.multiplePayers
@@ -299,8 +301,6 @@ export class ExpenseModalComponent implements OnInit {
     } else {
       this.edit.emit({ ...expense, expenseId: this.expenseId });
     }
-
-    this.closeModal();
   }
 
   closeModal() {

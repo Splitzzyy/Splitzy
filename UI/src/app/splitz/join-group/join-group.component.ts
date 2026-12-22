@@ -74,7 +74,6 @@ export class JoinGroupComponent implements OnInit {
     this.router.navigate(['/group', this.splitzService.getUserId(), groupId], { replaceUrl: true });
   }
 
-  /** Offline, writes are queued for later (offline.interceptor); joining must happen now or not at all. */
   private offline(): boolean {
     if (navigator.onLine) return false;
     this.fail(null);

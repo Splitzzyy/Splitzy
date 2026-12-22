@@ -156,11 +156,7 @@ export class MainLayoutComponent implements OnInit {
       next: (response: any) => {
         this.showLoader = false;
         this.closeExpenseModal();
-        if (navigator.onLine) {
-          this.splitzService.show('Expense Added Successfully!', 'success');
-        } else {
-          this.splitzService.show('Expense saved offline. Will sync automatically.', 'info');
-        }
+        this.splitzService.show('Expense Added Successfully!', 'success');
       },
       error: (error: any) => {
         console.error('Error saving expense:', error);

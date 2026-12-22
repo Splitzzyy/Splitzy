@@ -82,6 +82,35 @@ describe('TokenRefreshService', () => {
     expect(storage.clearTokenAndCookies).toHaveBeenCalledTimes(1);
   });
 
+  it('does not log out when the connection is lost during a refresh', async () => {
+    let status: number | undefined;
+    service.refreshTokenManually().subscribe({ error: e => (status = e.status) });
+    const [request] = await sentRequests(http, url);
+    spyOnProperty(navigator, 'onLine').and.returnValue(false);
+    request.error(new ProgressEvent('error'));
+
+    expect(status).toBe(0);
+    expect(storage.clearTokenAndCookies).not.toHaveBeenCalled();
+  });
+
+  it('skips the automatic refresh while offline and does it once back online', async () => {
+    const jwt = TestBed.inject(JwtDecoderService) as jasmine.SpyObj<JwtDecoderService>;
+    jwt.getTimeUntilExpiration.and.returnValue(1);
+    (service as any).REFRESH_BEFORE_EXPIRY = 30; // also the interval of the timer
+    const onLine = spyOnProperty(navigator, 'onLine').and.returnValue(false);
+
+    service.startAutoRefresh();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(pending().length).toBe(0);
+
+    onLine.and.returnValue(true);
+    const [request] = await sentRequests(http, url);
+    service.stopAutoRefresh();
+    request.flush({ accessToken: 'new' });
+    expect(token).toBe('new');
+    expect(storage.clearTokenAndCookies).not.toHaveBeenCalled();
+  });
+
   it('waits for another tab and reuses the token it stored, without sending the cookie', async () => {
     let otherTabDone!: () => void;
     let otherTabHolds = false;

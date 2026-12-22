@@ -63,8 +63,10 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
             return throwError(() => error);
           }),
           catchError(refreshError => {
-            console.error('Token refresh failed, logout triggered');
-            splitzService.logout();
+            if (navigator.onLine) {
+              console.error('Token refresh failed, logout triggered');
+              splitzService.logout();
+            }
             return throwError(() => refreshError);
           }),
         );

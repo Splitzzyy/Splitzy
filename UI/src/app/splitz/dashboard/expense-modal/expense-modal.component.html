@@ -276,7 +276,7 @@
           class="flex-1 py-3.5 px-6 rounded-xl font-semibold text-base cursor-pointer transition-all duration-200 border-none flex items-center justify-center gap-2 bg-zinc-100 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 hover:-translate-y-[1px]">
           Cancel
         </button>
-        <button (click)="saveExpense()" [disabled]="!isValid()"
+        <button (click)="saveExpense()" [disabled]="saving || !isValid()"
           class="flex-1 py-3.5 px-6 rounded-xl font-semibold text-base cursor-pointer transition-all duration-200 border-none flex items-center justify-center gap-2 bg-gradient-to-br from-orange-500 to-orange-600 text-white shadow-[0_4px_6px_-1px_rgba(249,115,22,0.3)] hover:not(:disabled):-translate-y-[2px] hover:not(:disabled):shadow-[0_6px_12px_-1px_rgba(249,115,22,0.4)] disabled:opacity-50 disabled:cursor-not-allowed">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>

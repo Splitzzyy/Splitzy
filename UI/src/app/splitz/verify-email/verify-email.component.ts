@@ -5,6 +5,7 @@ import { LoaderComponent } from '../loader/loader.component';
 import { SplitzService } from '../services/splitz.service';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
+import { apiErrorMessage } from '../utils/api-error.util';
 
 @Component({
   selector: 'app-verify-email',
@@ -57,7 +58,7 @@ export class VerifyEmailComponent implements OnInit, OnDestroy {
           }, error: (error) => {
             this.showLoader = false;
             this.isLoading = false;
-            this.errorMessage = error.error;
+            this.errorMessage = apiErrorMessage(error, 'Could not verify your email. Please try again.');
             console.error('Verifiy Email Failed with error:', error);
             this.router.navigate(['/login']);
           }

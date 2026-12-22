@@ -57,4 +57,16 @@ describe('authInterceptor', () => {
     expect(results).toEqual(['a', 'b']);
     expect(splitz.logout).not.toHaveBeenCalled();
   });
+
+  it('stays signed in when the connection is lost while refreshing after a 401', async () => {
+    let failed = false;
+    client.post('/api/a', {}).subscribe({ error: () => (failed = true) });
+    http.expectOne('/api/a').flush('expired', { status: 401, statusText: 'Unauthorized' });
+    const [refresh] = await sentRequests(http, refreshUrl);
+    spyOnProperty(navigator, 'onLine').and.returnValue(false);
+    refresh.error(new ProgressEvent('error'));
+
+    expect(failed).toBeTrue();
+    expect(splitz.logout).not.toHaveBeenCalled();
+  });
 });

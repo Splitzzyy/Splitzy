@@ -293,7 +293,7 @@
 }
 
 @if (showExpenseModal) {
-<app-expense-modal [groupId]="selectedGroupId!" [members]="selectedGroupMembers" [addOrEdit]="addOrEdit"
+<app-expense-modal [groupId]="selectedGroupId!" [members]="selectedGroupMembers" [addOrEdit]="addOrEdit" [saving]="savingExpense"
   [currentUserId]="userId!" (close)="closeExpenseModal()" (save)="onExpenseSaved($event)">
 </app-expense-modal>
 }
