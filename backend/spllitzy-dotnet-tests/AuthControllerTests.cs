@@ -243,6 +243,7 @@ namespace spllitzy_dotnet_tests
             Assert.That(user.PasswordHash, Is.Not.Null);
             Assert.That(HashingService.IsPasswordHash(user.PasswordHash), Is.False);
             Assert.That(HashingService.IsPasswordHash(null), Is.False);
+            Assert.That(HashingService.IsPasswordHash(""), Is.False);
             Assert.That(HashingService.IsPasswordHash(HashingService.HashPassword("x")), Is.True);
             Assert.That(HashingService.IsPasswordHash(Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData("x"u8))), Is.True, "legacy hash");
             Assert.That(HashingService.VerifyPassword(user.PasswordHash!, user.PasswordHash!, out _), Is.False);

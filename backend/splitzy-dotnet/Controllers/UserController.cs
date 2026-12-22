@@ -225,8 +225,7 @@ namespace splitzy_dotnet.Controllers
 
                 // Groups before the user, as everywhere, and in one order, so two deletions can't wait for each other
                 var locked = await GroupIdsAsync(userId);
-                foreach (var groupId in locked)
-                    await _context.LockGroupAsync(groupId);
+                await _context.LockGroupsAsync(locked);
                 await _context.LockUserForDeletionAsync(userId);
 
                 if (!await _context.Users.AnyAsync(u => u.UserId == userId && u.IsRegistered && u.PasswordHash == user.PasswordHash))
@@ -262,13 +261,12 @@ namespace splitzy_dotnet.Controllers
             return Conflict(new { Success = false, Message = "Your groups are changing right now. Please try again.", Groups = Array.Empty<object>() });
         }
 
-        /// <summary>Every group that a deletion of the user changes, in the order to lock them.</summary>
+        /// <summary>Every group that a deletion of the user changes.</summary>
         private Task<List<int>> GroupIdsAsync(int userId) =>
             _context.Groups
                 .Where(g => g.CreatedByUserId == userId || g.GroupMembers.Any(gm => gm.UserId == userId)
                     || _context.GroupBalances.Any(b => b.GroupId == g.GroupId && b.UserId == userId))
                 .Select(g => g.GroupId)
-                .Order()
                 .ToListAsync();
 
         /// <summary>
@@ -314,10 +312,12 @@ namespace splitzy_dotnet.Controllers
             await _context.NotificationSettings.Where(s => s.UserId == userId).ExecuteDeleteAsync();
             await _context.EmailVerifications.Where(v => v.UserId == userId).ExecuteDeleteAsync();
             await _context.IdempotencyKeys.Where(k => k.UserId == userId).ExecuteDeleteAsync();
-            await _context.GroupInvites.Where(i => i.Email == user.Email).ExecuteDeleteAsync();
+            var anyCase = Helper.NormalizeEmail(user.Email); // rows from before emails were stored in lowercase
+            await _context.GroupInvites.Where(i => i.Email.ToLower() == anyCase).ExecuteDeleteAsync();
 
             // Name and email in the stored answers of people who added this user to a group. Changed, not deleted: without
-            // its row, a retry would run again.
+            // its row, a retry would run again. The whole table: it holds about a day (RefreshTokenCleanupService), and a row
+            // past its retention still has the name until it is cleaned up.
             var email = JsonSerializer.Serialize(user.Email);
             var person = $"(\"userId\":{userId},\"name\":)\"([^\"\\\\]|\\\\.)*\"";
             var deletedPerson = $"\\1{JsonSerializer.Serialize(Models.User.DeletedName)}";

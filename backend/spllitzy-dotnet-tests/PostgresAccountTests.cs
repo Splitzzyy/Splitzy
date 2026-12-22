@@ -94,6 +94,15 @@ namespace spllitzy_dotnet_tests
 
         private static string LockOf(int user) => $"SELECT 1 FROM users WHERE user_id = {user} FOR UPDATE";
 
+        [TestCase("user:5", 5)]
+        [TestCase("user: 5", null)]
+        [TestCase("user:+5", null)]
+        [TestCase("user:-1", null)]
+        [TestCase("user:0", null)]
+        [TestCase("Cara", null)]
+        public void RemovedUserId_ReadsOnlyWhatRemovedUserWrites(string description, int? id) =>
+            Assert.That(ActivityLog.RemovedUserId(description), Is.EqualTo(id));
+
         // ---------- profile ----------
 
         [Test]
@@ -407,8 +416,8 @@ namespace spllitzy_dotnet_tests
             var ann = await AddAccountAsync("Ann");
             var cara = await AddAccountAsync("Cara \"C\" O'Neil");
             await using (var rename = NewContext()) // plus and quotes are escaped in stored JSON
-                await rename.Users.Where(u => u.UserId == cara.UserId).ExecuteUpdateAsync(u => u.SetProperty(x => x.Email, x => "c+" + x.UserId + "@x.in"));
-            var email = $"c+{cara.UserId}@x.in";
+                await rename.Users.Where(u => u.UserId == cara.UserId).ExecuteUpdateAsync(u => u.SetProperty(x => x.Email, x => "C+" + x.UserId + "@x.in"));
+            var email = $"C+{cara.UserId}@x.in"; // capital: written by something other than the app
 
             async Task<string> SendAs(User user, HttpMethod method, string path, object? body, string? key = null)
             {
@@ -435,6 +444,9 @@ namespace spllitzy_dotnet_tests
                     new ActivityLog { GroupId = group, UserId = ann.UserId, ActionType = "RemoveMember", Description = "Cara Renamed" }, // an older API
                     new ActivityLog { GroupId = await AddGroupAsync(null, ann.UserId), UserId = ann.UserId, ActionType = "RemoveMember", Description = "Cara Renamed" }, // a namesake
                     new GroupInvite { GroupId = group, Email = email },
+                    new GroupInvite { GroupId = group, Email = email.ToLower() },
+                    // Older than IdempotentAttribute.Retention, but there until the next cleanup
+                    new IdempotencyKey { UserId = ann.UserId, Key = "old", RequestHash = "", ResponseBody = $"{{\"email\":\"{email.Replace("+", "\\u002B")}\"}}", CreatedAt = DateTime.UtcNow.AddHours(-30) },
                     new EmailVerification { UserId = cara.UserId, Token = Guid.NewGuid().ToString(), IsUsed = true, ExpiresAt = DateTime.UtcNow },
                     new NotificationSettings { UserId = cara.UserId },
                     new PushDevice { UserId = cara.UserId, InstallationId = Guid.NewGuid(), Token = Guid.NewGuid().ToString() },
@@ -454,7 +466,8 @@ namespace spllitzy_dotnet_tests
             Assert.That(await check.EmailVerifications.AnyAsync(v => v.UserId == cara.UserId), Is.False);
             Assert.That(await check.NotificationSettings.AnyAsync(s => s.UserId == cara.UserId), Is.False);
             Assert.That(await check.IdempotencyKeys.AnyAsync(k => k.UserId == cara.UserId), Is.False);
-            Assert.That(await check.GroupInvites.AnyAsync(i => i.Email == email), Is.False);
+            Assert.That(await check.GroupInvites.AnyAsync(i => i.GroupId == group), Is.False);
+            Assert.That((await check.IdempotencyKeys.SingleAsync(k => k.UserId == ann.UserId && k.Key == "old")).ResponseBody, Does.Not.Contain("x.in"));
             Assert.That(await check.ActivityLogs.CountAsync(a => a.Description == "Cara Renamed"), Is.EqualTo(1), "only the namesake's");
             var replayed = await SendAs(ann, HttpMethod.Post, "/api/Group/CreateGroup", create, "create");
             Assert.That(replayed, Does.Contain($"\"userId\":{cara.UserId},\"name\":\"Deleted user\",\"email\":\"deleted-{cara.UserId}@deleted.invalid\"").And.Contain("\"name\":\"Ann\""));
@@ -561,6 +574,54 @@ namespace spllitzy_dotnet_tests
             await using var check = NewContext();
             var member = await check.GroupMembers.Include(m => m.User).SingleAsync(m => m.GroupId == group && m.UserId != dan.UserId);
             Assert.That((member.UserId == cara.UserId, member.User.Email, member.User.IsRegistered), Is.EqualTo((false, cara.Email, false)));
+        }
+
+        [Test]
+        public async Task InvitingAnEmail_ThatKeepsDisappearing_AddsNobody()
+        {
+            var dan = await AddAccountAsync("Dan");
+            var group = await AddGroupAsync(dan.UserId, dan.UserId);
+            var id = Guid.NewGuid().ToString("N");
+            string[] emails = [$"gone-{id}@x.in", $"other-{id}@x.in"];
+            await using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(_db)
+                .AddInterceptors(new DisappearingUser(NewContext, emails[0])).Options);
+
+            var added = await Groups(db, dan.UserId).AddUsersToGroup(group, new AddUsersToGroupRequest { UserEmails = [.. emails] });
+            var created = await Groups(db, dan.UserId).CreateGroup(new GroupDTO.CreateGroupRequest { GroupName = "G", UserEmails = [.. emails] });
+
+            foreach (var result in new[] { added, created })
+                Assert.That((Status(result), (result as ObjectResult)?.Value), Is.EqualTo((409, "Someone you are adding is changing their account right now. Please try again.")));
+            await using var check = NewContext();
+            Assert.That(await check.GroupMembers.CountAsync(m => m.GroupId == group), Is.EqualTo(1));
+            Assert.That(await check.Groups.CountAsync(g => g.CreatedByUserId == dan.UserId), Is.EqualTo(1));
+            Assert.That(await check.Users.AnyAsync(u => u.Email == emails[1]), Is.False, "nothing is half saved");
+        }
+
+        /// <summary>Someone signs up with the email before each insert, and deletes the account before the select after it.</summary>
+        private sealed class DisappearingUser(Func<SplitzyContext> context, string email) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+        {
+            public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(System.Data.Common.DbCommand command,
+                Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default)
+            {
+                if (command.CommandText.Contains("INSERT INTO users"))
+                {
+                    await using var db = context();
+                    db.Add(TestHelper.CreateTestUser(email, "Gone"));
+                    await db.SaveChangesAsync(cancellationToken);
+                }
+                return result;
+            }
+
+            public override async ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(System.Data.Common.DbCommand command,
+                Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+            {
+                if (command.CommandText.Contains("lower(email)"))
+                {
+                    await using var db = context();
+                    await db.Users.Where(u => u.Email == email).ExecuteUpdateAsync(u => u.SetProperty(x => x.Email, x => "gone-" + x.UserId + "@deleted.invalid"), cancellationToken);
+                }
+                return result;
+            }
         }
 
         [Test]

@@ -167,6 +167,8 @@ namespace splitzy_dotnet.Controllers
 
         private static readonly string TooManyEmails = $"At most {MaxInviteEmailsPerRequest} emails can be added at once";
 
+        private const string AccountChanging = "Someone you are adding is changing their account right now. Please try again.";
+
         /// <summary>Non-blank emails, normalized, without duplicates.</summary>
         private static List<string> NormalizeEmails(IEnumerable<string>? emails) =>
             emails?
@@ -183,9 +185,9 @@ namespace splitzy_dotnet.Controllers
 
         /// <summary>
         /// Returns users for the given normalized emails, creating placeholder users for unknown ones.
-        /// Call inside the request's transaction.
+        /// Call inside the request's transaction. Null when an account keeps being deleted meanwhile: answer AccountChanging.
         /// </summary>
-        private async Task<List<User>> ResolveOrCreateUsersAsync(List<string> normalizedEmails)
+        private async Task<List<User>?> ResolveOrCreateUsersAsync(List<string> normalizedEmails)
         {
             if (_context.Database.IsRelational())
             {
@@ -194,7 +196,7 @@ namespace splitzy_dotnet.Controllers
                 // two unique indexes, users_email_key and users_email_lower_key, and either can report the conflict.
                 // Sorted so concurrent multi-email invites take the unique-key locks in the same order.
                 var sortedEmails = normalizedEmails.Order(StringComparer.Ordinal).ToArray();
-                for (var attempt = 1; ; attempt++)
+                for (var attempt = 1; attempt <= 3; attempt++)
                 {
                     await _context.Database.ExecuteSqlInterpolatedAsync($@"
                         INSERT INTO users (name, email, password_hash, is_registered, is_email_verified, created_at)
@@ -209,9 +211,10 @@ namespace splitzy_dotnet.Controllers
                     var found = await _context.Users.FromSqlInterpolated($@"
                         SELECT * FROM users WHERE email = ANY({sortedEmails}) OR lower(email) = ANY({sortedEmails})
                         ORDER BY user_id FOR KEY SHARE").ToListAsync();
-                    if (found.Count >= sortedEmails.Length || attempt == 3)
+                    if (found.Count >= sortedEmails.Length)
                         return found;
                 }
+                return null;
             }
 
             // In-memory provider (tests): add unsaved placeholders
@@ -401,7 +404,9 @@ namespace splitzy_dotnet.Controllers
                 _context.Groups.Add(group);
 
                 // Unknown emails become placeholder users so they can be part of expenses right away
-                var members = (await ResolveOrCreateUsersAsync(requestedEmails))
+                if (await ResolveOrCreateUsersAsync(requestedEmails) is not { } users)
+                    return Conflict(AccountChanging);
+                var members = users
                     .Where(u => u != creator)
                     .Prepend(creator)
                     .ToList();
@@ -693,7 +698,9 @@ namespace splitzy_dotnet.Controllers
                         return BadRequest($"A group can have at most {Group.MaxMembers} members.");
 
                     // Unknown emails become placeholder users
-                    var newUsers = (await ResolveOrCreateUsersAsync(requestedEmails))
+                    if (await ResolveOrCreateUsersAsync(requestedEmails) is not { } users)
+                        return Conflict(AccountChanging);
+                    var newUsers = users
                         .Where(u => existingMembers.All(m => m.UserId != u.UserId))
                         .ToList();
 

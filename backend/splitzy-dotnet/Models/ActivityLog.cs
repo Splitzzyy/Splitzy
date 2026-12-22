@@ -1,4 +1,6 @@
-﻿namespace splitzy_dotnet.Models;
+﻿using System.Globalization;
+
+namespace splitzy_dotnet.Models;
 
 public partial class ActivityLog
 {
@@ -21,7 +23,8 @@ public partial class ActivityLog
     public static string RemovedUser(int userId) => $"{RemovedUserPrefix}{userId}";
 
     public static int? RemovedUserId(string? description) =>
-        description?.StartsWith(RemovedUserPrefix) == true && int.TryParse(description[RemovedUserPrefix.Length..], out var id) ? id : null;
+        description?.StartsWith(RemovedUserPrefix) == true && int.TryParse(description[RemovedUserPrefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+            && id > 0 ? id : null;
 
     private const string RemovedUserPrefix = "user:";
 

@@ -24,7 +24,7 @@ namespace splitzy_dotnet.Services
         public static string NewNoPassword() => Guid.NewGuid().ToString();
 
         /// <summary>Whether the account has a password: hashes are base64, a <see cref="NewNoPassword"/> never is ('-').</summary>
-        public static bool IsPasswordHash(string? stored) => stored != null && Convert.TryFromBase64String(stored, new byte[stored.Length], out _);
+        public static bool IsPasswordHash(string? stored) => !string.IsNullOrEmpty(stored) && Convert.TryFromBase64String(stored, new byte[stored.Length], out _);
 
         public static string HashPassword(string password) => Hasher.HashPassword(NoUser, password);
 
