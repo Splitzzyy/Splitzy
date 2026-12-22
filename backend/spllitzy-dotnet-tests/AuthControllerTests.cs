@@ -235,13 +235,16 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
-        public async Task UpsertGoogleUser_StoresARealPasswordHash_ThatNoPasswordMatches()
+        public async Task UpsertGoogleUser_StoresNoPassword_AndNoPasswordMatches()
         {
             var user = await _controller.UpsertGoogleUserAsync("new@example.com", "New");
 
-            // A PasswordHasher (v3, PBKDF2) hash of a random secret, not a bare Guid
-            Assert.That(Guid.TryParse(user.PasswordHash, out _), Is.False);
-            Assert.That(Convert.FromBase64String(user.PasswordHash!)[0], Is.EqualTo(0x01));
+            // Recognisable, so the profile can say hasPassword: false; not null, so a reset link can set a password
+            Assert.That(user.PasswordHash, Is.Not.Null);
+            Assert.That(HashingService.IsPasswordHash(user.PasswordHash), Is.False);
+            Assert.That(HashingService.IsPasswordHash(null), Is.False);
+            Assert.That(HashingService.IsPasswordHash(HashingService.HashPassword("x")), Is.True);
+            Assert.That(HashingService.IsPasswordHash(Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData("x"u8))), Is.True, "legacy hash");
             Assert.That(HashingService.VerifyPassword(user.PasswordHash!, user.PasswordHash!, out _), Is.False);
             Assert.That(HashingService.VerifyPassword("", user.PasswordHash!, out _), Is.False);
         }

@@ -14,7 +14,7 @@
         public DateTime ExpiresAt { get; set; }
 
         /// <summary>
-        /// True only for a token Refresh rotated; presenting it again is treated as theft. Every other way a session
+        /// True only for a token exchanged for a new one, by Refresh or a password change; presenting it again is treated as theft. Every other way a session
         /// ends (logout, password reset, the reuse sweep, any future "log out everywhere") must delete the row instead,
         /// or reuse detection would sweep the user's other devices.
         /// </summary>
