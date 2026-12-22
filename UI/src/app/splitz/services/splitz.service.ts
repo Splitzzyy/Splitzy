@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
-import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay } from 'rxjs';
+import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AddMembersRequest, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastType } from '../splitz.model';
 import { Idempotent } from '../utils/idempotency.util';
@@ -248,9 +248,11 @@ export class SplitzService {
     return this.http.put<Profile>(`${this.USER_API}/me`, { name });
   }
 
-  /** Ends every other session; the answer holds a new one for this browser. */
+  /** Ends every other session; the answer holds a new one for this browser, stored here. */
   changePassword(currentPassword: string, newPassword: string): Observable<LoginResponse> {
-    return this.http.post<LoginResponse>(`${this.USER_API}/change-password`, { currentPassword, newPassword });
+    return this.tokenRefreshService.replaceSession(
+      this.http.post<LoginResponse>(`${this.USER_API}/change-password`, { currentPassword, newPassword })
+        .pipe(tap(session => this.setToken(session.data.token))));
   }
 
   deleteAccount(confirmation: { password: string } | { confirmEmail: string }): Observable<any> {

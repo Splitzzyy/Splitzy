@@ -14,6 +14,7 @@ describe('apiErrorMessage', () => {
     expect(apiErrorMessage({ error: null }, 'Failed')).toBe('Failed');
     expect(apiErrorMessage({ error: '  ' }, 'Failed')).toBe('Failed');
     expect(apiErrorMessage({ error: { title: 'Bad Request' } }, 'Failed')).toBe('Failed');
+    expect(apiErrorMessage({ error: '<html><h1>502 Bad Gateway</h1></html>' }, 'Failed')).toBe('Failed');
     expect(apiErrorMessage(undefined, 'Failed')).toBe('Failed');
   });
 });

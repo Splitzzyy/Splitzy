@@ -71,8 +71,7 @@ export class ProfileComponent implements OnInit {
 
   changePassword(): void {
     const { currentPassword, newPassword } = this.passwordForm.getRawValue();
-    this.send(this.passwordForm, () => this.splitzService.changePassword(currentPassword, newPassword), session => {
-      this.splitzService.setToken(session.data.token);
+    this.send(this.passwordForm, () => this.splitzService.changePassword(currentPassword, newPassword), () => {
       this.passwordForm.reset();
       this.showPasswords = false;
       this.splitzService.show('Password changed. Your other devices are signed out.', 'success', 5000);

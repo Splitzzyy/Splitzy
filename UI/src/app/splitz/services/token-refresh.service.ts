@@ -1,6 +1,6 @@
-import { Injectable, Injector, inject } from '@angular/core';
+import { Injectable, Injector, NgZone, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { EMPTY, fromEvent, merge, Observable, timer, Subscription } from 'rxjs';
+import { defer, EMPTY, fromEvent, merge, Observable, of, throwError, timer, Subscription } from 'rxjs';
 import { switchMap, catchError, filter, tap, finalize, shareReplay } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
 import { JwtDecoderService } from './jwt-decoder.service';
@@ -21,6 +21,7 @@ export class TokenRefreshService {
     private readonly jwtDecoder = inject(JwtDecoderService);
     private readonly tokenStorage = inject(TokenStorageService);
     private readonly injector = inject(Injector); // SplitzService injects this service, so it is looked up when needed
+    private readonly zone = inject(NgZone);
 
     constructor(private http: HttpClient) { }
 
@@ -115,31 +116,50 @@ export class TokenRefreshService {
      * stored meanwhile instead of sending the cookie that tab has just rotated.
      */
     private refreshAcrossTabs(rejectedToken?: string | null): Observable<any> {
+        const tokenBefore = rejectedToken ?? this.tokenStorage.getToken();
+        return this.withLock(() => {
+            const current = this.tokenStorage.getToken();
+            return current && current !== tokenBefore
+                && !this.jwtDecoder.isTokenExpired(current, this.REFRESH_BEFORE_EXPIRY / 1000)
+                ? of({ accessToken: current })
+                : this.performTokenRefresh();
+        });
+    }
+
+    /**
+     * Sends a request that ends the current session and answers with a new one; the caller stores its token in the
+     * request's pipe. It takes the lock, so no refresh sends the old cookie meanwhile, and one that waited reuses the
+     * new token. The interceptor leaves a 401 of this request alone (its refresh would wait for this very lock): the
+     * expired access token is renewed here, once.
+     */
+    replaceSession<T>(request: Observable<T>): Observable<T> {
+        return this.withLock(() => request.pipe(
+            catchError(error => error.status === 401
+                ? this.performTokenRefresh().pipe(switchMap(() => request))
+                : throwError(() => error))
+        ));
+    }
+
+    /** Runs the work while no other tab, and nothing else in this one, holds the lock. */
+    private withLock<T>(work: () => Observable<T>): Observable<T> {
         const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
         if (!locks) {
-            return this.performTokenRefresh();
+            return defer(work);
         }
 
-        const tokenBefore = rejectedToken ?? this.tokenStorage.getToken();
-        return new Observable<any>(subscriber => {
+        return new Observable<T>(subscriber => {
             let release!: () => void;
             const held = new Promise<void>(resolve => (release = resolve));
             let inner: Subscription | undefined;
 
-            locks.request('splitzy-token-refresh', () => {
+            // The browser calls back outside the Angular zone, where an answer would not update the page
+            locks.request('splitzy-token-refresh', () => this.zone.run(() => {
                 if (subscriber.closed) {
                     return;
                 }
-                const current = this.tokenStorage.getToken();
-                if (current && current !== tokenBefore
-                    && !this.jwtDecoder.isTokenExpired(current, this.REFRESH_BEFORE_EXPIRY / 1000)) {
-                    subscriber.next({ accessToken: current });
-                    subscriber.complete();
-                    return;
-                }
-                inner = this.performTokenRefresh().subscribe(subscriber);
+                inner = work().subscribe(subscriber);
                 return held;
-            });
+            }));
 
             return () => {
                 inner?.unsubscribe();

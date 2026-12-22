@@ -7,6 +7,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { environment } from '../../../environments/environment';
 import { routes } from '../../app.routes';
 import { authInterceptor } from '../../interceptors/auth.interceptor';
+import { sentRequests } from '../../testing/http-testing';
 import { renderAtWidth } from '../../testing/render-at-width';
 import { ApiAvailabilityService } from '../services/api-availability.service';
 import { SplitzService } from '../services/splitz.service';
@@ -173,7 +174,8 @@ describe('profile page', () => {
       fill('old-pass', 'new-password');
       submitForm('newPassword');
       expect(button('Saving...').disabled).toBeTrue();
-      const sent = http.expectOne(URL);
+      const [sent, ...more] = await sentRequests(http, URL);
+      expect(more).toEqual([]);
       expect(sent.request.body).toEqual({ currentPassword: 'old-pass', newPassword: 'new-password' });
       sent.flush({ success: true, message: '', data: { id: 7, token: 'new' } });
       refresh();
@@ -189,7 +191,7 @@ describe('profile page', () => {
       await open();
       fill('old-pass', 'new-password');
       await TestBed.inject(Router).navigateByUrl('/recent-activity');
-      http.expectOne(URL).flush({ success: true, message: '', data: { id: 7, token: 'new' } });
+      (await sentRequests(http, URL))[0].flush({ success: true, message: '', data: { id: 7, token: 'new' } });
       expect(localStorage.getItem('token')).toBe('new');
       http.match(() => true);
     });
@@ -197,7 +199,8 @@ describe('profile page', () => {
     it('keeps what was typed and shows the reason of a refusal', async () => {
       await open();
       fill('wrong', 'new-password');
-      refuse(URL, { success: false, message: 'Your current password is wrong.' });
+      (await sentRequests(http, URL))[0].flush({ success: false, message: 'Your current password is wrong.' }, { status: 400, statusText: 'Refused' });
+      refresh();
       expect(alert()).toBe('Your current password is wrong.');
       expect(field('newPassword').value).toBe('new-password');
       expect(localStorage.getItem('token')).toBe('old');
@@ -264,6 +267,7 @@ describe('profile page', () => {
     ] as const) {
       it(`sends ${who}, then signs out and goes to the welcome page with a message`, async () => {
         await open({ ...ANN, hasPassword });
+        const stopRefresh = spyOn(TestBed.inject(TokenRefreshService), 'stopAutoRefresh').and.callThrough();
         confirm(value);
         const sent = http.expectOne(URL);
         expect(sent.request.body).toEqual(body);
@@ -272,6 +276,8 @@ describe('profile page', () => {
         expect(TestBed.inject(Router).url).toBe('/welcome');
         expect(['userId', 'userName', 'token'].map(key => localStorage.getItem(key))).toEqual([null, null, null]);
         expect(show).toHaveBeenCalledOnceWith('Your account was deleted.', 'success', 5000);
+        expect(stopRefresh).toHaveBeenCalled();
+        http.verify(); // no refresh or logout request: the API has ended the session
       });
     }
 
@@ -320,6 +326,38 @@ describe('profile page', () => {
       http.expectOne(URL).error(LOST);
     });
   });
+
+  // Answers without a message: the rate limit's plain text, an ended session's empty body, an unexpected error
+  const FORMS = [
+    { url: 'me', id: 'name', fallback: 'Could not save your name. Please try again.' },
+    { url: 'change-password', id: 'newPassword', fallback: 'Could not change your password. Please try again.' },
+    { url: 'delete-account', id: 'confirmation', fallback: 'Could not delete your account. Please try again.' }
+  ];
+  for (const { url, id, fallback } of FORMS) {
+    for (const [status, body, message] of [
+      [429, 'Too many requests. Please try again later.', 'Too many requests. Please try again later.'],
+      [401, null, fallback],
+      [500, { type: 'about:blank', title: 'An error occurred while processing your request.', status: 500 }, fallback]
+    ] as const) {
+      it(`${url}: a ${status} shows readable text and keeps what was typed`, async () => {
+        await open();
+        if (id === 'confirmation') button('Delete my account').click();
+        for (const other of id === 'newPassword' ? ['currentPassword', 'newPassword', 'repeatPassword'] : [id]) type(other, 'typed-text');
+        submitForm(id);
+        const answer = async () => (await sentRequests(http, `${USER}/${url}`))[0].flush(body, { status, statusText: 'Refused' });
+        await answer();
+        if (status === 401) { // the access token is renewed first, once
+          (await sentRequests(http, `${environment.apiBaseUrl}${environment.endpoints.REFRESH}`))[0].flush({ accessToken: 'renewed' });
+          await answer();
+        }
+        refresh();
+        expect(alert()).toBe(message);
+        expect(field(id).value).toBe('typed-text');
+        expect(field(id).disabled).toBeFalse();
+        expect((TestBed.inject(ApiAvailabilityService) as any).apiStatusSubject.value.isAvailable).toBeTrue();
+      });
+    }
+  }
 
   for (const width of [360, 768, 1280, 1920]) {
     it(`fits a ${width} px window`, async () => {
