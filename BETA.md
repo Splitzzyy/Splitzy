@@ -86,6 +86,7 @@ ASPNETCORE_ENVIRONMENT=Beta
 Postgres__ConnectionString=Host=postgres;Port=5432;Database=splitzy_beta;Username=splitzy_beta;Password=$BETA_DB_PW
 Jwt__Key=$(openssl rand -base64 48)
 OtpJwt__Key=$(openssl rand -base64 48)
+InviteLinks__Key=$(openssl rand -base64 48)
 Google__ClientId=181191664943-7db5glvs01ifeno7o78kotd9ujv910db.apps.googleusercontent.com
 MessagingService__HostName=rabbit-mq
 MessagingService__Port=5672

@@ -31,9 +31,9 @@
               <div class="min-w-0 flex-1">
                 <p class="text-[0.9rem] sm:text-base text-zinc-900 dark:text-zinc-100 leading-relaxed m-0">
                   <span class="font-bold">{{ activity.actor }}</span>
-                  <span class="text-zinc-500 dark:text-zinc-400 font-medium"> {{ activity.action }} "</span>
+                  <span class="text-zinc-500 dark:text-zinc-400 font-medium"> {{ activity.action }} {{ quote(activity) }}</span>
                   <span class="font-bold">{{ activity.expenseName }}</span>
-                  <span class="text-zinc-500 dark:text-zinc-400 font-medium">" in "</span>
+                  <span class="text-zinc-500 dark:text-zinc-400 font-medium">{{ quote(activity) }} in "</span>
                   <span class="font-bold">{{ activity.groupName }}</span>
                   <span class="text-zinc-500 dark:text-zinc-400 font-medium">".</span>
                 </p>

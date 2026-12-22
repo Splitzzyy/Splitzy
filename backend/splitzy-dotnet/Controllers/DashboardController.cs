@@ -248,6 +248,10 @@ namespace splitzy_dotnet.Controllers
                             "AddExpense" => "added",
                             "UpdateExpense" => "updated",
                             "DeleteExpense" => "deleted",
+                            // Shown as: Bob joined "via link" in "Trip"; Ann removed "Bob" in "Trip"
+                            "JoinGroup" => "joined",
+                            "LeaveGroup" => "left",
+                            "RemoveMember" => "removed",
                             _ => log.ActionType.ToLower()
                         },
                         ExpenseName = log.Description ?? "",

@@ -23,6 +23,15 @@ namespace splitzy_dotnet.Extensions
         public int ExpiryMinutes { get; set; }
     }
 
+    public class InviteLinkSettings
+    {
+        /// <summary>
+        /// Secret the tokens of group invite links are made with. Without it they are made with Jwt:Key; changing the
+        /// key in use replaces a group's link the next time a member opens it.
+        /// </summary>
+        public string? Key { get; set; }
+    }
+
     public class EmailSettings
     {
         public string Address { get; set; } = null!;
@@ -89,6 +98,7 @@ namespace splitzy_dotnet.Extensions
         GoogleSettings Google { get; }
         JwtSettings Jwt { get; }
         OtpJwtSettings OtpJwt { get; }
+        InviteLinkSettings InviteLinks { get; }
         EmailSettings Email { get; }
         MessagingSettings Messaging { get; }
         MWSettings MW { get; }
@@ -101,6 +111,7 @@ namespace splitzy_dotnet.Extensions
         public GoogleSettings Google { get; }
         public JwtSettings Jwt { get; }
         public OtpJwtSettings OtpJwt { get; }
+        public InviteLinkSettings InviteLinks { get; }
         public EmailSettings Email { get; }
         public MessagingSettings Messaging { get; }
         public MWSettings MW { get; }
@@ -111,6 +122,7 @@ namespace splitzy_dotnet.Extensions
             IOptions<GoogleSettings> google,
             IOptions<JwtSettings> jwt,
             IOptions<OtpJwtSettings> otpJwt,
+            IOptions<InviteLinkSettings> inviteLinks,
             IOptions<EmailSettings> email,
             IOptions<MessagingSettings> messaging,
             IOptions<MWSettings> mw,
@@ -120,6 +132,7 @@ namespace splitzy_dotnet.Extensions
             Google = google.Value;
             Jwt = jwt.Value;
             OtpJwt = otpJwt.Value;
+            InviteLinks = inviteLinks.Value;
             Email = email.Value;
             Messaging = messaging.Value;
             MW = mw.Value;

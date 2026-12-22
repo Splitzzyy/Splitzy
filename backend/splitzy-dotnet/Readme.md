@@ -46,6 +46,7 @@ cd Splitzy/backend/splitzy-dotnet
    - `Postgres:ConnectionString`
    - `Jwt:Key`, `Jwt:Issuer`, `Jwt:Audience`, `Jwt:ExpiryMinutes`
    - `OtpJwt:Key` (outside Development both keys must be different and at least 32 bytes, or the API does not start)
+   - `InviteLinks:Key` (optional): the secret group invite links are made with, e.g. from `openssl rand -base64 48`. Outside Development it must be at least 32 bytes and differ from the two keys above, or the API does not start. Without it the links are made with `Jwt:Key` and the API logs a warning. Changing the key in use replaces a group's link the next time a member opens it.
    - `MessagingService:*` (RabbitMQ host, port, credentials and queue names)
    - `Email:*` (SMTP sender) and `Google:ClientId`
    - `Push:*` (optional, push notifications to the Android app through Firebase Cloud Messaging): `Push:Enabled` (default `false`), `Push:ProjectId` (Firebase project id) and `Push:CredentialsFile` (path of the Firebase service account key; a secret, mount it). When enabled, startup fails unless the project id is set and the key file exists.
@@ -150,6 +151,18 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
 - **POST** `/api/Group/AddUsersToGroup/{groupId}` – `{ "userEmails": ["..."] }`. Unknown emails are invited as placeholders and listed in `invitedEmails`.
 - **GET** `/api/Group/GetGroupOverview/{groupId}` – expenses, balances, settlements and members.
 - **DELETE** `/api/Group/DeleteGroup/{groupId}` – only when all balances are settled.
+
+Invite links, joining and leaving (#236). Refusals are `{ "success": false, "code", "message" }`; a token that isn't 22 base64url characters gets a plain validation 400.
+
+- **POST** `/api/Group/{groupId}/invite-link` – any member: `{ enabled, url, token, canManage }`. Creates the first link; `enabled: false` after a disable.
+- **POST** `/api/Group/{groupId}/invite-link/reset` – new link, the old one stops working. Creator only (any member if the group has no recorded creator).
+- **DELETE** `/api/Group/{groupId}/invite-link` – turns the link off. Same people as reset.
+- **POST** `/api/Group/join/preview` – `{ "token" }` → `{ groupName, creatorFirstName, memberCount, alreadyMember, groupId }`
+- **POST** `/api/Group/join` – `{ "token" }` → `{ groupId, groupName, alreadyMember }`. At most 100 members per group.
+- **POST** `/api/Group/{groupId}/leave` – only with a settled balance; not the creator, not the last member.
+- **DELETE** `/api/Group/{groupId}/members/{userId}` – creator only, only with a settled balance.
+
+An expense that includes someone who left can't be changed or deleted until they are back in the group.
 
 ### Expense Management
 

@@ -20,6 +20,7 @@ using Moq;
 using Npgsql;
 using splitzy_dotnet.Controllers;
 using splitzy_dotnet.DTO;
+using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using splitzy_dotnet.Services;
 using splitzy_dotnet.Services.Interfaces;
@@ -282,6 +283,365 @@ namespace spllitzy_dotnet_tests
 
             Assert.That(results.Count(r => r is OkObjectResult), Is.EqualTo(1));
             _producer.Verify(p => p.SendMessageAsync(It.IsAny<EmailMessage>()), Times.Once);
+        }
+
+        // ---------- invite links, joining and leaving (#236) ----------
+
+        private static GroupMembershipController Membership(SplitzyContext db, int caller) =>
+            As(new GroupMembershipController(db, NullLogger<GroupMembershipController>.Instance, GroupMembershipTests.Config()), caller);
+
+        private async Task<string> InviteAsync(int group, int member)
+        {
+            await using var db = NewContext();
+            return Token(await Membership(db, member).GetInviteLink(group));
+        }
+
+        private static string Token(IActionResult link) =>
+            JsonSerializer.SerializeToElement(((OkObjectResult)link).Value).GetProperty("Token").GetString()!;
+
+        private async Task<List<int>> AddUsersAsync(int count)
+        {
+            await using var db = NewContext();
+            var users = Enumerable.Range(0, count).Select(i => TestHelper.CreateTestUser($"u{i}-{Guid.NewGuid():N}@x.in", $"U{i}")).ToList();
+            db.AddRange(users);
+            await db.SaveChangesAsync();
+            return [.. users.Select(u => u.UserId)];
+        }
+
+        private static int? Status(IActionResult result) => (result as ObjectResult)?.StatusCode;
+
+        [Test]
+        public async Task JoiningAtOnce_NeverGoesPastTheLimit()
+        {
+            var (group, ann, _) = await SeedGroupAsync();
+            var token = await InviteAsync(group, ann);
+            var filling = await AddUsersAsync(Group.MaxMembers - 4); // with Ann and Bob: two places left
+            await using (var db = NewContext())
+            {
+                db.AddRange(filling.Select(u => new GroupMember { GroupId = group, UserId = u }));
+                await db.SaveChangesAsync();
+            }
+            var joining = await AddUsersAsync(8);
+
+            var results = await AtOnce(8, (db, i) => Membership(db, joining[i]).JoinGroup(new InviteTokenRequest { Token = token }));
+
+            Assert.That(results.Count(r => r is OkObjectResult), Is.EqualTo(2));
+            Assert.That(results.Count(r => Status(r) == 409), Is.EqualTo(6));
+            await using var check = NewContext();
+            Assert.That(await check.GroupMembers.CountAsync(gm => gm.GroupId == group), Is.EqualTo(Group.MaxMembers));
+            Assert.That(await check.GroupInviteLinks.Where(l => l.GroupId == group).Select(l => l.UseCount).SingleAsync(), Is.EqualTo(2));
+        }
+
+        [Test]
+        public async Task JoiningAtOnce_NeverUsesALinkTooOften()
+        {
+            var (group, ann, _) = await SeedGroupAsync();
+            var token = await InviteAsync(group, ann);
+            await using (var db = NewContext())
+                await db.GroupInviteLinks.Where(l => l.GroupId == group).ExecuteUpdateAsync(l => l.SetProperty(x => x.MaxUses, 3));
+            var joining = await AddUsersAsync(8);
+
+            var results = await AtOnce(8, (db, i) => Membership(db, joining[i]).JoinGroup(new InviteTokenRequest { Token = token }));
+
+            Assert.That((results.Count(r => r is OkObjectResult), results.Count(r => Status(r) == 410)), Is.EqualTo((3, 5)));
+        }
+
+        [Test]
+        public async Task TheSamePersonJoiningAtOnce_IsAddedOnce()
+        {
+            var (group, ann, _) = await SeedGroupAsync();
+            var token = await InviteAsync(group, ann);
+            var cara = (await AddUsersAsync(1))[0];
+
+            var results = await AtOnce(8, (db, _) => Membership(db, cara).JoinGroup(new InviteTokenRequest { Token = token }));
+
+            Assert.That(results, Is.All.InstanceOf<OkObjectResult>());
+            await using var check = NewContext();
+            Assert.That(await check.GroupMembers.CountAsync(gm => gm.GroupId == group && gm.UserId == cara), Is.EqualTo(1));
+            Assert.That(await check.ActivityLogs.CountAsync(a => a.GroupId == group), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task AskingForTheFirstLinkAtOnce_CreatesOne()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+
+            var results = await AtOnce(8, (db, i) => Membership(db, i % 2 == 0 ? ann : bob).GetInviteLink(group));
+
+            Assert.That(results.Select(Token).Distinct().Count(), Is.EqualTo(1));
+            await using var check = NewContext();
+            Assert.That(await check.GroupInviteLinks.CountAsync(l => l.GroupId == group), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task ResettingAtOnce_LeavesOneWorkingLink()
+        {
+            var (group, ann, _) = await SeedGroupAsync();
+
+            var results = await AtOnce(8, (db, _) => Membership(db, ann).ResetInviteLink(group));
+
+            Assert.That(results, Is.All.InstanceOf<OkObjectResult>());
+            await using var check = NewContext();
+            Assert.That(await check.GroupInviteLinks.CountAsync(l => l.GroupId == group && l.DisabledAt == null), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task JoiningAndLeavingAtOnce_KeepsMembersAndBalancesInStep()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            var token = await InviteAsync(group, ann);
+
+            var results = await AtOnce(12, (db, i) => i % 2 == 0
+                ? Membership(db, bob).LeaveGroup(group)
+                : Membership(db, bob).JoinGroup(new InviteTokenRequest { Token = token }));
+
+            Assert.That(results.Select(r => Status(r) ?? 200), Is.All.AnyOf(200, 403));
+            await using var check = NewContext();
+            Assert.That(await check.GroupBalances.Where(b => b.GroupId == group).Select(b => b.UserId).Order().ToListAsync(),
+                Is.EqualTo(await check.GroupMembers.Where(gm => gm.GroupId == group).Select(gm => gm.UserId).Order().ToListAsync()));
+        }
+
+        /// <summary>
+        /// Starts the call while another transaction holds the group's lock, makes the change in that transaction once the
+        /// call waits for the lock, commits, and returns the call's answer.
+        /// </summary>
+        private async Task<IActionResult> WhileWaitingForTheGroup(int group, string change, Func<SplitzyContext, Task<IActionResult>> call)
+        {
+            await using var holder = new NpgsqlConnection(_db);
+            await holder.OpenAsync();
+            await using var tx = await holder.BeginTransactionAsync();
+            await RunAsync(holder, $"SELECT 1 FROM groups WHERE group_id = {group} FOR NO KEY UPDATE");
+
+            await using var db = NewContext();
+            var running = Task.Run(() => call(db));
+            for (var waited = 0; await RunAsync(holder, "SELECT count(*) FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))") is 0L; waited++)
+            {
+                if (running.IsCompleted)
+                {
+                    await running; // its own error, if it failed
+                    Assert.Fail("the call finished without waiting for the group lock");
+                }
+                Assert.That(waited, Is.LessThan(200), "the call never waited for the group lock");
+                await Task.Delay(50);
+            }
+
+            await RunAsync(holder, change);
+            await tx.CommitAsync();
+            return await running;
+
+            static async Task<object?> RunAsync(NpgsqlConnection connection, string sql)
+            {
+                await using var command = new NpgsqlCommand(sql, connection);
+                return await command.ExecuteScalarAsync();
+            }
+        }
+
+        [Test]
+        public async Task Outsiders_AreRefused_WithoutWaitingForTheGroupLock()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            var cara = (await AddUsersAsync(1))[0];
+            await using var holder = NewContext();
+            await using var tx = await holder.Database.BeginTransactionAsync();
+            await holder.LockGroupAsync(group);
+
+            var calls = new Dictionary<string, Func<SplitzyContext, Task<IActionResult>>>
+            {
+                ["get link"] = db => Membership(db, cara).GetInviteLink(group),
+                ["reset link"] = db => Membership(db, cara).ResetInviteLink(group),
+                ["disable link"] = db => Membership(db, cara).DisableInviteLink(group),
+                ["leave"] = db => Membership(db, cara).LeaveGroup(group),
+                ["remove"] = db => Membership(db, cara).RemoveMember(group, bob),
+                ["add expense"] = db => Expenses(db, cara).AddExpense(new CreateExpenseDto
+                {
+                    GroupId = group, Name = "Dinner", Amount = 100, PaidByUserId = ann, SplitDetails = Halves(100, ann, bob)
+                })
+            };
+            foreach (var (name, call) in calls)
+            {
+                await using var db = NewContext();
+                db.Database.SetCommandTimeout(3); // a call that waits for the lock fails instead of hanging
+                IActionResult? result = null;
+                await Assert.ThatAsync(async () => result = await call(db), Throws.Nothing, name);
+                Assert.That(result is ForbidResult || Status(result!) == 403, Is.True, name);
+            }
+        }
+
+        [Test]
+        public async Task GroupPage_LooksUpEveryoneWhoLeft_InOneQuery()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            var (cara, dev) = (await AddUsersAsync(2)) is [var c, var d] ? (c, d) : default;
+            await using (var seed = NewContext())
+            {
+                seed.Add(TestHelper.CreateTestExpense(group, cara));
+                seed.Add(TestHelper.CreateTestSettlement(group, bob, dev, 10));
+                await seed.SaveChangesAsync();
+            }
+            var nameQueries = 0;
+            await using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(_db)
+                .LogTo(sql => nameQueries += sql.Contains("FROM users") ? 1 : 0, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]).Options);
+
+            var page = JsonSerializer.SerializeToElement(((OkObjectResult)await Groups(db, ann).GetGroupOverview(group)).Value);
+
+            Assert.That((page.GetProperty("Expenses")[0].GetProperty("PaidBy").GetString(), page.GetProperty("Settlements")[0].GetProperty("PaidToName").GetString()),
+                Is.EqualTo(("U0", "U1")));
+            Assert.That(nameQueries, Is.EqualTo(2), "members, and everyone else");
+        }
+
+        [TestCase("use_count = -1", "group_invite_links_use_count_not_negative")]
+        [TestCase("max_uses = 0", "group_invite_links_max_uses_positive")]
+        public async Task InviteLinks_RejectImpossibleLimits(string change, string constraint)
+        {
+            var (group, ann, _) = await SeedGroupAsync();
+            await InviteAsync(group, ann);
+            await Assert.ThatAsync(() => ExecuteAsync(_db, $"UPDATE group_invite_links SET {change} WHERE group_id = {group}"),
+                Throws.TypeOf<PostgresException>().With.Property("ConstraintName").EqualTo(constraint));
+        }
+
+        [Test]
+        public async Task ExpenseThatWaitsWhileItsMemberLeaves_IsRefused()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+
+            var result = await WhileWaitingForTheGroup(group,
+                $"DELETE FROM group_members WHERE group_id = {group} AND user_id = {bob}; DELETE FROM group_balances WHERE group_id = {group} AND user_id = {bob}",
+                db => Expenses(db, ann).AddExpense(new CreateExpenseDto
+                {
+                    GroupId = group, Name = "Dinner", Amount = 100, PaidByUserId = ann, SplitDetails = Halves(100, ann, bob)
+                }));
+
+            Assert.That((result as BadRequestObjectResult)?.Value, Is.EqualTo("All split users must be group members"));
+            await using var check = NewContext();
+            Assert.That(await check.Expenses.AnyAsync(e => e.GroupId == group), Is.False);
+        }
+
+        [Test]
+        public async Task AddingPeopleThatWaitsWhileTheCallerIsRemoved_IsRefused()
+        {
+            var (group, _, bob) = await SeedGroupAsync();
+            var email = $"friend-{Guid.NewGuid():N}@x.in";
+
+            var result = await WhileWaitingForTheGroup(group, $"DELETE FROM group_members WHERE group_id = {group} AND user_id = {bob}",
+                db => Groups(db, bob).AddUsersToGroup(group, new AddUsersToGroupRequest { UserEmails = [email] }).ContinueWith(t => (IActionResult)t.Result));
+
+            Assert.That(result, Is.InstanceOf<ForbidResult>());
+            await using var check = NewContext();
+            Assert.That(await check.Users.AnyAsync(u => u.Email == email), Is.False);
+        }
+
+        [Test]
+        public async Task LeavingThatWaitsWhileAnExpenseIsAdded_IsRefused()
+        {
+            var (group, _, bob) = await SeedGroupAsync();
+
+            var result = await WhileWaitingForTheGroup(group,
+                $"UPDATE group_balances SET net_balance = -50 WHERE group_id = {group} AND user_id = {bob}",
+                db => Membership(db, bob).LeaveGroup(group));
+
+            Assert.That(Status(result), Is.EqualTo(409));
+            await using var check = NewContext();
+            Assert.That(await check.GroupMembers.AnyAsync(gm => gm.GroupId == group && gm.UserId == bob), Is.True);
+        }
+
+        [Test]
+        public async Task JoiningThatWaitsWhileTheLinkIsReset_IsRefused()
+        {
+            var (group, ann, _) = await SeedGroupAsync();
+            var token = await InviteAsync(group, ann);
+            var cara = (await AddUsersAsync(1))[0];
+
+            var result = await WhileWaitingForTheGroup(group, $"UPDATE group_invite_links SET disabled_at = now() WHERE group_id = {group}",
+                db => Membership(db, cara).JoinGroup(new InviteTokenRequest { Token = token }));
+
+            Assert.That(Status(result), Is.EqualTo(404));
+        }
+
+        [Test]
+        public async Task InviteLinksMigration_AddsATable_AndKeepsTheData()
+        {
+            var name = _name + "_old";
+            await ExecuteAsync(_server, $"CREATE DATABASE {name}");
+            var connection = new NpgsqlConnectionStringBuilder(_server) { Database = name, Pooling = false }.ConnectionString;
+            try
+            {
+                await using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(connection).Options);
+                await db.Database.MigrateAsync("AddGroupCreator");
+                await ExecuteAsync(connection, """
+                    INSERT INTO users (name, email, is_registered, is_email_verified) VALUES ('Ann', 'ann@x.in', true, true);
+                    INSERT INTO groups (name) VALUES ('Older');
+                    INSERT INTO group_members (group_id, user_id) SELECT group_id, user_id FROM groups, users;
+                    INSERT INTO group_balances (group_id, user_id, net_balance) SELECT group_id, user_id, 12.5 FROM groups, users;
+                    """);
+
+                await db.Database.MigrateAsync();
+
+                Assert.That(await db.GroupBalances.Select(b => b.NetBalance).SingleAsync(), Is.EqualTo(12.5m));
+                var (group, ann) = (await db.Groups.SingleAsync(), await db.Users.SingleAsync());
+                Assert.That(await Membership(db, ann.UserId).GetInviteLink(group.GroupId), Is.InstanceOf<OkObjectResult>());
+                Assert.That(await db.GroupInviteLinks.CountAsync(), Is.EqualTo(1));
+            }
+            finally
+            {
+                await ExecuteAsync(_server, $"DROP DATABASE {name} WITH (FORCE)");
+            }
+        }
+
+        [Test]
+        public async Task DeletingAGroup_DeletesItsLinks_AndDeletingAUserKeepsThem()
+        {
+            var (group, ann, _) = await SeedGroupAsync();
+            await InviteAsync(group, ann);
+            var creator = (await AddUsersAsync(1))[0];
+            await using var db = NewContext();
+            await db.GroupInviteLinks.Where(l => l.GroupId == group).ExecuteUpdateAsync(l => l.SetProperty(x => x.CreatedByUserId, creator));
+
+            await db.Users.Where(u => u.UserId == creator).ExecuteDeleteAsync();
+            Assert.That(await db.GroupInviteLinks.Where(l => l.GroupId == group).Select(l => l.CreatedByUserId).SingleAsync(), Is.Null);
+
+            await Groups(db, ann).DeleteGroup(group);
+            Assert.That(await db.GroupInviteLinks.AnyAsync(l => l.GroupId == group), Is.False);
+        }
+
+        [Test]
+        public async Task MembershipEndpoints_ThroughTheRealPipeline()
+        {
+            await using var factory = Api();
+            using var client = Client(factory);
+            var (group, ann, bob) = await SeedGroupAsync();
+            await using (var db = NewContext())
+                await db.Groups.Where(g => g.GroupId == group).ExecuteUpdateAsync(g => g.SetProperty(x => x.CreatedByUserId, ann));
+
+            async Task<(HttpStatusCode Status, string Body)> Send(HttpMethod method, string path, int? caller, object? body = null)
+            {
+                using var request = new HttpRequestMessage(method, "/api/Group/" + path) { Content = body == null ? null : JsonContent.Create(body) };
+                if (caller is int id)
+                    request.Headers.Authorization = new("Bearer", AccessToken(id, DateTime.UtcNow));
+                using var response = await client.SendAsync(request);
+                return (response.StatusCode, await response.Content.ReadAsStringAsync());
+            }
+
+            foreach (var (method, path) in new[]
+            {
+                (HttpMethod.Post, $"{group}/invite-link"), (HttpMethod.Post, $"{group}/invite-link/reset"), (HttpMethod.Delete, $"{group}/invite-link"),
+                (HttpMethod.Post, "join/preview"), (HttpMethod.Post, "join"), (HttpMethod.Post, $"{group}/leave"), (HttpMethod.Delete, $"{group}/members/{bob}")
+            })
+                Assert.That((await Send(method, path, null, new { token = "x" })).Status, Is.EqualTo(HttpStatusCode.Unauthorized), path);
+
+            var cara = (await AddUsersAsync(1))[0];
+            var link = JsonDocument.Parse((await Send(HttpMethod.Post, $"{group}/invite-link", bob)).Body).RootElement;
+            var token = link.GetProperty("token").GetString();
+            Assert.That(link.GetProperty("url").GetString(), Is.EqualTo($"http://localhost:4200/join/{token}"));
+            Assert.That((await Send(HttpMethod.Post, "join", cara, new { })).Status, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That((await Send(HttpMethod.Post, "join", cara, new { token = "https://splitzy.test/x" })).Status, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That((await Send(HttpMethod.Post, "join/preview", cara, new { token })).Body, Does.Contain("\"memberCount\":2"));
+            Assert.That((await Send(HttpMethod.Post, "join", cara, new { token })).Body, Does.Contain($"\"groupId\":{group}"));
+
+            Assert.That((await Send(HttpMethod.Get, $"GetGroupOverview/{group}", cara)).Status, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That((await Send(HttpMethod.Delete, $"{group}/members/{cara}", ann)).Status, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That((await Send(HttpMethod.Get, $"GetGroupOverview/{group}", cara)).Status, Is.EqualTo(HttpStatusCode.Forbidden));
+            Assert.That((await Send(HttpMethod.Post, $"{group}/leave", bob)).Status, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That((await Send(HttpMethod.Post, $"{group}/leave", ann)).Body, Does.Contain("LAST_MEMBER"));
         }
 
         // ---------- the watchdog's database role ----------

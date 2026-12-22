@@ -40,6 +40,12 @@ export const routes: Routes = [
                 .then(m => m.VerifyEmailComponent),
     },
     {
+        path: 'join/:token',
+        loadComponent: () =>
+            import('./splitz/join-group/join-group.component')
+                .then(m => m.JoinGroupComponent),
+    },
+    {
         path: '',
         canActivate: [() => {
             const router = inject(Router);

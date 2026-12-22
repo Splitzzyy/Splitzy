@@ -1,14 +1,18 @@
-import { Component, OnInit, HostListener } from '@angular/core';
+import { Component, OnDestroy, OnInit, HostListener } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { CommonModule, Location } from '@angular/common';
 import { SplitzService } from '../../services/splitz.service';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, Observable } from 'rxjs';
 import { ExpenseModalComponent } from '../expense-modal/expense-modal.component';
 import { SettleupComponent } from '../settleup/settleup.component';
 import { AddMemberModalComponent } from '../add-member-modal/add-member-modal.component';
+import { InviteLinkModalComponent } from '../invite-link-modal/invite-link-modal.component';
 import { LoaderComponent } from '../../loader/loader.component';
 import { ConfirmationModalComponent } from '../confirmation-modal/confirmation-modal.component';
 import { apiErrorMessage } from '../../utils/api-error.util';
+
+/** Names go into the confirmation modal's HTML; people joining by link choose their own. */
+const escapeHtml = (text = '') => text.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 export interface Group {
   id: number;
@@ -18,6 +22,8 @@ export interface Group {
   memberCount?: number;
   createdDate?: Date;
   canDelete?: boolean;
+  /** Whether the user created the group. Undefined from an API without invite links, leaving and removing (#236). */
+  canRemoveMembers?: boolean;
 }
 
 export interface MonthlyChartData {
@@ -33,13 +39,14 @@ export interface MonthlyChartData {
     ExpenseModalComponent,
     SettleupComponent,
     AddMemberModalComponent,
+    InviteLinkModalComponent,
     LoaderComponent,
     ConfirmationModalComponent
   ],
   templateUrl: './groups.component.html',
   styleUrls: ['./groups.component.css']
 })
-export class GroupsComponent implements OnInit {
+export class GroupsComponent implements OnInit, OnDestroy {
   groupId: number = 0;
   groupData: Group | null = null;
   activeTab: string = 'expenses'; // Default active tab
@@ -50,6 +57,7 @@ export class GroupsComponent implements OnInit {
   showExpenseModal: boolean = false;
   showSettleModal: boolean = false;
   showAddMemberModal: boolean = false;
+  showInviteLinkModal: boolean = false;
   errorMessage: string = '';
   showConfirmModal: boolean = false;
   confirmModalConfig: any = {};
@@ -77,6 +85,8 @@ export class GroupsComponent implements OnInit {
 
   private readonly CHART_BAR_HEIGHT = 150;
 
+  private destroyed = false;
+
   constructor(
     private route: ActivatedRoute,
     private router: Router,
@@ -88,6 +98,8 @@ export class GroupsComponent implements OnInit {
     this.getDataFromRouteParams();
     this.userName = localStorage.getItem('userName');
   }
+
+  ngOnDestroy(): void { this.destroyed = true; }
 
   private getDataFromRouteParams(): void {
     this.route.params.subscribe(params => {
@@ -111,7 +123,8 @@ export class GroupsComponent implements OnInit {
         description: '',
         memberCount: data.membersCount,
         createdDate: data.createdAt,
-        canDelete: data.canDelete
+        canDelete: data.canDelete,
+        canRemoveMembers: data.canRemoveMembers
       };
       this.expenses = data.expenses || [];
       this.settlements = data.settlements || [];
@@ -300,7 +313,7 @@ export class GroupsComponent implements OnInit {
   openDeleteGroupModal(): void {
     this.confirmModalConfig = {
       title: 'Delete Group',
-      message: `Are you sure you want to delete <strong>${this.groupData?.name}</strong>?<br>This action cannot be undone.`,
+      message: `Are you sure you want to delete <strong>${escapeHtml(this.groupData?.name)}</strong>?<br>This action cannot be undone.`,
       confirmText: 'Delete', cancelText: 'Cancel', isDanger: true
     };
     this.pendingDeleteAction = () => this.deleteGroup();
@@ -320,10 +333,48 @@ export class GroupsComponent implements OnInit {
     });
   }
 
+  canRemove(member: { memberId: number }): boolean {
+    return !!this.groupData?.canRemoveMembers && member.memberId !== +this.userId;
+  }
+
+  openLeaveGroupModal(): void {
+    this.confirmModalConfig = {
+      title: 'Leave Group',
+      message: `Leave <strong>${escapeHtml(this.groupData?.name)}</strong>? You will no longer see its expenses.`,
+      confirmText: 'Leave', cancelText: 'Cancel', isDanger: true
+    };
+    this.pendingDeleteAction = () => this.endMembership(this.splitzService.leaveGroup(this.groupId), 'You left the group',
+      () => this.router.navigate(['/dashboard']));
+    this.showConfirmModal = true;
+  }
+
+  openRemoveMemberModal(member: { memberId: number, memberName: string }): void {
+    this.confirmModalConfig = {
+      title: 'Remove Member',
+      message: `Remove <strong>${escapeHtml(member.memberName)}</strong> from this group?<br>They can join again with the invite link until you reset it.`,
+      confirmText: 'Remove', cancelText: 'Cancel', isDanger: true
+    };
+    this.pendingDeleteAction = () => this.endMembership(this.splitzService.removeMember(this.groupId, member.memberId), 'Member removed',
+      () => this.fetchGroupData(this.groupId));
+    this.showConfirmModal = true;
+  }
+
+  private endMembership(request: Observable<any>, done: string, next: () => void): void {
+    this.showConfirmModal = false;
+    request.subscribe({
+      next: () => {
+        this.splitzService.show(done, 'success');
+        if (!this.destroyed) next(); // the message matters anywhere, the navigation only here
+      },
+      // e.g. "You owe ₹50.00 in this group. Settle up first."
+      error: (error) => this.splitzService.show(apiErrorMessage(error, 'Something went wrong. Please try again.'), 'error', 5000)
+    });
+  }
+
   openDeleteExpenseModal(expenseId: number, expenseName: string): void {
     this.confirmModalConfig = {
       title: 'Delete Expense',
-      message: `Are you sure you want to delete <strong>"${expenseName}"</strong> expense?<br>This action cannot be undone.`,
+      message: `Are you sure you want to delete <strong>"${escapeHtml(expenseName)}"</strong> expense?<br>This action cannot be undone.`,
       confirmText: 'Delete', cancelText: 'Cancel', isDanger: true
     };
     this.pendingDeleteAction = () => this.deleteExpense(expenseId);
