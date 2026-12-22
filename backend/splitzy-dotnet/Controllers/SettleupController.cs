@@ -37,6 +37,11 @@ namespace splitzy_dotnet.Controllers
             if (dto.PaidByUserId == dto.PaidToUserId)
                 return BadRequest("Cannot settle with yourself");
 
+            // Before the lock, so outsiders can't hold up a group
+            var callerId = HttpContext.GetCurrentUserId();
+            if (!await _context.GroupMembers.AnyAsync(gm => gm.GroupId == dto.GroupId && gm.UserId == callerId))
+                return Forbid();
+
             using var tx = await _context.Database.BeginTransactionAsync();
 
             // Serialize with other balance writers in this group, so a double-submitted settlement
@@ -49,7 +54,7 @@ namespace splitzy_dotnet.Controllers
                 .Select(gm => gm.UserId)
                 .ToListAsync();
 
-            if (!groupUserIds.Contains(HttpContext.GetCurrentUserId()))
+            if (!groupUserIds.Contains(callerId))
                 return Forbid();
 
             if (!groupUserIds.Contains(dto.PaidByUserId) ||

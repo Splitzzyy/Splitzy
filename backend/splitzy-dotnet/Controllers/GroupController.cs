@@ -707,6 +707,10 @@ namespace splitzy_dotnet.Controllers
 
             try
             {
+                // Before the lock, so outsiders can't hold up a group
+                if (await _context.Groups.AnyAsync(g => g.GroupId == groupId && !g.GroupMembers.Any(gm => gm.UserId == userId)))
+                    return Forbid();
+
                 using var tx = await _context.Database.BeginTransactionAsync();
 
                 // Wait for in-flight expenses/settlements so the balance check below is current
