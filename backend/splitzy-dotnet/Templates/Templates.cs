@@ -180,14 +180,14 @@ namespace splitzy_dotnet.Templates
                 <p>To view the expenses, check your balance, and settle up, please create an account.</p>
                 
                 <p style="margin: 25px 0;">
-                    <a href="{SignupUrl}" style="background-color: #4CAF50; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; font-weight: bold; display: inline-block;">
+                    <a href="{E(SignupUrl)}" style="background-color: #4CAF50; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; font-weight: bold; display: inline-block;">
                         Accept Invite & Sign Up
                     </a>
                 </p>
                 
                 <p style="font-size: 0.9em; color: #555;">
                     If the button above doesn't work, click this link to join:<br>
-                    <a href="{SignupUrl}">{SignupUrl}</a>
+                    <a href="{E(SignupUrl)}">{E(SignupUrl)}</a>
                 </p>
             """;
 

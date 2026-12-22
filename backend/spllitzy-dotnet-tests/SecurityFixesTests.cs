@@ -466,6 +466,24 @@ namespace spllitzy_dotnet_tests
             }
         }
 
+        [Test]
+        public void GroupInvitation_EncodesTheSignupUrl()
+        {
+            var site = EmailTemplateBase.SiteUrl;
+            try
+            {
+                EmailTemplateBase.SiteUrl = "https://x.in/?a=1&b=\"<i>";
+                var html = new GroupInvitationTemplate().Build("Ann", "Trip");
+
+                Assert.That(html, Does.Not.Contain(EmailTemplateBase.SiteUrl));
+                Assert.That(html, Does.Contain(">https://x.in/?a=1&amp;b=&quot;&lt;i&gt;</a>"));
+            }
+            finally
+            {
+                EmailTemplateBase.SiteUrl = site;
+            }
+        }
+
         // ---------- Reminder email via the queue consumer ----------
 
         [Test]
