@@ -151,6 +151,18 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
 - **GET** `/api/Group/GetGroupOverview/{groupId}` – expenses, balances, settlements and members.
 - **DELETE** `/api/Group/DeleteGroup/{groupId}` – only when all balances are settled.
 
+Invite links, joining and leaving (#236). Refusals are `{ "success": false, "code", "message" }`.
+
+- **POST** `/api/Group/{groupId}/invite-link` – any member: `{ enabled, url, token, canManage }`. Creates the first link; `enabled: false` after a disable.
+- **POST** `/api/Group/{groupId}/invite-link/reset` – new link, the old one stops working. Creator only (any member if the group has no recorded creator).
+- **DELETE** `/api/Group/{groupId}/invite-link` – turns the link off. Same people as reset.
+- **POST** `/api/Group/join/preview` – `{ "token" }` → `{ groupName, creatorFirstName, memberCount, alreadyMember, groupId }`
+- **POST** `/api/Group/join` – `{ "token" }` → `{ groupId, groupName, alreadyMember }`. At most 100 members per group.
+- **POST** `/api/Group/{groupId}/leave` – only with a settled balance; not the creator, not the last member.
+- **DELETE** `/api/Group/{groupId}/members/{userId}` – creator only, only with a settled balance.
+
+An expense that includes someone who left can't be changed or deleted until they are back in the group.
+
 ### Expense Management
 
 - **POST** `/api/Expense/AddExpense`

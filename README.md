@@ -9,6 +9,7 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 
 - **👥 Group Management**: Create and manage expense groups with multiple participants
 - **✉️ Invite by Email**: Add friends who haven't signed up yet; they can be part of expenses right away and keep everything when they join
+- **🔗 Invite by Link**: Share a link to a group; anyone who has it can join after signing in. Members can leave once they are settled up
 - **💸 Easy Expense Tracking**: Add expenses with customizable splitting options
 - **📊 Smart Calculations**: Automatic calculation of who owes whom and how much
 - **🔄 Multiple Split Types**:

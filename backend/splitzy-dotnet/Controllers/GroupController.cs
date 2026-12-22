@@ -97,6 +97,8 @@ namespace splitzy_dotnet.Controllers
                                     gm => gm.User.Name
                                 );
 
+                await AddMissingNamesAsync(userMap, group.Settlements.SelectMany(s => new[] { s.PaidBy, s.PaidTo }));
+
                 var usernames = group.GroupMembers.Select(gm => gm.User.Name).ToList();
 
                 var expenses = group.Expenses.Select(e => new GroupExpenseDTO
@@ -132,6 +134,17 @@ namespace splitzy_dotnet.Controllers
                 _logger.LogError(ex, "Exception from GetGroupSummary");
                 return StatusCode(500, "An unexpected error occurred while getting the group summary.");
             }
+        }
+
+        /// <summary>People who left the group (#236) still appear in its expenses and settlements.</summary>
+        private async Task AddMissingNamesAsync(Dictionary<int, string> names, IEnumerable<int> userIds)
+        {
+            var missing = userIds.Where(id => !names.ContainsKey(id)).Distinct().ToList();
+            if (missing.Count == 0)
+                return;
+
+            foreach (var user in await _context.Users.Where(u => missing.Contains(u.UserId)).Select(u => new { u.UserId, u.Name }).ToListAsync())
+                names[user.UserId] = user.Name;
         }
 
         private async Task<Group?> GetGroupWithMembersAndExpenses(int groupId)
@@ -440,6 +453,8 @@ namespace splitzy_dotnet.Controllers
                     })
                     .ToListAsync();
 
+                await AddMissingNamesAsync(userNameMap, expenses.Select(e => e.PaidByUserId).Concat(balances.Keys));
+
                 // What the caller paid minus their share: positive means they lent, negative means they owe
                 var expenseList = expenses.Select(e => new
                 {
@@ -482,6 +497,8 @@ namespace splitzy_dotnet.Controllers
                     })
                     .ToListAsync();
 
+                await AddMissingNamesAsync(userNameMap, settlements.SelectMany(s => new[] { s.PaidByUserId, s.PaidToUserId }));
+
                 var settlementList = settlements.Select(s => new
                 {
                     s.SettlementId,
@@ -499,6 +516,7 @@ namespace splitzy_dotnet.Controllers
                     group.Name,
                     group.CreatedAt,
                     CanDelete = group.CanBeDeletedBy(userId),
+                    CanRemoveMembers = group.MembersCanBeRemovedBy(userId),
                     GroupBalance = Math.Round(groupBalance, 2),
                     MembersCount = members.Count,
                     Expenses = expenseList,
@@ -598,6 +616,9 @@ namespace splitzy_dotnet.Controllers
 
                     if (!newUsers.Any())
                         return BadRequest("All provided users are already members of this group.");
+
+                    if (existingMembers.Count + newUsers.Count > Group.MaxMembers)
+                        return BadRequest($"A group can have at most {Group.MaxMembers} members.");
 
                     _context.GroupMembers.AddRange(newUsers.Select(u => new GroupMember
                     {

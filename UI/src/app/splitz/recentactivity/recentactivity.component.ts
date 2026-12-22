@@ -48,6 +48,10 @@ export class RecentactivityComponent implements OnInit {
     if (diffDays <= 7) return `${diffDays - 1} days ago`;
     return date.toLocaleDateString();
   }
+  /** Joining, leaving and removing (#236) read as a sentence; expense names are quoted. */
+  quote(activity: ActivityItem): string {
+    return ['joined', 'left', 'removed'].includes(activity.action) ? '' : '"';
+  }
   trackByIndex(index: number, item: ActivityItem): number {
     return index;
   }

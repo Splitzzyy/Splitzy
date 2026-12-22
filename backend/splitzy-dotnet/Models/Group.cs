@@ -16,6 +16,14 @@ public partial class Group
 
     public bool CanBeDeletedBy(int userId) => CreatedByUserId is null || CreatedByUserId == userId;
 
+    /// <summary>Resetting and disabling the invite link: the same people as deleting.</summary>
+    public bool InviteLinkCanBeManagedBy(int userId) => CanBeDeletedBy(userId);
+
+    /// <summary>Only the creator, so nobody can in a group without a recorded one (its members can still leave).</summary>
+    public bool MembersCanBeRemovedBy(int userId) => CreatedByUserId == userId;
+
+    public const int MaxMembers = 100;
+
     public virtual ICollection<ActivityLog> ActivityLogs { get; set; } = new List<ActivityLog>();
 
     public virtual ICollection<Expense> Expenses { get; set; } = new List<Expense>();

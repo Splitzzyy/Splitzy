@@ -47,6 +47,10 @@ namespace splitzy_dotnet.Controllers
             if (!await _context.Groups.AnyAsync(g => g.GroupId == dto.GroupId))
                 return BadRequest("Invalid group");
 
+            // Before reading the members: nobody may leave between that check and the new expense
+            using var tx = await _context.Database.BeginTransactionAsync();
+            await _context.LockGroupAsync(dto.GroupId);
+
             var memberIds = await GetMemberIdsAsync(dto.GroupId);
 
             var callerId = HttpContext.GetCurrentUserId();
@@ -74,9 +78,6 @@ namespace splitzy_dotnet.Controllers
             var (payments, paymentsError) = ResolvePayments(dto.Payments, dto.PaidByUserId, amount, memberIds);
             if (paymentsError != null)
                 return BadRequest(paymentsError);
-
-            using var tx = await _context.Database.BeginTransactionAsync();
-            await _context.LockGroupAsync(dto.GroupId);
 
             if (!await TryApplyBalanceChangesAsync(dto.GroupId, Changes(payments, splits)))
                 return BadRequest(BalanceLimitError);
@@ -164,8 +165,12 @@ namespace splitzy_dotnet.Controllers
             if (expense == null)
                 return NotFound("Expense not found");
 
-            if (!(await GetMemberIdsAsync(expense.GroupId)).Contains(userId))
+            var memberIds = await GetMemberIdsAsync(expense.GroupId);
+            if (!memberIds.Contains(userId))
                 return Forbid();
+
+            if (await FormerMembersErrorAsync(expense, memberIds) is { } formerError)
+                return BadRequest(formerError);
 
             if (!await TryApplyBalanceChangesAsync(expense.GroupId, Reversal(expense)))
                 return BadRequest(BalanceLimitError);
@@ -223,6 +228,9 @@ namespace splitzy_dotnet.Controllers
 
             if (!memberIds.Contains(userId))
                 return Forbid();
+
+            if (await FormerMembersErrorAsync(expense, memberIds) is { } formerError)
+                return BadRequest(formerError);
 
             if (dto.Payments == null && expense.Payers.Count > 1)
                 return Conflict("This expense has several payers. Send payments to change it.");
@@ -511,6 +519,20 @@ namespace splitzy_dotnet.Controllers
         private static IEnumerable<(int UserId, decimal Change)> Reversal(Expense expense) =>
             expense.ExpenseSplits.Select(s => (s.UserId, s.OwedAmount))
                 .Concat(PayersOf(expense).Select(p => (p.UserId, -p.PaidAmount)));
+
+        /// <summary>
+        /// People leave a group with a settled balance (#236). Changing or deleting an expense they were part of would
+        /// give them a balance again, in a group they can't open. Null when everyone involved is still a member.
+        /// </summary>
+        private async Task<string?> FormerMembersErrorAsync(Expense expense, HashSet<int> memberIds)
+        {
+            var former = Reversal(expense).Select(c => c.UserId).Where(id => !memberIds.Contains(id)).Distinct().ToList();
+            if (former.Count == 0)
+                return null;
+
+            var names = await _context.Users.Where(u => former.Contains(u.UserId)).OrderBy(u => u.UserId).Select(u => u.Name).ToListAsync();
+            return $"{string.Join(", ", names)} {(names.Count == 1 ? "is" : "are")} no longer in this group. Add them back to change this expense.";
+        }
 
         private async Task<HashSet<int>> GetMemberIdsAsync(int groupId)
         {

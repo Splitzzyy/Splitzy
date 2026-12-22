@@ -33,6 +33,8 @@ public partial class SplitzyContext : DbContext
 
     public virtual DbSet<GroupInvite> GroupInvites { get; set; }
 
+    public DbSet<GroupInviteLink> GroupInviteLinks { get; set; }
+
     public DbSet<RefreshToken> RefreshTokens { get; set; }
     public virtual DbSet<EmailVerification> EmailVerifications { get; set; }
 
@@ -172,6 +174,38 @@ public partial class SplitzyContext : DbContext
                 .HasForeignKey(d => d.GroupId)
                 .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("group_invites_group_id_fkey");
+        });
+
+        modelBuilder.Entity<GroupInviteLink>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("group_invite_links_pkey");
+
+            entity.ToTable("group_invite_links");
+
+            entity.HasIndex(e => e.TokenHash, "group_invite_links_token_hash_key").IsUnique();
+            // One active link per group
+            entity.HasIndex(e => e.GroupId, "group_invite_links_active_group_id_key").IsUnique().HasFilter("revoked_at IS NULL");
+            entity.HasIndex(e => e.GroupId, "ix_group_invite_links_group_id");
+            entity.HasIndex(e => e.CreatedByUserId, "ix_group_invite_links_created_by");
+
+            entity.Property(e => e.Id).ValueGeneratedNever().HasColumnName("id");
+            entity.Property(e => e.GroupId).HasColumnName("group_id");
+            entity.Property(e => e.TokenHash).HasMaxLength(64).HasColumnName("token_hash");
+            entity.Property(e => e.CreatedByUserId).HasColumnName("created_by");
+            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+            entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+            entity.Property(e => e.MaxUses).HasColumnName("max_uses");
+            entity.Property(e => e.UseCount).HasColumnName("use_count");
+            entity.Property(e => e.RevokedAt).HasColumnName("revoked_at");
+
+            entity.HasOne(e => e.Group).WithMany()
+                .HasForeignKey(e => e.GroupId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("group_invite_links_group_id_fkey");
+            entity.HasOne<User>().WithMany()
+                .HasForeignKey(e => e.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("group_invite_links_created_by_fkey");
         });
 
         modelBuilder.Entity<GroupBalance>(entity =>
