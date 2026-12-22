@@ -233,6 +233,68 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task InvitingTheSameNewPersonAtTheSameInstant_NeverFails()
+        {
+            // The race is between looking for the email and inserting it, so every insert first waits at this gate
+            await ExecuteAsync(_db!, """
+                CREATE FUNCTION invite_gate() RETURNS trigger LANGUAGE plpgsql AS
+                $$ BEGIN PERFORM pg_advisory_xact_lock_shared(236); RETURN NEW; END $$;
+                CREATE TRIGGER invite_gate BEFORE INSERT ON users FOR EACH ROW WHEN (NEW.email LIKE 'gate-%') EXECUTE FUNCTION invite_gate();
+                """);
+            try
+            {
+                var (_, ann, _) = await SeedGroupAsync();
+                await using var gate = NewContext();
+                await gate.Database.OpenConnectionAsync();
+                for (var round = 0; round < 15; round++)
+                {
+                    var email = $"gate-{Guid.NewGuid():N}@x.in";
+                    await gate.Database.ExecuteSqlRawAsync("SELECT pg_advisory_lock(236)");
+
+                    var requests = AtOnce(8, async (db, i) => await Groups(db, ann).CreateGroup(
+                        new GroupDTO.CreateGroupRequest { GroupName = $"G{i}", UserEmails = [email] }));
+                    var deadline = DateTime.UtcNow.AddSeconds(20);
+                    while (await gate.Database.SqlQueryRaw<int>(
+                        "SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE locktype = 'advisory' AND NOT granted").SingleAsync() < 8)
+                    {
+                        Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "the requests never reached the gate");
+                        await Task.Delay(5);
+                    }
+                    await gate.Database.ExecuteSqlRawAsync("SELECT pg_advisory_unlock(236)");
+
+                    Assert.That((await requests).Select(r => (r as ObjectResult)?.StatusCode), Is.All.EqualTo(200), $"round {round}");
+                    Assert.That(await gate.Users.CountAsync(u => u.Email == email), Is.EqualTo(1));
+                }
+            }
+            finally
+            {
+                await ExecuteAsync(_db!, "DROP TRIGGER invite_gate ON users; DROP FUNCTION invite_gate();");
+            }
+        }
+
+        [Test]
+        public async Task InvitingSomeoneStoredInAnotherCase_AddsThatUser()
+        {
+            var (group, ann, _) = await SeedGroupAsync();
+            var name = Guid.NewGuid().ToString("N");
+            await using var db = NewContext();
+            var carol = TestHelper.CreateTestUser($"Carol-{name}@X.in", "Carol"); // written by something other than the app
+            db.Add(carol);
+            await db.SaveChangesAsync();
+            string[] emails = [$"carol-{name}@x.in", $"dave-{name}@x.in"];
+
+            var added = await Groups(db, ann).AddUsersToGroup(group, new AddUsersToGroupRequest { UserEmails = [.. emails] });
+            await using var other = NewContext();
+            var created = await Groups(other, ann).CreateGroup(new GroupDTO.CreateGroupRequest { GroupName = "G", UserEmails = [.. emails] });
+
+            Assert.That((added as ObjectResult)?.StatusCode, Is.EqualTo(200));
+            Assert.That((created as ObjectResult)?.StatusCode, Is.EqualTo(200));
+            await using var check = NewContext();
+            Assert.That(await check.GroupMembers.CountAsync(m => m.UserId == carol.UserId), Is.EqualTo(2));
+            Assert.That(await check.Users.CountAsync(u => u.Email.ToLower().Contains(name)), Is.EqualTo(2));
+        }
+
+        [Test]
         public async Task SettlingTheSameDebtAtOnce_SettlesItOnce()
         {
             var (group, ann, bob) = await SeedGroupAsync();
