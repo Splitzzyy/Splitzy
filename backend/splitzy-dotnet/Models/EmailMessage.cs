@@ -1,13 +1,5 @@
 namespace splitzy_dotnet.Models
 {
-    public class SendEmailRequest
-    {
-        public string To { get; set; } = default!;
-        public string Subject { get; set; } = default!;
-        public string Body { get; set; } = default!;
-        public string UserName { get; set; } = default!;
-
-    }
     public class EmailMessage
     {
         public string ToEmail { get; set; }

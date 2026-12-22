@@ -34,18 +34,19 @@ namespace splitzy_dotnet.DTO
     }
     public class LoginRequestDTO
     {
-        [Required, EmailAddress]
+        [Required, EmailAddress, MaxLength(150)]
         public string Email { get; set; } = null!;
-        [Required]
+        // Looser than for new passwords: existing ones, set under older rules, must keep working
+        [Required, MaxLength(1024)]
         public string Password { get; set; } = null!;
     }
     public class SignupRequestDTO
     {
-        [Required]
+        [Required, MaxLength(100)]
         public required string Name { get; set; }
-        [Required, EmailAddress]
+        [Required, EmailAddress, MaxLength(150)]
         public required string Email { get; set; }
-        [Required, MinLength(6)]
+        [Required, MinLength(8), MaxLength(128)]
         public required string Password { get; set; }
     }
     public class GoogleLoginRequestDTO
@@ -54,18 +55,34 @@ namespace splitzy_dotnet.DTO
     }
     public class ForgetPasswordRequestUser
     {
+        [MaxLength(150)]
         public string Email { get; set; } = null!;
+    }
+    public class VerifyEmailRequest
+    {
+        [Required, MaxLength(200)]
+        public string Token { get; set; } = null!;
+    }
+    public class ResendVerificationRequest
+    {
+        // Not required: older apps send it in the query string, whatever the body holds
+        [MaxLength(150)]
+        public string? Email { get; set; }
     }
     public class ResetPasswordRequest
     {
         [Required]
         public string Token { get; set; } = null!;
-        [Required, MinLength(6)]
+        [Required, MinLength(8), MaxLength(128)]
         public string NewPassword { get; set; } = null!;
     }
 
     public class ReminderRequestForPayment
     {
+        /// <summary>
+        /// Must be positive, otherwise ignored: the reminder states the debt the server computes. Kept because
+        /// clients still send it.
+        /// </summary>
         public decimal Amount { get; set; }
         public int OwedUserId { get; set; }   // who owes money
         public int OwedToUserId { get; set; } // who will receive
@@ -73,6 +90,8 @@ namespace splitzy_dotnet.DTO
 
     public class AddUsersToGroupRequest
     {
+        // Stops oversized lists (also of duplicates) before any work; the limit of 50 different emails has its own message
+        [MaxLength(500)]
         public List<string> UserEmails { get; set; } = new();
     }
 

@@ -2,6 +2,8 @@
 using RabbitMQ.Client.Exceptions;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Services.Interfaces;
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 
@@ -19,7 +21,10 @@ public sealed class RabbitMqProducer : IMessageProducer, IAsyncDisposable
     private readonly IConnectionFactory _factory;
     private readonly TimeSpan _failFastWindow;
     private readonly SemaphoreSlim _connectLock = new(1, 1);
-    private IConnection? _connection;
+    // Queues already declared, per connection: a new connection starts with none.
+    // ponytail: a queue deleted by hand while the API is connected is only recreated on reconnect or restart
+    private readonly ConditionalWeakTable<IConnection, ConcurrentDictionary<string, byte>> _declared = new();
+    private volatile IConnection? _connection; // read without the lock
     private Exception? _lastFailure;
     private DateTime _lastFailureAt;
 
@@ -54,8 +59,10 @@ public sealed class RabbitMqProducer : IMessageProducer, IAsyncDisposable
     /// </summary>
     private async Task<IConnection> GetConnectionAsync()
     {
-        if (_connection is { IsOpen: true })
-            return _connection;
+        // Read once: another request may replace the field between the check and the return
+        var current = _connection;
+        if (current is { IsOpen: true })
+            return current;
 
         await _connectLock.WaitAsync();
         try
@@ -100,11 +107,16 @@ public sealed class RabbitMqProducer : IMessageProducer, IAsyncDisposable
             var connection = await GetConnectionAsync();
             await using var channel = await connection.CreateChannelAsync();
 
-            await channel.QueueDeclareAsync(queue: queue,
-                                            durable: true,
-                                            exclusive: false,
-                                            autoDelete: false,
-                                            arguments: null);
+            var declared = _declared.GetOrCreateValue(connection);
+            if (!declared.ContainsKey(queue))
+            {
+                await channel.QueueDeclareAsync(queue: queue,
+                                                durable: true,
+                                                exclusive: false,
+                                                autoDelete: false,
+                                                arguments: null);
+                declared.TryAdd(queue, 0); // only after success, so a failed declare is tried again
+            }
 
             var json = JsonSerializer.Serialize(message);
             var body = Encoding.UTF8.GetBytes(json);

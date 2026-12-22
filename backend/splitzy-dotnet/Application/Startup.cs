@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using Middleware.APM;
@@ -60,6 +61,31 @@ namespace splitzy_dotnet.Application
         public static string ClientIp(HttpContext context) =>
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
+        /// <summary>
+        /// Stops the start when a signing key is missing, a placeholder or shorter than HS256 needs (32 bytes), or when
+        /// both keys are the same (a password-reset token must not be signed like an access token). The key of invite
+        /// links is optional, but follows the same rules when it is set.
+        /// </summary>
+        public static void ValidateSigningKeys(string? jwtKey, string? otpJwtKey, string? inviteLinksKey = null)
+        {
+            // The placeholders in appsettings.json are shorter than 32 bytes, so the length check covers them
+            static bool Usable(string? key) => !string.IsNullOrWhiteSpace(key) && Encoding.UTF8.GetByteCount(key) >= 32;
+
+            if (!Usable(jwtKey) || !Usable(otpJwtKey) || jwtKey == otpJwtKey)
+                throw new InvalidOperationException(
+                    "Jwt:Key and OtpJwt:Key must both be set to different secrets of at least 32 bytes.");
+
+            if (!string.IsNullOrEmpty(inviteLinksKey) && (!Usable(inviteLinksKey) || inviteLinksKey == jwtKey || inviteLinksKey == otpJwtKey))
+                throw new InvalidOperationException(
+                    "InviteLinks:Key must be a secret of at least 32 bytes that differs from Jwt:Key and OtpJwt:Key, or not be set.");
+        }
+
+        /// <summary>The client's correlation id when it is short and plain enough to log and echo, else a new one.</summary>
+        public static string ResolveCorrelationId(string? header) =>
+            header is { Length: > 0 and <= 64 } && header.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')
+                ? header
+                : Guid.NewGuid().ToString();
+
         /// <summary>Swagger, everywhere except Production.</summary>
         public static void UseApiDocs(WebApplication app)
         {
@@ -100,14 +126,6 @@ namespace splitzy_dotnet.Application
                         QueueLimit = 0
                     });
             });
-
-            // For testing purposes
-            options.AddFixedWindowLimiter("fixed", opt =>
-            {
-                opt.Window = TimeSpan.FromMinutes(1);
-                opt.PermitLimit = 5;
-                opt.QueueLimit = 0;
-            });
         }
 
         /// <summary>
@@ -128,7 +146,11 @@ namespace splitzy_dotnet.Application
         // ============================
         public void ConfigureServices(IServiceCollection services)
         {
+            if (!_env.IsDevelopment())
+                ValidateSigningKeys(_config["Jwt:Key"], _config["OtpJwt:Key"], _config["InviteLinks:Key"]);
+
             services.AddControllers();
+            services.AddMemoryCache();
 
             // ============================
             // Forwarded Headers (fixes ClientIp showing ::1 behind nginx/proxy)
@@ -147,6 +169,7 @@ namespace splitzy_dotnet.Application
             services.Configure<GoogleSettings>(_config.GetSection("Google"));
             services.Configure<JwtSettings>(_config.GetSection("Jwt"));
             services.Configure<OtpJwtSettings>(_config.GetSection("OtpJwt"));
+            services.Configure<InviteLinkSettings>(_config.GetSection("InviteLinks"));
             services.Configure<EmailSettings>(_config.GetSection("Email"));
             services.Configure<MessagingSettings>(_config.GetSection("MessagingService"));
             services.Configure<AppSettings>(_config.GetSection("App"));
@@ -187,7 +210,6 @@ namespace splitzy_dotnet.Application
             {
                 Environment.SetEnvironmentVariable("MW_API_KEY", mwSettings.ApiKey);
                 Environment.SetEnvironmentVariable("MW_TARGET", mwSettings.TargetUrl);
-                Environment.SetEnvironmentVariable("MW_SERVICE_NAME", mwSettings.ServiceName);
             }
             services.ConfigureMWInstrumentation(_config);
 
@@ -201,26 +223,6 @@ namespace splitzy_dotnet.Application
             })
             .AddJwtBearer(options =>
             {
-                var config = services.BuildServiceProvider()
-                                     .GetRequiredService<ISplitzyConfig>();
-
-                options.TokenValidationParameters = new TokenValidationParameters
-                {
-                    ValidateIssuer = true,
-                    ValidateAudience = true,
-                    ValidateLifetime = true,
-                    ValidateIssuerSigningKey = true,
-
-                    ValidIssuer = config.Jwt.Issuer,
-                    ValidAudience = config.Jwt.Audience,
-
-                    IssuerSigningKey = new SymmetricSecurityKey(
-                        Encoding.UTF8.GetBytes(config.Jwt.Key)
-                    ),
-
-                    ClockSkew = TimeSpan.Zero
-                };
-
                 options.Events = new JwtBearerEvents
                 {
                     OnAuthenticationFailed = ctx =>
@@ -231,18 +233,44 @@ namespace splitzy_dotnet.Application
                             ctx.Exception.Message);
                         return Task.CompletedTask;
                     },
-                    OnTokenValidated = ctx =>
+                    OnTokenValidated = async ctx =>
                     {
+                        var services = ctx.HttpContext.RequestServices;
+                        if (await SessionRevocation.IsRevokedAsync(ctx.Principal!, services.GetRequiredService<SplitzyContext>(),
+                                services.GetRequiredService<IMemoryCache>()))
+                        {
+                            ctx.Fail("The session was revoked");
+                            return;
+                        }
+
                         var userId = ctx.Principal?.FindFirstValue(ClaimTypes.NameIdentifier)
                                   ?? ctx.Principal?.FindFirstValue("sub")
                                   ?? "unknown";
                         Log.Debug("JWT token validated for UserId={UserId} on {RequestPath}",
                             userId,
                             ctx.HttpContext.Request.Path);
-                        return Task.CompletedTask;
                     }
                 };
             });
+
+            services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+                .Configure<ISplitzyConfig>((options, config) =>
+                    options.TokenValidationParameters = new TokenValidationParameters
+                    {
+                        ValidateIssuer = true,
+                        ValidateAudience = true,
+                        ValidateLifetime = true,
+                        ValidateIssuerSigningKey = true,
+
+                        ValidIssuer = config.Jwt.Issuer,
+                        ValidAudience = config.Jwt.Audience,
+
+                        IssuerSigningKey = new SymmetricSecurityKey(
+                            Encoding.UTF8.GetBytes(config.Jwt.Key)
+                        ),
+
+                        ClockSkew = TimeSpan.Zero
+                    });
 
             services.AddAuthorization(options =>
             {
@@ -370,14 +398,12 @@ namespace splitzy_dotnet.Application
 
             // ============================
             // 3. Correlation ID middleware
-            //    Reads X-Correlation-Id header or generates one,
+            //    Reads X-Correlation-Id header (if safe) or generates one,
             //    pushes into Serilog LogContext for every log in the request
             // ============================
             app.Use(async (context, next) =>
             {
-                var correlationId =
-                    context.Request.Headers["X-Correlation-Id"].FirstOrDefault()
-                    ?? Guid.NewGuid().ToString();
+                var correlationId = ResolveCorrelationId(context.Request.Headers["X-Correlation-Id"].FirstOrDefault());
 
                 context.Response.Headers["X-Correlation-Id"] = correlationId;
 
@@ -442,6 +468,9 @@ namespace splitzy_dotnet.Application
 
             app.MapHealthChecks("/health").DisableRateLimiting();
             app.MapControllers();
+
+            if (string.IsNullOrWhiteSpace(_config["InviteLinks:Key"]))
+                app.Logger.LogWarning("InviteLinks:Key is not set: group invite links are made with Jwt:Key, so changing that key replaces them");
 
             // ============================
             // 7. Auto DB Migration

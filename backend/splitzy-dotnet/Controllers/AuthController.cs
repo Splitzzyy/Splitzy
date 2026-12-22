@@ -1,9 +1,11 @@
-﻿using System.Security.Cryptography;
+﻿using System.ComponentModel.DataAnnotations;
+using System.Security.Cryptography;
 using Google.Apis.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.Tokens;
 using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
@@ -25,20 +27,61 @@ namespace splitzy_dotnet.Controllers
         private readonly ILogger<AuthController> _logger;
         private readonly IMessageProducer _messageProducer;
         private readonly ISplitzyConfig _config;
+        private readonly IMemoryCache _cache;
 
         public AuthController(
             SplitzyContext context,
             IJWTService jWTService,
             ILogger<AuthController> logger,
             IMessageProducer messageProducer,
-            ISplitzyConfig config)
+            ISplitzyConfig config,
+            IMemoryCache cache)
         {
             _context = context;
             _jWTService = jWTService;
             _logger = logger;
             _messageProducer = messageProducer;
             _config = config;
+            _cache = cache;
         }
+
+        /// <summary>One password-reset or verification email per account in this time, whatever IP asks for it.</summary>
+        // ponytail: in memory, so each replica allows one; store it in the database if that ever matters
+        private static readonly TimeSpan EmailCooldown = TimeSpan.FromMinutes(2);
+
+        private static readonly object CooldownLock = new();
+
+        /// <summary>False while the account's last email of this kind is within the cooldown; otherwise starts a new one.</summary>
+        private bool TryStartEmailCooldown((string Kind, int UserId) key)
+        {
+            // One step, so of several requests at once only one starts the cooldown
+            lock (CooldownLock)
+            {
+                if (_cache.TryGetValue(key, out _))
+                    return false;
+                _cache.Set(key, true, EmailCooldown);
+                return true;
+            }
+        }
+
+        /// <summary>
+        /// Queues the email. A broker failure is logged, not returned (a 500 would tell that the account exists), and
+        /// ends the cooldown so the user can try again.
+        /// </summary>
+        private async Task TrySendAsync(EmailMessage message, (string Kind, int UserId) key)
+        {
+            try
+            {
+                await _messageProducer.SendMessageAsync(message);
+            }
+            catch (Exception ex)
+            {
+                _cache.Remove(key);
+                _logger.LogError(ex, "Failed to queue {Kind} email. UserId={UserId}", key.Kind, key.UserId);
+            }
+        }
+
+        private static string NewVerificationToken() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
 
         /// <summary>
         /// Health check endpoint for Auth API.
@@ -77,10 +120,14 @@ namespace splitzy_dotnet.Controllers
 
             user.Email = Helper.NormalizeEmail(user.Email);
             var loginUser = await _context.Users.FirstOrDefaultAsync(u => u.Email == user.Email);
+            // Always checks a password, so the response time does not tell whether the account exists
+            var passwordMatches = HashingService.VerifyPassword(
+                user.Password, loginUser?.PasswordHash ?? HashingService.DummyHash, out var needsRehash);
+
             // Placeholders (invited, never signed up) have no password: same response as unknown email
             if (loginUser == null || loginUser.PasswordHash == null)
             {
-                _logger.LogError("Login failed: Email not found. Email={Email}", user.Email);
+                _logger.LogWarning("Login failed: no account with a password for this email");
                 return Unauthorized(new ApiResponse<string>
                 {
                     Success = false,
@@ -88,26 +135,24 @@ namespace splitzy_dotnet.Controllers
                 });
             }
 
+            if (!passwordMatches)
+            {
+                _logger.LogWarning("Login failed: Incorrect password. UserId={UserId}", loginUser.UserId);
+
+                return Unauthorized(new ApiResponse<string>
+                {
+                    Success = false,
+                    Message = "Invalid credentials"
+                });
+            }
+
+            // Only after the password check: anyone else must not learn that the account exists
             if (!loginUser.IsEmailVerified)
             {
                 return Unauthorized(new ApiResponse<string>
                 {
                     Success = false,
                     Message = "Please verify your email before logging in"
-                });
-            }
-
-            if (!HashingService.VerifyPassword(user.Password, loginUser.PasswordHash, out var needsRehash))
-            {
-                _logger.LogError(
-                    "Login failed: Incorrect password. UserId={UserId}, Email={Email}",
-                    loginUser.UserId,
-                    loginUser.Email);
-
-                return Unauthorized(new ApiResponse<string>
-                {
-                    Success = false,
-                    Message = "Invalid credentials"
                 });
             }
 
@@ -156,9 +201,8 @@ namespace splitzy_dotnet.Controllers
             });
 
             _logger.LogInformation(
-                "Login successful. UserId={UserId}, Email={Email}",
-                loginUser.UserId,
-                loginUser.Email);
+                "Login successful. UserId={UserId}",
+                loginUser.UserId);
 
             var isMobile = Request.Headers["X-Platform"].ToString() == "mobile";
             return Ok(new ApiResponse<object>
@@ -178,6 +222,7 @@ namespace splitzy_dotnet.Controllers
         /// Creates a new user account and returns the created user ID.
         /// </remarks>
         [AllowAnonymous]
+        [EnableRateLimiting("login")]
         [HttpPost("signup")]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status201Created)]
         [ProducesResponseType(typeof(ApiResponse<string>), StatusCodes.Status400BadRequest)]
@@ -199,7 +244,7 @@ namespace splitzy_dotnet.Controllers
 
             if (existing is { IsRegistered: true })
             {
-                _logger.LogError("Signup failed: Email already exists. Email={Email}", request.Email);
+                _logger.LogWarning("Signup failed: Email already exists. UserId={UserId}", existing.UserId);
                 return BadRequest(new ApiResponse<string>
                 {
                     Success = false,
@@ -259,7 +304,7 @@ namespace splitzy_dotnet.Controllers
                 var verification = new EmailVerification
                 {
                     UserId = user.UserId,
-                    Token = Guid.NewGuid().ToString("N"),
+                    Token = NewVerificationToken(),
                     ExpiresAt = DateTime.UtcNow.AddHours(24),
                     IsUsed = false,
                     CreatedAt = DateTime.UtcNow
@@ -272,9 +317,8 @@ namespace splitzy_dotnet.Controllers
                 await transaction.CommitAsync();
 
                 _logger.LogInformation(
-                   "Signup successful. UserId={UserId}, Email={Email}",
-                   user.UserId,
-                   user.Email);
+                   "Signup successful. UserId={UserId}",
+                   user.UserId);
 
                 var emailEvent = new EmailMessage
                 {
@@ -310,7 +354,7 @@ namespace splitzy_dotnet.Controllers
             {
                 await transaction.RollbackAsync();
 
-                _logger.LogError(ex, "Signup failed for Email={Email}", request.Email);
+                _logger.LogError(ex, "Signup failed");
 
                 return StatusCode(
                     StatusCodes.Status500InternalServerError,
@@ -322,8 +366,8 @@ namespace splitzy_dotnet.Controllers
         /// Logs out the current user.
         /// </summary>
         /// <remarks>
-        /// For JWT-based authentication, logout is handled entirely on the client
-        /// by removing the stored token.
+        /// Deletes the session's refresh token (from the cookie, or from the body with <c>X-Platform: mobile</c>) and
+        /// clears the cookie. The access token is not revoked: the client drops it, and it expires on its own.
         /// </remarks>
         [HttpPost("logout")]
         [ProducesResponseType(typeof(ApiResponse<string>), StatusCodes.Status200OK)]
@@ -418,9 +462,7 @@ namespace splitzy_dotnet.Controllers
                         Audience = validAudiences
                     });
 
-                _logger.LogInformation(
-                    "Google token validated successfully. Email={Email}",
-                    payload.Email);
+                _logger.LogInformation("Google token validated successfully");
             }
             catch (Exception ex)
             {
@@ -434,9 +476,7 @@ namespace splitzy_dotnet.Controllers
 
             if (!payload.EmailVerified)
             {
-                _logger.LogError(
-                    "Google login failed: Email not verified. Email={Email}",
-                    payload.Email);
+                _logger.LogWarning("Google login failed: Email not verified");
 
                 return Unauthorized(new ApiResponse<string>
                 {
@@ -474,9 +514,8 @@ namespace splitzy_dotnet.Controllers
 
 
             _logger.LogInformation(
-                "Google login successful. UserId={UserId}, Email={Email}",
-                user.UserId,
-                user.Email);
+                "Google login successful. UserId={UserId}",
+                user.UserId);
 
             var isMobileGoogle = Request.Headers["X-Platform"].ToString() == "mobile";
             return Ok(new ApiResponse<object>
@@ -519,6 +558,10 @@ namespace splitzy_dotnet.Controllers
             if (user == null || user.PasswordHash == null)
                 return Ok(response);
 
+            var cooldown = ("password reset", user.UserId);
+            if (!TryStartEmailCooldown(cooldown))
+                return Ok(response);
+
             // Generate reset token
             var token = _jWTService.GeneratePasswordResetToken(user.UserId, user.PasswordHash);
 
@@ -532,7 +575,7 @@ namespace splitzy_dotnet.Controllers
                 Payload = new { ResetLink = resetLink }
             };
 
-            await _messageProducer.SendMessageAsync(emailEvent);
+            await TrySendAsync(emailEvent, cooldown);
             return Ok(response);
         }
 
@@ -556,7 +599,7 @@ namespace splitzy_dotnet.Controllers
                 return BadRequest(new
                 {
                     success = false,
-                    message = "Password must be at least 6 characters"
+                    message = "Password must be 8 to 128 characters"
                 });
             }
 
@@ -568,10 +611,11 @@ namespace splitzy_dotnet.Controllers
             }
             catch (Exception ex) when (ex is SecurityTokenException or ArgumentException)
             {
+                _logger.LogWarning("Password reset rejected: {Error}", ex.GetType().Name);
                 return Unauthorized(new
                 {
                     success = false,
-                    message = ex is SecurityTokenException ? ex.Message : "Invalid token"
+                    message = "Invalid or expired reset token"
                 });
             }
 
@@ -613,6 +657,7 @@ namespace splitzy_dotnet.Controllers
             {
                 await SaveDeletingTokensAsync();
                 await transaction.CommitAsync();
+                SessionRevocation.Forget(_cache, userId);
             }
             catch (DbUpdateConcurrencyException)
             {
@@ -728,9 +773,9 @@ namespace splitzy_dotnet.Controllers
         public async Task<IActionResult> Refresh([FromBody] MobileRefreshRequest? request = null)
         {
             var isMobile = Request.Headers["X-Platform"].ToString() == "mobile";
-            var refreshToken = isMobile && request != null
-                ? request.RefreshToken
-                : Request.Cookies["refresh_token"];
+            // Mobile answers carry the new refresh token in the body, so the old one must come from the body too: with
+            // the cookie, a script on the page could send the header and read the HttpOnly token
+            var refreshToken = isMobile ? request?.RefreshToken : Request.Cookies["refresh_token"];
             if (string.IsNullOrEmpty(refreshToken))
                 return Unauthorized();
 
@@ -770,6 +815,7 @@ namespace splitzy_dotnet.Controllers
 
                 await RevokeAllOnReuseAsync(storedToken);
                 await transaction.CommitAsync();
+                SessionRevocation.Forget(_cache, storedToken.UserId);
                 return RefreshRejected("Invalid refresh token");
             }
 
@@ -831,7 +877,7 @@ namespace splitzy_dotnet.Controllers
         /// <summary>
         /// A rotated refresh token was presented again: a copy of it is in someone else's hands, so end every session of
         /// the user. Rows are deleted, so presenting any of them again is just an unknown token and sweeps nothing.
-        /// Access tokens already issued stay valid until they expire (Jwt:ExpiryMinutes); only refreshing stops.
+        /// Access tokens already issued stop working within a minute (SessionRevocation).
         /// Called by Refresh while it holds the user lock.
         /// </summary>
         private async Task RevokeAllOnReuseAsync(RefreshToken presented)
@@ -896,15 +942,17 @@ namespace splitzy_dotnet.Controllers
         /// </summary>
         /// <remarks>This endpoint can be accessed without authentication. Once a token is used or
         /// expired, it cannot be reused for verification.</remarks>
-        /// <param name="token">The email verification token to validate. This value is typically provided to the user via email and must be
-        /// valid, unused, and unexpired.</param>
+        /// <param name="request">The token from the emailed link. In the body, so it stays out of proxy logs.</param>
         /// <returns>An <see cref="IActionResult"/> indicating the result of the verification. Returns a success response if the
         /// token is valid and the email is verified; otherwise, returns a bad request response if the token is invalid
         /// or expired.</returns>
         [AllowAnonymous]
-        [HttpGet("verify-email")]
-        public async Task<IActionResult> VerifyEmail(string token)
+        [EnableRateLimiting("login")]
+        [HttpPost("verify-email")]
+        public async Task<IActionResult> VerifyEmail([FromBody] VerifyEmailRequest request)
         {
+            var token = request.Token;
+
             // Lock the user before reading the token: a concurrent signup claiming the same
             // account deletes superseded tokens under this lock, so a stale link is rejected
             // instead of activating the newer claimant's password.
@@ -958,6 +1006,14 @@ namespace splitzy_dotnet.Controllers
             });
         }
 
+        /// <summary>Same as the POST, for clients that still send the token in the query string.</summary>
+        // Remove once no supported Android version calls it
+        [Obsolete("Use POST: a token in the URL ends up in proxy logs")]
+        [AllowAnonymous]
+        [EnableRateLimiting("login")]
+        [HttpGet("verify-email")]
+        public Task<IActionResult> VerifyEmailFromLink([MaxLength(200)] string token) => VerifyEmail(new VerifyEmailRequest { Token = token });
+
         /// <summary>
         /// Initiates the process to resend an email verification link to the specified email address if the user exists
         /// and has not yet verified their email.
@@ -966,21 +1022,42 @@ namespace splitzy_dotnet.Controllers
         /// user account or whether the email is already verified, in order to prevent email enumeration attacks. If the
         /// user exists and their email is unverified, a new verification token is generated and a verification email is
         /// sent.</remarks>
-        /// <param name="email">The email address of the user to whom the verification link should be sent. Cannot be null or empty.</param>
+        /// <param name="email">The email address, for clients that still send it in the query string.</param>
+        /// <param name="request">The email address of the user to whom the verification link should be sent.</param>
         /// <returns>An HTTP 200 OK response regardless of whether the email exists or is already verified. No information is
         /// disclosed about the existence or verification status of the email address.</returns>
         [AllowAnonymous]
         [EnableRateLimiting("login")]
         [HttpPost("resend-verification")]
-        public async Task<IActionResult> ResendVerification(string email)
+        public async Task<IActionResult> ResendVerification(
+            [FromQuery, MaxLength(150)] string? email = null, [FromBody] ResendVerificationRequest? request = null)
         {
-            email = Helper.NormalizeEmail(email ?? "");
+            email = Helper.NormalizeEmail(request?.Email ?? email ?? "");
+            if (email.Length == 0)
+                return BadRequest("Email is required");
+
             var user = await _context.Users.FirstOrDefaultAsync(x => x.Email == email);
 
             if (user == null || user.IsEmailVerified || user.PasswordHash == null)
                 return Ok(); // avoid email enumeration; placeholders have nothing to verify
 
-            var token = Guid.NewGuid().ToString("N");
+            var cooldown = ("verification", user.UserId);
+            if (!TryStartEmailCooldown(cooldown))
+                return Ok();
+
+            // Same lock as signup and verify-email, so only the newest link works and a verification that
+            // happens meanwhile is seen
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await _context.LockUserAsync(user.UserId);
+            await _context.Entry(user).ReloadAsync();
+            if (user.IsEmailVerified)
+                return Ok();
+
+            _context.EmailVerifications.RemoveRange(await _context.EmailVerifications
+                .Where(v => v.UserId == user.UserId && !v.IsUsed)
+                .ToListAsync());
+
+            var token = NewVerificationToken();
 
             _context.EmailVerifications.Add(new EmailVerification
             {
@@ -991,6 +1068,7 @@ namespace splitzy_dotnet.Controllers
             });
 
             await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
 
             var emailEvent = new EmailMessage
             {
@@ -1004,7 +1082,7 @@ namespace splitzy_dotnet.Controllers
                 }
             };
 
-            await _messageProducer.SendMessageAsync(emailEvent);
+            await TrySendAsync(emailEvent, cooldown);
 
             return Ok();
         }

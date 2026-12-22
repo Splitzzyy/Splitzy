@@ -46,8 +46,16 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 AutomaticRecoveryEnabled = true
             };
 
-            _connection = await factory.CreateConnectionAsync(stoppingToken);
-            _channel = await _connection.CreateChannelAsync(cancellationToken: stoppingToken);
+            _connection = await EmailConsumer.ConnectWithRetryAsync(factory, _logger, channel => StartConsumingAsync(channel, stoppingToken), stoppingToken);
+
+            _logger.LogInformation("PushConsumer started. Listening to {Queue}", _queues.MainQueue);
+
+            await Task.Delay(Timeout.Infinite, stoppingToken);
+        }
+
+        private async Task StartConsumingAsync(IChannel channel, CancellationToken stoppingToken)
+        {
+            _channel = channel; // before consuming: messages can arrive at once
             await _channel.BasicQosAsync(0, 5, false);
 
             foreach (var queue in new[] { _queues.MainQueue, _queues.DeadLetterQueue })
@@ -61,10 +69,6 @@ namespace splitzy_dotnet.Services.BackgroundServices
             consumer.ReceivedAsync += OnMessageReceived;
             await _channel.BasicConsumeAsync(queue: _queues.MainQueue, autoAck: false, consumer: consumer,
                 cancellationToken: stoppingToken);
-
-            _logger.LogInformation("PushConsumer started. Listening to {Queue}", _queues.MainQueue);
-
-            await Task.Delay(Timeout.Infinite, stoppingToken);
         }
 
         private async Task OnMessageReceived(object sender, BasicDeliverEventArgs ea)
@@ -98,6 +102,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 _logger.LogWarning("Push moved to DEAD queue. EventId={EventId}", pushEvent?.EventId);
 
             await _channel!.BasicPublishAsync(exchange: "", routingKey: queue,
+                mandatory: false, basicProperties: new BasicProperties { Persistent = true },
                 body: message is null ? ea.Body : Encoding.UTF8.GetBytes(JsonSerializer.Serialize(message)));
             await _channel!.BasicAckAsync(ea.DeliveryTag, false);
         }
@@ -123,10 +128,7 @@ namespace splitzy_dotnet.Services.BackgroundServices
 
         public override async Task StopAsync(CancellationToken cancellationToken)
         {
-            if (_channel is not null)
-                await _channel.CloseAsync(cancellationToken);
-            if (_connection is not null)
-                await _connection.CloseAsync(cancellationToken);
+            await EmailConsumer.CloseAsync(_channel, _connection, cancellationToken);
             await base.StopAsync(cancellationToken);
         }
     }

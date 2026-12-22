@@ -51,6 +51,29 @@ export interface AddMembersRequest {
     groupId: number
     userEmails: string[];
 }
+/** A group's invite link (#236); url and token are null while it is turned off. */
+export interface InviteLink {
+  enabled: boolean;
+  url: string | null;
+  token: string | null;
+  expiresAt?: string | null; // UTC; missing on an older API
+  canManage: boolean;
+}
+
+/** What an invite link shows before joining; groupId only for someone already in the group. */
+export interface InvitePreview {
+  groupName: string;
+  creatorFirstName: string | null;
+  memberCount: number;
+  alreadyMember: boolean;
+  groupId: number | null;
+}
+
+export interface JoinedGroup {
+  groupId: number;
+  groupName: string;
+  alreadyMember: boolean;
+}
 export type ToastType = 'success' | 'error' | 'info';
 
 export interface Toast {

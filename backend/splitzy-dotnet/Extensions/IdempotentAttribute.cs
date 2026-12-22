@@ -31,7 +31,17 @@ namespace splitzy_dotnet.Extensions
         public static readonly TimeSpan Retention = TimeSpan.FromHours(24);
 
         private static readonly TimeSpan InFlightWait = TimeSpan.FromSeconds(10);
-        private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
+        private static readonly int[] PollDelaysMs = [100, 250, 500, 1000];
+
+        /// <summary>
+        /// The wait before the given poll (0 = first) for a request still in flight: short at first, as most finish
+        /// quickly, then up to a second, and never past the end of the wait or negative.
+        /// </summary>
+        public static TimeSpan PollDelay(int poll, TimeSpan remaining)
+        {
+            var delay = TimeSpan.FromMilliseconds(PollDelaysMs[Math.Clamp(poll, 0, PollDelaysMs.Length - 1)]);
+            return remaining <= TimeSpan.Zero ? TimeSpan.Zero : delay < remaining ? delay : remaining;
+        }
 
         public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
         {
@@ -122,7 +132,7 @@ namespace splitzy_dotnet.Extensions
             // While the first request is still running (e.g. a double tap), wait for its result.
             // Recheck the hash on every reload: if that request failed and released the key, a request
             // with a different payload may have claimed it in the meantime.
-            while (true)
+            for (var poll = 0; ; poll++)
             {
                 if (row == null)
                     return null;
@@ -133,10 +143,11 @@ namespace splitzy_dotnet.Extensions
                 if (row.StatusCode != null)
                     break;
 
-                if (DateTime.UtcNow >= deadline)
+                var remaining = deadline - DateTime.UtcNow;
+                if (remaining <= TimeSpan.Zero)
                     return InFlightResult();
 
-                await Task.Delay(PollInterval, http.RequestAborted);
+                await Task.Delay(PollDelay(poll, remaining), http.RequestAborted);
                 row = await FindAsync(db, existing.UserId, existing.Key);
             }
 

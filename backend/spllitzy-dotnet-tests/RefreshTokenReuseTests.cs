@@ -59,7 +59,8 @@ namespace spllitzy_dotnet_tests
         private static JWTService NewJwt() => new(new Mock<ILogger<JWTService>>().Object, Config().Object);
 
         private static AuthController NewController(SplitzyContext context) =>
-            new(context, NewJwt(), new Mock<ILogger<AuthController>>().Object, new Mock<IMessageProducer>().Object, Config().Object);
+            new(context, NewJwt(), new Mock<ILogger<AuthController>>().Object, new Mock<IMessageProducer>().Object, Config().Object,
+                new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()));
 
         /// <summary>
         /// <paramref name="rotatedAgo"/> set: rotated by Refresh that long ago (revoked, and ExpiresAt is the rotation time).
@@ -110,6 +111,18 @@ namespace spllitzy_dotnet_tests
             http.Request.Headers["X-Platform"] = "mobile";
             auth.ControllerContext = new ControllerContext { HttpContext = http };
             return auth;
+        }
+
+        [Test]
+        public async Task Refresh_MobileHeaderWithoutBody_IgnoresTheCookie()
+        {
+            // #231: a script on the page could send the header and read the new HttpOnly token from the answer
+            AddToken(1, "a", TimeSpan.FromHours(1));
+            var auth = Mobile(_auth);
+            auth.Request.Headers.Cookie = "refresh_token=a";
+
+            Assert.That(await auth.Refresh(null), Is.InstanceOf<UnauthorizedResult>());
+            Assert.That(IsActive("a"), Is.True, "not rotated: the web session goes on");
         }
 
         [Test]
@@ -222,7 +235,8 @@ namespace spllitzy_dotnet_tests
             // CodeQL cs/log-forging: X-Platform is client-controlled; a line break would forge a log entry
             AddToken(1, "stolen", TimeSpan.FromHours(2), rotatedAgo: TimeSpan.FromHours(1));
             var logger = new Mock<ILogger<AuthController>>();
-            var auth = new AuthController(_context, NewJwt(), logger.Object, new Mock<IMessageProducer>().Object, Config().Object);
+            var auth = new AuthController(_context, NewJwt(), logger.Object, new Mock<IMessageProducer>().Object, Config().Object,
+                new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()));
             var http = new DefaultHttpContext();
             http.Request.Headers.Cookie = "refresh_token=stolen";
             http.Request.Headers["X-Platform"] = "web\r\nFAKE entry";

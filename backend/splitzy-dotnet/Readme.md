@@ -45,7 +45,8 @@ cd Splitzy/backend/splitzy-dotnet
 2. **Configure settings** (environment variables or a local, untracked settings file; never commit real secrets)
    - `Postgres:ConnectionString`
    - `Jwt:Key`, `Jwt:Issuer`, `Jwt:Audience`, `Jwt:ExpiryMinutes`
-   - `OtpJwt:Key`
+   - `OtpJwt:Key` (outside Development both keys must be different and at least 32 bytes, or the API does not start)
+   - `InviteLinks:Key` (optional): the secret group invite links are made with, e.g. from `openssl rand -base64 48`. Outside Development it must be at least 32 bytes and differ from the two keys above, or the API does not start. Without it the links are made with `Jwt:Key` and the API logs a warning. Changing the key in use replaces a group's link the next time a member opens it.
    - `MessagingService:*` (RabbitMQ host, port, credentials and queue names)
    - `Email:*` (SMTP sender) and `Google:ClientId`
    - `Push:*` (optional, push notifications to the Android app through Firebase Cloud Messaging): `Push:Enabled` (default `false`), `Push:ProjectId` (Firebase project id) and `Push:CredentialsFile` (path of the Firebase service account key; a secret, mount it). When enabled, startup fails unless the project id is set and the key file exists.
@@ -70,6 +71,11 @@ dotnet ef database update
 ```
 dotnet test ../spllitzy-dotnet-tests
 ```
+   The integration tests (`PostgresTests`) are ignored unless `SPLITZY_TEST_POSTGRES` holds a connection string of a PostgreSQL superuser; each run creates and drops its own database. CI always runs them. Locally:
+```bash
+docker run -d --rm --name splitzy-test-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17-alpine
+SPLITZY_TEST_POSTGRES="Host=127.0.0.1;Port=55432;Username=postgres;Password=test" dotnet test ../spllitzy-dotnet-tests
+```
 
 ---
 
@@ -84,8 +90,8 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
 
 ## Rules worth knowing
 
-- **Email verification**: password signups must verify their email before they can log in (`/api/Auth/verify-email`, `/api/Auth/resend-verification`).
-- **Authorization**: group-scoped endpoints (expenses, settle-up, group overview/summary, add members, delete group) return `403` unless the caller is a member of the group. Payer and split users must be group members (`400` otherwise).
+- **Email verification**: password signups must verify their email before they can log in (`POST /api/Auth/verify-email` with `{ "token": "..." }`, `POST /api/Auth/resend-verification` with `{ "email": "..." }`). Both still accept the value in the query string (`GET` for `verify-email`) for older app versions; don't use that in new code, it ends up in proxy logs.
+- **Authorization**: group-scoped endpoints (expenses, settle-up, group overview/summary, add members, delete group) return `403` unless the caller is a member of the group. Payer and split users must be group members (`400` otherwise). Only the group's creator can delete it (`403` with a message otherwise); groups older than `groups.created_by_user_id` have no known creator, so any member can. `canDelete` in `GetGroupOverview` tells which applies to the caller.
 - **Concurrency**: writes that change a group's balances or members lock that group's row for the duration of the transaction, so parallel requests apply one after another.
 - **Idempotency**: write endpoints (add/update/delete expense, settle-up, create group, add members, delete group, reminders) accept an optional `Idempotency-Key` header (max 100 chars, scoped per user, kept 24 hours).
   - The first request with a key runs; repeats with the same key and payload get the stored response with `Idempotent-Replayed: true` instead of running again.
@@ -97,7 +103,7 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
   - Events: an expense added or changed (to everyone on it, before or after the change), a settle-up (to both parties), being added to a group (to added users with an account) and a payment reminder (to the person who owes). Never to the person who did it.
   - Recipients' settings and group mutes are checked when the event is sent; former members of the group get nothing.
   - Messages are FCM data messages with `eventId`, `type`, `userId`, `title`, `body` and, where they apply, `groupId` and `expenseId`. `eventId` is the same on every delivery, so the app can collapse a notification delivered twice.
-  - A password reset or a detected refresh-token reuse deletes the user's devices and records when (`users.sessions_revoked_at`). An access token issued before that stays valid until it expires, but registering a device with it returns `401`, so an ended session can't start receiving notifications again. Access tokens carry `iat` for this.
+  - A password reset or a detected refresh-token reuse deletes the user's devices and records when (`users.sessions_revoked_at`). Every endpoint answers `401` to an access token issued before that, at once on the replica that ended the session and within a minute on others (the time is cached); registering a device is refused at once, so an ended session can't start receiving notifications again. Access tokens carry `iat` for this.
   - What the app must do: register on sign-in and whenever the token changes, call `DELETE` before signing out, show a notification only if its `userId` is the signed-in user (a phone can stay registered when it signed out offline), and collapse notifications with the same `eventId`.
   - Registering a token takes it over from any account that had it (one row per token, for account switches on a shared phone). FCM tokens are never returned by the API.
 
@@ -117,7 +123,7 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
    "data": { "id": 1, "token": "<JWT_TOKEN>", "refreshToken": null }
  }
  ```
-  Mobile clients send `X-Platform: mobile` to receive the refresh token in the body; web clients get it as an HTTP-only cookie.
+  Mobile clients send `X-Platform: mobile` to receive the refresh token in the body, and must send it in the body of `/api/Auth/refresh`; web clients get it as an HTTP-only cookie.
 
 ### Group Management
 
@@ -145,6 +151,18 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
 - **POST** `/api/Group/AddUsersToGroup/{groupId}` – `{ "userEmails": ["..."] }`. Unknown emails are invited as placeholders and listed in `invitedEmails`.
 - **GET** `/api/Group/GetGroupOverview/{groupId}` – expenses, balances, settlements and members.
 - **DELETE** `/api/Group/DeleteGroup/{groupId}` – only when all balances are settled.
+
+Invite links, joining and leaving (#236). Refusals are `{ "success": false, "code", "message" }`; a token that isn't 22 base64url characters gets a plain validation 400.
+
+- **POST** `/api/Group/{groupId}/invite-link` – any member: `{ enabled, url, token, expiresAt, canManage }`. A link works for 7 days (`expiresAt`, UTC). Creates the first link and replaces an expired one; asking again doesn't extend it. `enabled: false` after a disable, with `url`, `token` and `expiresAt` null.
+- **POST** `/api/Group/{groupId}/invite-link/reset` – new link for 7 days, the old one stops working. Creator only (any member if the group has no recorded creator).
+- **DELETE** `/api/Group/{groupId}/invite-link` – turns the link off. Same people as reset.
+- **POST** `/api/Group/join/preview` – `{ "token" }` → `{ groupName, creatorFirstName, memberCount, alreadyMember, groupId }`
+- **POST** `/api/Group/join` – `{ "token" }` → `{ groupId, groupName, alreadyMember }`. At most 100 members per group.
+- **POST** `/api/Group/{groupId}/leave` – only with a settled balance; not the creator, not the last member.
+- **DELETE** `/api/Group/{groupId}/members/{userId}` – creator only, only with a settled balance.
+
+An expense that includes someone who left can't be changed or deleted until they are back in the group.
 
 ### Expense Management
 

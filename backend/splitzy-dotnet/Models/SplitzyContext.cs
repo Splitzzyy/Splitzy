@@ -33,6 +33,8 @@ public partial class SplitzyContext : DbContext
 
     public virtual DbSet<GroupInvite> GroupInvites { get; set; }
 
+    public DbSet<GroupInviteLink> GroupInviteLinks { get; set; }
+
     public DbSet<RefreshToken> RefreshTokens { get; set; }
     public virtual DbSet<EmailVerification> EmailVerifications { get; set; }
 
@@ -172,6 +174,39 @@ public partial class SplitzyContext : DbContext
                 .HasForeignKey(d => d.GroupId)
                 .OnDelete(DeleteBehavior.Cascade)
                 .HasConstraintName("group_invites_group_id_fkey");
+        });
+
+        modelBuilder.Entity<GroupInviteLink>(entity =>
+        {
+            entity.HasKey(e => e.GroupId).HasName("group_invite_links_pkey"); // one link per group
+
+            entity.ToTable("group_invite_links", t =>
+            {
+                t.HasCheckConstraint("group_invite_links_use_count_not_negative", "use_count >= 0");
+                t.HasCheckConstraint("group_invite_links_max_uses_positive", "max_uses > 0"); // null passes: no limit
+            });
+
+            entity.HasIndex(e => e.TokenHash, "group_invite_links_token_hash_key").IsUnique();
+            entity.HasIndex(e => e.CreatedByUserId, "ix_group_invite_links_created_by");
+
+            entity.Property(e => e.GroupId).ValueGeneratedNever().HasColumnName("group_id");
+            entity.Property(e => e.LinkId).HasColumnName("link_id");
+            entity.Property(e => e.TokenHash).HasMaxLength(64).HasColumnName("token_hash");
+            entity.Property(e => e.CreatedByUserId).HasColumnName("created_by");
+            entity.Property(e => e.CreatedAt).HasColumnName("created_at");
+            entity.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+            entity.Property(e => e.MaxUses).HasColumnName("max_uses");
+            entity.Property(e => e.UseCount).HasColumnName("use_count");
+            entity.Property(e => e.DisabledAt).HasColumnName("disabled_at");
+
+            entity.HasOne(e => e.Group).WithOne()
+                .HasForeignKey<GroupInviteLink>(e => e.GroupId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("group_invite_links_group_id_fkey");
+            entity.HasOne<User>().WithMany()
+                .HasForeignKey(e => e.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("group_invite_links_created_by_fkey");
         });
 
         modelBuilder.Entity<GroupBalance>(entity =>
@@ -328,7 +363,14 @@ public partial class SplitzyContext : DbContext
 
             entity.ToTable("groups");
 
+            entity.HasIndex(e => e.CreatedByUserId, "ix_groups_created_by_user_id");
+
             entity.Property(e => e.GroupId).HasColumnName("group_id");
+            entity.Property(e => e.CreatedByUserId).HasColumnName("created_by_user_id");
+            entity.HasOne<User>().WithMany()
+                .HasForeignKey(e => e.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("groups_created_by_user_id_fkey");
             entity.Property(e => e.CreatedAt)
                 .HasDefaultValueSql("CURRENT_TIMESTAMP")
                 .HasColumnType("timestamp without time zone")

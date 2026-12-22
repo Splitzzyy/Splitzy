@@ -1,0 +1,52 @@
+<div class="min-h-screen flex items-center justify-center py-12 px-4 dark:bg-zinc-900">
+  @if (state === 'loading') {
+  <app-loader></app-loader>
+  } @else {
+  <div class="max-w-md w-full bg-white dark:bg-zinc-800 rounded-2xl shadow-lg p-8 text-center space-y-6">
+    <div class="mx-auto h-16 w-16 rounded-full flex items-center justify-center shadow-lg"
+      [class]="state === 'error' ? 'bg-red-600' : 'bg-emerald-900'">
+      <i class="fas text-white text-2xl" [class]="state === 'error' ? 'fa-link-slash' : 'fa-user-group'"></i>
+    </div>
+
+    @switch (state) {
+    @case ('signedOut') {
+    <h1 class="text-2xl font-bold text-gray-900 dark:text-white">You're invited to a group</h1>
+    <p class="text-gray-600 dark:text-gray-400">Log in or sign up to see it. We'll bring you back here.</p>
+    <a routerLink="/login"
+      class="block w-full py-3 px-4 rounded-lg font-medium text-white bg-emerald-600 hover:bg-emerald-700">Log in</a>
+    <a routerLink="/register"
+      class="block w-full py-3 px-4 rounded-lg font-medium border border-gray-300 dark:border-zinc-600 text-gray-700 dark:text-gray-200">Sign up</a>
+    }
+    @case ('preview') {
+    <h1 class="text-2xl font-bold text-gray-900 dark:text-white break-words">{{ preview!.groupName }}</h1>
+    <p class="text-gray-600 dark:text-gray-400">
+      @if (preview!.creatorFirstName) { Created by {{ preview!.creatorFirstName }} · }
+      {{ preview!.memberCount }} {{ preview!.memberCount === 1 ? 'member' : 'members' }}
+    </p>
+    @if (preview!.alreadyMember) {
+    <p class="text-gray-700 dark:text-gray-300">You're already in this group.</p>
+    <button type="button" (click)="openGroup(preview!.groupId!)"
+      class="w-full py-3 px-4 rounded-lg font-medium text-white bg-emerald-600 hover:bg-emerald-700">Open group</button>
+    } @else {
+    <button type="button" (click)="join()" [disabled]="joining"
+      class="w-full py-3 px-4 rounded-lg font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50">
+      {{ joining ? 'Joining...' : 'Join group' }}</button>
+    }
+    }
+    @case ('error') {
+    <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Can't open this invite</h1>
+    <p role="alert" class="text-gray-600 dark:text-gray-400">{{ errorMessage }}</p>
+    @if (canRetry) {
+    <button type="button" (click)="loadPreview()"
+      class="w-full py-3 px-4 rounded-lg font-medium text-white bg-emerald-600 hover:bg-emerald-700">Try again</button>
+    }
+    <a routerLink="/dashboard" class="block font-medium text-emerald-600 hover:text-emerald-700">Go to Splitzy</a>
+    }
+    }
+
+    @if (isAndroid && state !== 'error') {
+    <a [href]="appLink" class="block font-medium text-emerald-600 hover:text-emerald-700">Open in app</a>
+    }
+  </div>
+  }
+</div>

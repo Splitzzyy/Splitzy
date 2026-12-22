@@ -22,11 +22,12 @@ namespace splitzy_dotnet.Extensions
 
         public static IApplicationBuilder UseAndroidVersionGate(this IApplicationBuilder app)
         {
+            var logger = app.ApplicationServices.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(AndroidVersionGate));
+
             // Fail open, but visibly: a mistyped minimum would otherwise turn the gate off without a trace
             var configured = app.ApplicationServices.GetRequiredService<IConfiguration>()[ConfigKey];
             if (!string.IsNullOrWhiteSpace(configured) && !TryParseMinimum(configured, out _))
-                app.ApplicationServices.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(AndroidVersionGate))
-                    .LogWarning("{ConfigKey} is not a non-negative whole number; the Android version gate is off", ConfigKey);
+                logger.LogWarning("{ConfigKey} is not a non-negative whole number; the Android version gate is off", ConfigKey);
 
             return app.Use(async (context, next) =>
             {
@@ -39,11 +40,11 @@ namespace splitzy_dotnet.Extensions
                     && !(int.TryParse(raw.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var versionCode)
                          && versionCode >= minimum))
                 {
-                    // Runs before request logging and rate limiting, so log the block here (header value capped, it's client-controlled)
+                    // Runs before request logging and rate limiting, so log the block here (header value capped, it's client-controlled).
+                    // Debug only: anyone can trigger it without limit, so it must not fill the logs.
                     var sent = Helper.ForLog(raw.ToString());
-                    context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(nameof(AndroidVersionGate))
-                        .LogInformation("Blocked Android versionCode {VersionCode} below minimum {Minimum} on {Method} {Path}",
-                            sent.Length > 16 ? sent[..16] + "…" : sent, minimum, context.Request.Method, Helper.ForLog(context.Request.Path));
+                    logger.LogDebug("Blocked Android versionCode {VersionCode} below minimum {Minimum} on {Method} {Path}",
+                        sent.Length > 16 ? sent[..16] + "…" : sent, minimum, Helper.ForLog(context.Request.Method), Helper.ForLog(context.Request.Path));
 
                     // 426 is an app-level contract with the Android app (#181), not an HTTP protocol upgrade: no Upgrade header on purpose
                     context.Response.StatusCode = StatusCodes.Status426UpgradeRequired;

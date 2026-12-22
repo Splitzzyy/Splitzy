@@ -31,7 +31,8 @@ namespace splitzy_dotnet.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError($"Error sending email: {ex.Message}");
+                // Type only: an SMTP error text can contain the recipient's address
+                _logger.LogError("Error sending email: {Error}", ex.GetType().Name);
                 throw;
             }
             finally

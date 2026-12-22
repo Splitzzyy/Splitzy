@@ -13,6 +13,9 @@ namespace splitzy_dotnet.Services
         private static readonly PasswordHasher<object> Hasher = new();
         private static readonly object NoUser = new();
 
+        /// <summary>Hash of a random password, checked when there is no account so that login takes the same time.</summary>
+        public static readonly string DummyHash = Hasher.HashPassword(NoUser, Guid.NewGuid().ToString());
+
         public static string HashPassword(string password) => Hasher.HashPassword(NoUser, password);
 
         public static bool VerifyPassword(string password, string hashedPassword) =>
