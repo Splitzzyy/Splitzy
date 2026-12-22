@@ -2,9 +2,15 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router, provideRouter } from '@angular/router';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 
 import { GroupsComponent } from './groups.component';
 import { SplitzService } from '../../services/splitz.service';
+import { ExpenseModalComponent } from '../expense-modal/expense-modal.component';
+import { SettleupComponent } from '../settleup/settleup.component';
+import { expectSavedOnce } from '../../../testing/save-once';
+import { renderAtWidth } from '../../../testing/render-at-width';
+import { MainLayoutComponent } from '../../../layout/main-layout/main-layout.component';
 import { environment } from '../../../../environments/environment';
 
 describe('GroupsComponent', () => {
@@ -31,12 +37,67 @@ describe('GroupsComponent', () => {
   for (const [canDelete, shown] of [[true, true], [undefined, true], [false, false]] as const) {
     it(`${shown ? 'shows' : 'hides'} "Delete Group" when canDelete is ${canDelete}`, () => {
       component.groupData = { id: 1, name: 'Trip', balance: 0, canDelete };
+      component.showGroupMenu = true;
       fixture.componentRef.changeDetectorRef.markForCheck();
       fixture.detectChanges();
 
       expect(fixture.nativeElement.textContent.includes('Add Member')).toBeTrue();
       expect(fixture.nativeElement.textContent.includes('Delete Group')).toBe(shown);
     });
+  }
+
+  // Next to the sidebar the page is much narrower than the window
+  const ROLES = {
+    creator: { canDelete: true, canRemoveMembers: true, last: 'Delete Group' },
+    member: { canDelete: false, canRemoveMembers: false, last: 'Leave Group' },
+  };
+  for (const [role, { last, ...rights }] of Object.entries(ROLES)) {
+    for (const width of [360, 900, 1024, 1280, 1440, 1536, 1920]) {
+      it(`fits the header in a ${width} px window, with every action of a ${role}`, () => {
+        spyOn(MainLayoutComponent.prototype, 'checkAuthStatus');
+        const layout = TestBed.createComponent(MainLayoutComponent);
+        layout.componentInstance.showLoader = false;
+        layout.detectChanges();
+        component.groupData = { id: 1, name: 'A very long group name '.repeat(5).slice(0, 100), balance: 5, memberCount: 3, ...rights };
+        component.showGroupMenu = true;
+        component.expenses = [{ expenseId: 1, name: 'Lunch', amount: 12345.67, createdAt: new Date().toISOString().replace('Z', '') }];
+        component.members = [{ memberId: 7, memberName: 'Bartholomew', memberEmail: '' }, { memberId: 8, memberName: 'Christopher', memberEmail: '' }];
+        component.userId = '7';
+        component.activeTab = 'members';
+        fixture.componentRef.changeDetectorRef.markForCheck();
+        fixture.detectChanges();
+        layout.nativeElement.querySelector('router-outlet').after(fixture.nativeElement);
+
+        const page = renderAtWidth(layout.nativeElement, width);
+        try {
+          expect(page.body.scrollWidth).withContext('no sideways scrolling').toBeLessThanOrEqual(width);
+          const visible = (e: Element) => e.getClientRects().length > 0;
+          const label = (e: Element) => (e.textContent!.trim() || e.getAttribute('aria-label')!).replace(/\s+/g, ' ');
+          const buttons = [...page.querySelectorAll('.z-40 button')].filter(visible);
+          const inHeader = buttons.filter(b => !b.closest('.mobile-bottom-nav'));
+          const row = [page.querySelector('h1')!, ...inHeader.filter(b => !b.closest('.absolute'))];
+          expect(row[0].getBoundingClientRect().width).withContext('group name').toBeGreaterThan(100);
+          const boxes = row.map(e => e.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+          boxes.slice(1).forEach((box, i) => expect(box.left).withContext('no overlap').toBeGreaterThanOrEqual(boxes[i].right));
+          expect(boxes.at(-1)!.right).toBeLessThanOrEqual(width);
+          row.slice(1).flatMap(b => [...b.querySelectorAll('span')]).forEach(s =>
+            expect(s.getBoundingClientRect().height).withContext(`${s.textContent} on one line`).toBeLessThan(30));
+
+          expect(page.querySelectorAll('.grid p.truncate').length + page.querySelectorAll('h4').length).toBe(4);
+          const cut = [...page.querySelectorAll('.grid p.truncate')].filter(p => p.scrollWidth > p.clientWidth);
+          if (width >= 1024) expect(cut.map(p => p.textContent)).withContext('amounts cut off').toEqual([]);
+          const names = [...page.querySelectorAll('h4')].filter(h => h.scrollWidth > h.clientWidth);
+          expect(names.map(h => h.textContent)).withContext('member names cut off').toEqual([]);
+
+          const settle = [...page.querySelectorAll('button')].filter(visible).map(label).filter(l => l === 'Settle Up');
+          expect(settle.length).toBe(1);
+          expect(inHeader.map(label).map(l => l.toLowerCase())).toEqual(jasmine.arrayContaining(
+            ['go back', 'add expense', 'invite via link', 'add member', 'export expenses', last.toLowerCase()]));
+        } finally {
+          page.defaultView!.frameElement!.remove();
+        }
+      });
+    }
   }
 
   // #236
@@ -48,12 +109,26 @@ describe('GroupsComponent', () => {
   };
   const showMembers = (canRemoveMembers?: boolean) => {
     component.groupId = 1;
-    component.userId = '7'; // from the route: a string
+    component.userId = '7'; // from localStorage: a string
     component.activeTab = 'members';
+    component.showGroupMenu = true;
     component.groupData = { id: 1, name: 'Trip', balance: 0, canRemoveMembers };
     component.members = [{ memberId: 7, memberName: 'Me', memberEmail: '' }, { memberId: 8, memberName: 'Bob <b>', memberEmail: '' }];
     text();
   };
+  // #164
+  it('marks members who have not signed up as pending', () => {
+    showMembers(true);
+    component.members = [
+      { memberId: 7, memberName: 'Ann', memberEmail: '', isRegistered: true },
+      { memberId: 8, memberName: 'bob', memberEmail: 'bob@example.com', isRegistered: false },
+      { memberId: 9, memberName: 'Cara', memberEmail: '' } // an older API
+    ];
+    text();
+    const badges = [...fixture.nativeElement.querySelectorAll('h4')].map(h => h.closest('.group').textContent.match(/Active|Pending/)?.[0]);
+    expect(badges).toEqual(['Active', 'Pending', 'Active']);
+  });
+
   const removeButtons = () => [...fixture.nativeElement.querySelectorAll('button[aria-label^="Remove "]')].map((b: any) => b.getAttribute('aria-label'));
 
   it('lets the creator remove others, but not leave', () => {
@@ -69,7 +144,7 @@ describe('GroupsComponent', () => {
     expect(removeButtons()).toEqual([]);
     expect(text()).toContain('Invite via link');
     expect(text()).toContain('Leave this group');
-    expect(text()).toContain('Leave Group'); // desktop header
+    expect(text()).toContain('Leave Group'); // in the menu
   });
 
   it('offers none of it with an older API', () => {
@@ -123,6 +198,116 @@ describe('GroupsComponent', () => {
     expect(component.confirmModalConfig.message).toContain('&#60;a href=&#39;x&#39;&#62;Trip');
     component.openDeleteExpenseModal(5, '<a href="x">Dinner</a>');
     expect(component.confirmModalConfig.message).not.toContain('<a');
+  });
+
+  // An expense that cannot be saved (e.g. offline) must keep the form
+  describe('saving an expense', () => {
+    const url = `${environment.apiBaseUrl}${environment.endpoints.EXPENSE}`;
+    let http: HttpTestingController;
+    let show: jasmine.Spy;
+    const refresh = () => {
+      fixture.componentRef.changeDetectorRef.markForCheck();
+      fixture.detectChanges();
+    };
+    const modal = () => fixture.debugElement.query(By.directive(ExpenseModalComponent))?.componentInstance as ExpenseModalComponent;
+    const saveButton = () => ([...fixture.nativeElement.querySelectorAll('app-expense-modal button')] as HTMLButtonElement[])
+      .find(b => b.textContent!.includes('Add Expense'))!;
+
+    beforeEach(() => {
+      http = TestBed.inject(HttpTestingController);
+      show = spyOn(TestBed.inject(SplitzService), 'show');
+      showMembers(false);
+      component.openExpenseModal();
+      refresh();
+      modal().description = 'Dinner';
+      modal().amount = 100;
+      modal().paidBy = 7;
+      modal().splitMembers.forEach(m => (m.isSelected = true));
+      refresh();
+    });
+
+    it('offline: shows the error and keeps what was typed', () => {
+      spyOnProperty(navigator, 'onLine').and.returnValue(false);
+      saveButton().click();
+      refresh();
+      http.expectOne(url).error(new ProgressEvent('error'));
+      refresh();
+
+      expect(show.calls.allArgs()).toEqual([['Failed to add expense. Please try again.', 'error']]);
+      expect(modal().description).toBe('Dinner');
+      expect(modal().amount).toBe(100);
+      expect(saveButton().disabled).withContext('can try again').toBeFalse();
+    });
+
+    it('cannot be closed while saving, so the answer never reaches another form', () => {
+      const close = () => {
+        const backdrop = fixture.nativeElement.querySelector('app-expense-modal > div') as HTMLElement;
+        const [x, cancel] = [backdrop.querySelector('button')!, saveButton().previousElementSibling as HTMLButtonElement];
+        [x, cancel, backdrop].forEach(e => e.click());
+        refresh();
+      };
+      saveButton().click();
+      refresh();
+      close();
+      expect(modal()?.description).toBe('Dinner');
+
+      http.expectOne(url).error(new ProgressEvent('error'));
+      refresh();
+      close();
+      expect(modal()).toBeUndefined();
+    });
+
+    it('sends it once when the button is pressed twice, and closes when it is saved', () => {
+      saveButton().click();
+      refresh();
+      expect(saveButton().disabled).toBeTrue();
+      saveButton().click();
+      http.expectOne(url).flush({});
+      refresh();
+
+      expect(show.calls.allArgs()).toEqual([['Expense Added Successfully!', 'success']]);
+      expect(modal()).toBeUndefined();
+    });
+  });
+
+  it('offline: settling up and adding members show an error and keep their forms', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const show = spyOn(TestBed.inject(SplitzService), 'show');
+    spyOnProperty(navigator, 'onLine').and.returnValue(false);
+    showMembers(false);
+    component.openSettleModal();
+    component.onSettleUpSaved({ groupId: 1, idempotencyKey: 'k' });
+    http.expectOne(r => r.url.endsWith(environment.endpoints.SETTLEUP)).error(new ProgressEvent('error'));
+    expect(show.calls.mostRecent().args).toEqual(['Settle Up Failed', 'error']);
+    expect(component.showSettleModal).toBeTrue();
+
+    component.openAddMemberModal();
+    component.onAddMembers({ groupId: 1, userEmails: ['a@x.in'] });
+    http.expectOne(r => r.url.includes(environment.endpoints.ADDUSERTOGROUP)).error(new ProgressEvent('error'));
+    expect(show.calls.mostRecent().args).toEqual(['Add members failed. Please try again.', 'error']);
+    expect(component.errorMessage).toBe('Add members failed. Please try again.');
+    expect(component.showAddMemberModal).toBeTrue();
+  });
+
+  it('records a settlement once, also when the answer is lost and it is saved again', () => {
+    showMembers(false);
+    component.openSettleModal();
+    text();
+    const form: SettleupComponent = fixture.debugElement.query(By.directive(SettleupComponent)).componentInstance;
+    Object.assign(form.settleUpData, { paidToUserId: 8, amount: 50 });
+
+    expectSavedOnce(fixture, TestBed.inject(HttpTestingController), 'app-settleup',
+      `${environment.apiBaseUrl}${environment.endpoints.SETTLEUP}`, 'Settle Up', () => (form.settleUpData.amount = 60));
+  });
+
+  it('offline: a failed edit keeps the form open', () => {
+    const http = TestBed.inject(HttpTestingController);
+    const show = spyOn(TestBed.inject(SplitzService), 'show');
+    component.showExpenseModal = true;
+    component.handleExpenseEdit({ expenseId: 5 });
+    http.expectOne(r => r.method === 'PUT').error(new ProgressEvent('error'));
+    expect(show.calls.allArgs()).toEqual([['Failed to update expense', 'error']]);
+    expect(component.showExpenseModal).toBeTrue();
   });
 
   it('removes a member and reloads the group; the name is shown as text', () => {

@@ -520,6 +520,12 @@ namespace spllitzy_dotnet_tests
         {
             var (group, ann, bob) = await SeedGroupAsync();
             var cara = (await AddUsersAsync(1))[0];
+            var expense = TestHelper.CreateTestExpense(group, ann);
+            await using (var seed = NewContext())
+            {
+                seed.Add(expense);
+                await seed.SaveChangesAsync();
+            }
             await using var holder = NewContext();
             await using var tx = await holder.Database.BeginTransactionAsync();
             await holder.LockGroupAsync(group);
@@ -534,7 +540,14 @@ namespace spllitzy_dotnet_tests
                 ["add expense"] = db => Expenses(db, cara).AddExpense(new CreateExpenseDto
                 {
                     GroupId = group, Name = "Dinner", Amount = 100, PaidByUserId = ann, SplitDetails = Halves(100, ann, bob)
-                })
+                }),
+                ["update expense"] = db => Expenses(db, cara).UpdateExpense(new UpdateExpenseDto
+                {
+                    ExpenseId = expense.ExpenseId, GroupId = group, Name = "Dinner", Amount = 100, PaidByUserId = ann, SplitDetails = Halves(100, ann, bob)
+                }),
+                ["delete expense"] = db => Expenses(db, cara).DeleteExpense(expense.ExpenseId),
+                ["settle up"] = db => As(new SettleupController(db), cara).SettleUp(Settlement(group, bob, ann, 50)),
+                ["delete group"] = db => Groups(db, cara).DeleteGroup(group)
             };
             foreach (var (name, call) in calls)
             {
@@ -544,6 +557,23 @@ namespace spllitzy_dotnet_tests
                 await Assert.ThatAsync(async () => result = await call(db), Throws.Nothing, name);
                 Assert.That(result is ForbidResult || Status(result!) == 403, Is.True, name);
             }
+        }
+
+        [TestCase("login", "{\"email\":\"ann@x.in\"}", "Password")]
+        [TestCase("signup", "{\"name\":\"Ann\",\"email\":\"ann@x.in\",\"password\":\"short\"}", "Password")]
+        [TestCase("verify", "{\"token\":\"x\",\"newPassword\":\"short\"}", "NewPassword")]
+        public async Task InvalidInput_IsRefusedBeforeTheAction(string path, string body, string field)
+        {
+            await using var factory = Api();
+            using var client = Client(factory);
+
+            using var response = await client.PostAsync($"/api/Auth/{path}", new StringContent(body, Encoding.UTF8, "application/json"));
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+            Assert.That((int)response.StatusCode, Is.EqualTo(400));
+            Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("application/json"));
+            Assert.That(problem.GetProperty("title").GetString(), Is.EqualTo("One or more validation errors occurred."));
+            Assert.That(problem.GetProperty("errors").EnumerateObject().Select(e => e.Name), Is.EqualTo(new[] { field }));
         }
 
         [Test]
@@ -566,6 +596,68 @@ namespace spllitzy_dotnet_tests
             Assert.That((page.GetProperty("Expenses")[0].GetProperty("PaidBy").GetString(), page.GetProperty("Settlements")[0].GetProperty("PaidToName").GetString()),
                 Is.EqualTo(("U0", "U1")));
             Assert.That(nameQueries, Is.EqualTo(2), "members, and everyone else");
+        }
+
+        [Test]
+        public async Task GroupSummary_LoadsOnlyWhatItShows()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            var gone = (await AddUsersAsync(1))[0];
+            await using (var seed = NewContext())
+            {
+                var shared = TestHelper.CreateTestExpense(group, bob, 90, "Dinner");
+                shared.Payers.First().PaidAmount = 50;
+                shared.Payers.Add(new ExpensePayer { UserId = ann, PaidAmount = 40 });
+                seed.Add(shared);
+                await seed.SaveChangesAsync();
+                seed.Add(TestHelper.CreateTestExpense(group, gone, 12.5m, "Taxi"));
+                var settlement = TestHelper.CreateTestSettlement(group, bob, gone, 10);
+                settlement.CreatedAt = new DateTime(2026, 1, 2, 3, 4, 5);
+                seed.Add(settlement);
+                await seed.SaveChangesAsync();
+            }
+            var queries = new List<string>();
+            await using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(_db)
+                .LogTo(queries.Add, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]).Options);
+
+            var summary = ((OkObjectResult)(await Groups(db, ann).GetGroupSummary(group)).Result!).Value;
+
+            Assert.That(JsonSerializer.Serialize(summary), Is.EqualTo(
+                $$"""{"GroupId":{{group}},"GroupName":"Trip","TotalMembers":2,"Usernames":["Ann","Bob"]""" +
+                ""","Expenses":[{"PaidBy":"Bob","PayerCount":2,"Name":"Dinner","Amount":90.00},{"PaidBy":"U0","PayerCount":1,"Name":"Taxi","Amount":12.50}]""" +
+                ""","Settlements":[{"PaidBy":"Bob","PaidTo":"U0","Amount":10.00,"CreatedAt":"2026-01-02T03:04:05"}]}"""));
+            Assert.That(queries, Is.Not.Empty);
+            Assert.That(string.Join('\n', queries), Does.Not.Contain("password_hash").And.Not.Contain("email").And.Not.Contain("split_per"));
+        }
+
+        [Test]
+        public async Task GroupSummary_IsOneSnapshot()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            var write = new AfterFirstQuery(() => AddExpenseAsync(group, ann, bob, 100));
+            await using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(_db).AddInterceptors(write).Options);
+
+            var summary = (GroupDTO.GroupSummaryDTO)((OkObjectResult)(await Groups(db, ann).GetGroupSummary(group)).Result!).Value!;
+
+            Assert.That(write.Done, Is.True);
+            Assert.That(summary.Expenses, Is.Empty, "added after the first query");
+        }
+
+        /// <summary>Runs a write of another request right after the context's first query.</summary>
+        private sealed class AfterFirstQuery(Func<Task> write) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+        {
+            public bool Done { get; private set; }
+
+            public override async ValueTask<System.Data.Common.DbDataReader> ReaderExecutedAsync(System.Data.Common.DbCommand command,
+                Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData, System.Data.Common.DbDataReader result, CancellationToken cancellationToken = default)
+            {
+                if (!Done)
+                {
+                    Done = true;
+                    await write();
+                }
+                return result;
+            }
         }
 
         [TestCase("use_count = -1", "group_invite_links_use_count_not_negative")]

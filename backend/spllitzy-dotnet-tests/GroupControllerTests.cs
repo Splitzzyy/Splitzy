@@ -97,6 +97,31 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task CreatingChangingAndDeletingAGroup_IsLoggedWithIdsOnly()
+        {
+            var creator = TestHelper.CreateTestUser("ann@example.com", "Ann");
+            _context.Users.Add(creator);
+            await _context.SaveChangesAsync();
+            TestHelper.SetCaller(_controller, creator.UserId);
+
+            await _controller.CreateGroup(new GroupDTO.CreateGroupRequest { GroupName = "Secret trip", UserEmails = ["bob@example.com"] });
+            var group = _context.Groups.Single().GroupId;
+            var bob = _context.Users.Single(u => u.Email == "bob@example.com").UserId;
+            await _controller.AddUsersToGroup(group, new AddUsersToGroupRequest { UserEmails = ["cara@example.com"] });
+            var cara = _context.Users.Single(u => u.Email == "cara@example.com").UserId;
+            await _controller.DeleteGroup(group);
+
+            var lines = _mockLogger.Invocations.Where(i => (LogLevel)i.Arguments[0] == LogLevel.Information).Select(i => i.Arguments[2].ToString());
+            Assert.That(lines, Is.EqualTo(new[]
+            {
+                $"Group {group} created by {creator.UserId} with users {bob}",
+                $"Users added to group {group} by {creator.UserId}: {cara}",
+                $"Group {group} deleted by {creator.UserId}"
+            }));
+            Assert.That(_context.ActivityLogs, Is.Empty, "not in anyone's activity feed");
+        }
+
+        [Test]
         public async Task CreateGroup_UnknownEmail_CreatesPlaceholderMember()
         {
             await TestHelper.SeedTestDataAsync(_context);

@@ -21,13 +21,7 @@ export class MainLayoutComponent implements OnInit {
   userEmail: string | null = null;
   token: string | null = null;
   showLoader: boolean = true;
-  showExpenseModal: boolean = false;
-  selectedGroupId: number | null = null;
-  selectedGroupMembers: any[] = [];
-  allGroups: any[] = [];
-  showSettleModal: boolean = false;
   showProfileMenu = false;
-  addOrEdit: 'Add' | 'Edit' | null = null;
 
   constructor(
     private router: Router,
@@ -59,7 +53,6 @@ export class MainLayoutComponent implements OnInit {
             this.splitzService.setToken(response.accessToken);
             this.token = response.accessToken;
             this.showLoader = false;
-            this.router.navigateByUrl('/dashboard', { replaceUrl: true });
           }
         },
         error: (error: any) => {
@@ -70,13 +63,11 @@ export class MainLayoutComponent implements OnInit {
       });
       return;
     }
-      this.router.navigateByUrl('/dashboard', { replaceUrl: true });
       return;
     }
 
     if (this.userId && this.token) {
       this.showLoader = false;
-      this.router.navigateByUrl('/dashboard', { replaceUrl: true });
       return;
     }
 
@@ -89,70 +80,6 @@ export class MainLayoutComponent implements OnInit {
     } catch {
       return false;
     }
-  }
-
-  openModal(type: 'expense' | 'settle') {
-    if (type === 'expense') {
-      this.showLoader = true;
-      // Fetch all groups for the expense modal
-      this.splitzService.onFetchDashboardData().subscribe({
-        next: data => {
-          this.allGroups = data.groupWiseSummary || [];
-          if (this.allGroups.length > 0) {
-            this.openAddExpenseModal(this.allGroups[0].groupId);
-          } else {
-            this.splitzService.show('No groups available. Please create a group first.', 'info');
-          }
-        }
-      });
-    } else {
-      this.showSettleModal = true;
-    }
-  }
-
-  openAddExpenseModal(groupId: number): void {
-    this.selectedGroupId = groupId;
-    this.addOrEdit = 'Add';
-    // Fetch group members for the selected group
-    this.splitzService.onFetchGroupData(groupId).subscribe((data: any) => {
-      this.selectedGroupMembers = data.members || [];
-      this.showLoader = false;
-      this.showExpenseModal = true;
-    });
-  }
-
-  closeExpenseModal(): void {
-    this.showExpenseModal = false;
-    this.selectedGroupId = null;
-    this.addOrEdit = null;
-    this.selectedGroupMembers = [];
-  }
-
-  closeSettleModal() {
-    this.showSettleModal = false;
-  }
-
-  onSettleUpSaved(settleData: any) {
-    this.closeSettleModal();
-  }
-
-  onExpenseSaved(expense: any): void {
-    this.showLoader = true;
-    this.splitzService.onSaveExpense(expense).subscribe({
-      next: (response: any) => {
-        this.showLoader = false;
-        this.closeExpenseModal();
-        if (navigator.onLine) {
-          this.splitzService.show('Expense Added Successfully!', 'success');
-        } else {
-          this.splitzService.show('Expense saved offline. Will sync automatically.', 'info');
-        }
-      },
-      error: (error: any) => {
-        console.error('Error saving expense:', error);
-        this.splitzService.show('Failed to add expense. Please try again.', 'error')
-      }
-    });
   }
 
   logout() {

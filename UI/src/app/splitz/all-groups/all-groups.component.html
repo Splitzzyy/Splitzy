@@ -84,6 +84,7 @@
 
 @if (showGroupModal) {
   <app-group-modal
+    [saving]="savingGroup"
     (close)="closeGroupModal()"
     (save)="onGroupSaved($event)">
   </app-group-modal>

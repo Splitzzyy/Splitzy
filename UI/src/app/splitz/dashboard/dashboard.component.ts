@@ -1,6 +1,7 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
+import { finalize } from 'rxjs';
 import { SplitzService } from '../services/splitz.service';
 import { ExpenseModalComponent } from './expense-modal/expense-modal.component';
 import { GroupModalComponent } from './group-modal/group-modal.component';
@@ -39,9 +40,11 @@ export class DashboardComponent implements OnInit, OnDestroy {
   public groups: Group[] = [];
   public userId: number | null = null;
   public showExpenseModal: boolean = false;
+  public savingExpense: boolean = false;
   public selectedGroupId: number | null = null;
   public selectedGroupMembers: any[] = [];
   public showGroupModal: boolean = false;
+  public savingGroup: boolean = false;
   public showLoader: boolean = true;
   public userEmail: string = '';
   addOrEdit: 'Add' | 'Edit' | null = null;
@@ -89,15 +92,12 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   onExpenseSaved(expense: any): void {
-    this.splitzService.onSaveExpense(expense).subscribe({
+    this.savingExpense = true;
+    this.splitzService.onSaveExpense(expense).pipe(finalize(() => this.savingExpense = false)).subscribe({
       next: (response: any) => {
         this.onloadDashboardData();
         this.closeExpenseModal();
-        if (navigator.onLine) {
-          this.splitzService.show('Expense Added Successfully!', 'success');
-        } else {
-          this.splitzService.show('Expense saved offline. Will sync automatically.', 'info');
-        }
+        this.splitzService.show('Expense Added Successfully!', 'success');
       },
       error: (error: any) => {
         console.error('Error saving expense:', error);
@@ -115,7 +115,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   onGroupSaved(group: any): void {
-    this.splitzService.onCreateGroup(group).subscribe({
+    this.savingGroup = true;
+    this.splitzService.onCreateGroup(group).pipe(finalize(() => this.savingGroup = false)).subscribe({
       next: (response: any) => {
         this.closeGroupModal();
         this.splitzService.show('Group created successfully!', 'success');

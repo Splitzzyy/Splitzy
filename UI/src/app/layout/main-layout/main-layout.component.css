@@ -115,6 +115,7 @@
 /* Content - Mobile: Full width, Desktop: Remaining space */
 .content {
     flex: 1;
+    min-width: 0; /* never wider than the space next to the sidebar */
     width: 100%;
     min-height: 100vh;
 }
@@ -144,6 +145,7 @@
 /* Tablet adjustments */
 @media (min-width: 768px) and (max-width: 1023px) {
     .content {
+        margin-left: 0; /* on top of the full width it made every page scroll sideways */
         padding: 1.5rem;
     }
 }

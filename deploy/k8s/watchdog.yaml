@@ -2,10 +2,13 @@
 #   healthy  = the public API answers through Cloudflare + the UI's nginx  AND  the API's /health (database) answers in-cluster
 #   down for 5 minutes  -> one "Splitzy is down" email to every registered, verified user
 #   2 passing checks    -> one "Splitzy is back up" email to the same people
+# It also tells the owner, and only the owner, when RabbitMQ can't be reached or a message waits in a dead-letter queue.
+# Off until the secret holds Watchdog.OwnerEmail: see "Owner alerts for RabbitMQ" in deploy/k8s/README.md.
 # State (and the cached recipient emails) lives on the PVC below, so it works while the database is down.
 #
 # No secrets here: SMTP settings and a read-only DB login come from the secret splitzy-watchdog-settings, which
-# holds only Email, App and Postgres.ConnectionString (role splitzy_watchdog). The API's splitzy-appsettings
+# holds only Email, App, Postgres.ConnectionString (role splitzy_watchdog) and, for the owner alerts, Watchdog.OwnerEmail
+# and MessagingService (RabbitMQ user splitzy_watchdog, which can only count dead letters). The API's splitzy-appsettings
 # (signing keys, the API's DB account, RabbitMQ, FCM) is not mounted. See deploy/k8s/README.md.
 # The state file holds users' email addresses: the volume is node-local and only this CronJob mounts it.
 #
@@ -147,6 +150,16 @@ spec:
       ports:
         - port: 5432
           protocol: TCP
+    - to: # the owner's RabbitMQ check
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: messaging
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rabbitmq
+      ports:
+        - port: 5672
+          protocol: TCP
     - ports: # any address: the public probe (443), SMTP (587) and the mail certificate's revocation list (80)
         - port: 443
           protocol: TCP
@@ -198,4 +211,28 @@ spec:
               app.kubernetes.io/name: splitzy-watchdog
       ports:
         - port: 5432
+          protocol: TCP
+---
+# The messaging namespace denies ingress by default and rabbitmq-clients admits only splitzy-api. Without this the owner
+# is told that RabbitMQ can't be reached.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rabbitmq-from-watchdog
+  namespace: messaging
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: rabbitmq
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: splitzy
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: splitzy-watchdog
+      ports:
+        - port: 5672
           protocol: TCP

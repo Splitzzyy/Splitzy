@@ -144,9 +144,11 @@ namespace splitzy_dotnet.Controllers
         [Idempotent]
         public async Task<IActionResult> DeleteExpense(int expenseId)
         {
-            using var tx = await _context.Database.BeginTransactionAsync();
-
             int userId = HttpContext.GetCurrentUserId();
+            if (await IsOutsiderAsync(expenseId, userId))
+                return Forbid();
+
+            using var tx = await _context.Database.BeginTransactionAsync();
 
             var expense = await LoadExpenseForWriteAsync(expenseId);
 
@@ -202,8 +204,11 @@ namespace splitzy_dotnet.Controllers
             if (dto == null)
                 return BadRequest("Invalid input");
 
-            using var tx = await _context.Database.BeginTransactionAsync();
             int userId = HttpContext.GetCurrentUserId();
+            if (await IsOutsiderAsync(dto.ExpenseId, userId))
+                return Forbid();
+
+            using var tx = await _context.Database.BeginTransactionAsync();
             var expense = await LoadExpenseForWriteAsync(dto.ExpenseId);
 
             if (expense == null)
@@ -382,6 +387,13 @@ namespace splitzy_dotnet.Controllers
                 PaidAmount = p.Amount
             }));
         }
+
+        /// <summary>
+        /// Whether the expense belongs to a group the user is not in. Checked before the lock, so outsiders can't hold
+        /// up a group; the membership is checked again under it.
+        /// </summary>
+        private Task<bool> IsOutsiderAsync(int expenseId, int userId) =>
+            _context.Expenses.AnyAsync(e => e.ExpenseId == expenseId && !e.Group.GroupMembers.Any(gm => gm.UserId == userId));
 
         /// <summary>
         /// Locks the expense's group, then loads the expense with its splits, so concurrent updates and
