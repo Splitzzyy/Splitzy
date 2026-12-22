@@ -61,7 +61,8 @@ namespace splitzy_dotnet.Controllers
                 link = AddLink(groupId, userId);
             else if (link.DisabledAt == null && JWTService.HashToken(TokenFor(link.LinkId)) != link.TokenHash)
             {
-                // Made with another key: it still works, but can't be shown any more. Its limits stay.
+                // Made with another key, so its token can't be shown any more. The old link worked until now and stops
+                // working here; its limits stay.
                 SetNewToken(link);
                 _logger.LogWarning("Invite link of group {GroupId} replaced: the key for invite links has changed", groupId);
             }
@@ -291,7 +292,7 @@ namespace splitzy_dotnet.Controllers
         /// </summary>
         private string TokenFor(Guid linkId) =>
             Base64Url.EncodeToString(HMACSHA256.HashData(
-                Encoding.UTF8.GetBytes(string.IsNullOrEmpty(_config.InviteLinks.Key) ? _config.Jwt.Key : _config.InviteLinks.Key),
+                Encoding.UTF8.GetBytes(string.IsNullOrWhiteSpace(_config.InviteLinks.Key) ? _config.Jwt.Key : _config.InviteLinks.Key),
                 Encoding.UTF8.GetBytes($"group-invite:{linkId:N}")).AsSpan(0, 16));
 
         private object LinkResponse(Group group, int userId, GroupInviteLink link)

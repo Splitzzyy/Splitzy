@@ -157,6 +157,13 @@ namespace spllitzy_dotnet_tests
             Assert.That(await TokenWith(Config(new string('b', 40), new string('j', 40))), Is.Not.EqualTo(token));
         }
 
+        [Test] // Development skips the check of the keys at startup
+        public async Task InviteLink_WithABlankKey_UsesTheJwtKey()
+        {
+            var token = await LinkAsync(_ann);
+            Assert.That(Read(await Membership(_ann, Config(inviteKey: "  ")).GetInviteLink(_trip.GroupId)).Body.GetProperty("Token").GetString(), Is.EqualTo(token));
+        }
+
         [Test]
         public async Task ResettingOften_KeepsOneRow_AndStartsWithoutLimits()
         {

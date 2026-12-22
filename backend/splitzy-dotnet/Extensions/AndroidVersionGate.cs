@@ -44,7 +44,7 @@ namespace splitzy_dotnet.Extensions
                     // Debug only: anyone can trigger it without limit, so it must not fill the logs.
                     var sent = Helper.ForLog(raw.ToString());
                     logger.LogDebug("Blocked Android versionCode {VersionCode} below minimum {Minimum} on {Method} {Path}",
-                        sent.Length > 16 ? sent[..16] + "…" : sent, minimum, context.Request.Method, Helper.ForLog(context.Request.Path));
+                        sent.Length > 16 ? sent[..16] + "…" : sent, minimum, Helper.ForLog(context.Request.Method), Helper.ForLog(context.Request.Path));
 
                     // 426 is an app-level contract with the Android app (#181), not an HTTP protocol upgrade: no Upgrade header on purpose
                     context.Response.StatusCode = StatusCodes.Status426UpgradeRequired;

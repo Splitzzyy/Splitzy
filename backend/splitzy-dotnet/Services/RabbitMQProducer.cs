@@ -24,7 +24,7 @@ public sealed class RabbitMqProducer : IMessageProducer, IAsyncDisposable
     // Queues already declared, per connection: a new connection starts with none.
     // ponytail: a queue deleted by hand while the API is connected is only recreated on reconnect or restart
     private readonly ConditionalWeakTable<IConnection, ConcurrentDictionary<string, byte>> _declared = new();
-    private IConnection? _connection;
+    private volatile IConnection? _connection; // read without the lock
     private Exception? _lastFailure;
     private DateTime _lastFailureAt;
 

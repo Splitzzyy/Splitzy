@@ -217,6 +217,14 @@ namespace spllitzy_dotnet_tests
             var line = recorder.Debugs.Single(i => i.StartsWith("Blocked Android"));
             Assert.That(line, Does.Not.Contain("\r").And.Not.Contain("\n"));
             Assert.That(line, Does.Contain("versionCode 1FAKE below"));
+
+            await app.GetTestServer().SendAsync(c =>
+            {
+                c.Request.Method = "GET\r\nFAKE";
+                c.Request.Path = "/x";
+                c.Request.Headers[AndroidVersionGate.Header] = "1";
+            });
+            Assert.That(recorder.Debugs.Last(i => i.StartsWith("Blocked Android")), Does.EndWith("on GETFAKE /x"));
         }
 
         [TestCase(null, "")]

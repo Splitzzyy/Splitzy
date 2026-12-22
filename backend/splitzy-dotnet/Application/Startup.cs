@@ -469,7 +469,7 @@ namespace splitzy_dotnet.Application
             app.MapHealthChecks("/health").DisableRateLimiting();
             app.MapControllers();
 
-            if (string.IsNullOrEmpty(_config["InviteLinks:Key"]))
+            if (string.IsNullOrWhiteSpace(_config["InviteLinks:Key"]))
                 app.Logger.LogWarning("InviteLinks:Key is not set: group invite links are made with Jwt:Key, so changing that key replaces them");
 
             // ============================

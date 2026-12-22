@@ -320,6 +320,28 @@ namespace spllitzy_dotnet_tests
                 Does.Contain("20 group emails"));
         }
 
+        [Test]
+        public async Task CreateGroup_BrokerDown_IsNotHiddenByALaterErrorOfAnotherSend()
+        {
+            var sends = 0;
+            var brokerDown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var (_, log) = await InviteTwentyAsync(async _ =>
+            {
+                if (Interlocked.Increment(ref sends) == 2)
+                {
+                    brokerDown.SetResult();
+                    throw new RabbitMQ.Client.Exceptions.BrokerUnreachableException(new Exception("down"));
+                }
+                await brokerDown.Task;
+                await Task.Delay(200);
+                throw new TimeoutException();
+            });
+
+            var error = log.Invocations.Single(i => (LogLevel)i.Arguments[0] == LogLevel.Error);
+            Assert.That(error.Arguments[3], Is.TypeOf<RabbitMQ.Client.Exceptions.BrokerUnreachableException>());
+            Assert.That(sends, Is.InRange(2, 5), "only the sends already running are tried");
+        }
+
         // ---------- #226 ----------
 
         [Test]

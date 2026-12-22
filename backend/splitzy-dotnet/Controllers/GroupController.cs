@@ -227,11 +227,12 @@ namespace splitzy_dotnet.Controllers
         private async Task NotifyAddedUsersAsync(IEnumerable<User> users, string groupName, string addedBy)
         {
             var notQueued = new ConcurrentBag<int>();
+            BrokerUnreachableException? brokerDown = null; // on its own, so a later error of another send can't hide it
             Exception? error = null;
 
             await Parallel.ForEachAsync(users, new ParallelOptions { MaxDegreeOfParallelism = 5 }, async (user, _) =>
             {
-                if (error is BrokerUnreachableException)
+                if (Volatile.Read(ref brokerDown) != null)
                 {
                     notQueued.Add(user.UserId);
                     return;
@@ -241,6 +242,11 @@ namespace splitzy_dotnet.Controllers
                 {
                     await _messageProducer.SendMessageAsync(GroupNotification(user, groupName, addedBy));
                 }
+                catch (BrokerUnreachableException ex)
+                {
+                    Volatile.Write(ref brokerDown, ex);
+                    notQueued.Add(user.UserId);
+                }
                 catch (Exception ex)
                 {
                     error = ex;
@@ -248,8 +254,9 @@ namespace splitzy_dotnet.Controllers
                 }
             });
 
+            error = brokerDown ?? error;
             if (error != null)
-                _logger.LogError(error, "Failed to queue {Count} group emails. UserIds={UserIds}", notQueued.Count, notQueued.Order());
+                _logger.LogError(error, "Failed to queue {Count} group emails. UserIds={UserIds}", notQueued.Count, notQueued.Order().ToList());
         }
 
         /// <summary>Push to the added users who have an account; placeholders get the invitation email only.</summary>

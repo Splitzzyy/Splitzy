@@ -524,6 +524,20 @@ namespace spllitzy_dotnet_tests
             Assert.That(entry.Exception, logged ? Is.TypeOf(error) : Is.Null);
         }
 
+        [Test]
+        public async Task FailedEmail_LogsOnlyTheTypeOfTheInnerError()
+        {
+            var email = new Mock<IEmailService>();
+            email.Setup(e => e.SendAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .ThrowsAsync(new FormatException("a@ex.in", new TimeoutException("a@ex.in")));
+            var log = new Recorder<EmailConsumer>();
+            await QueueAfterFailure("""{"ToEmail":"a@ex.in","TemplateType":"WelcomeGoogle","Payload":{"UserName":"A"}}""", log,
+                new ServiceCollection().AddSingleton(email.Object).BuildServiceProvider().GetRequiredService<IServiceScopeFactory>());
+
+            Assert.That(log.Entries.Single(e => e.Level == LogLevel.Error).Text,
+                Does.Contain("FormatException (inner: TimeoutException)").And.Not.Contain("a@ex.in"));
+        }
+
         [TestCase(typeof(EmailConsumer))]
         [TestCase(typeof(PushConsumer))]
         public void Stop_WithAnAlreadyClosedConnection_DoesNotThrow(Type type)

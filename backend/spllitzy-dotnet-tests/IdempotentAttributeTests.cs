@@ -206,6 +206,12 @@ namespace spllitzy_dotnet_tests
             Assert.That(delays, Has.Count.EqualTo(13), "was 40 with a fixed 250 ms");
         }
 
+        [TestCase(-1, 10_000, 100)]
+        [TestCase(0, 0, 0)]
+        [TestCase(0, -5, 0)]
+        public void PollDelay_IsNeverNegative(int poll, int remainingMs, int expectedMs) =>
+            Assert.That(IdempotentAttribute.PollDelay(poll, TimeSpan.FromMilliseconds(remainingMs)).TotalMilliseconds, Is.EqualTo(expectedMs));
+
         /// <summary>Leaves a claimed, still-running row for "k1" with the hash of an amount-10 request.</summary>
         private async Task SimulateInFlightAsync()
         {

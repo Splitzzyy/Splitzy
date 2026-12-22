@@ -121,7 +121,8 @@ namespace splitzy_dotnet.Services.BackgroundServices
                 if (ex is UnusableEmailException or SslHandshakeException or AuthenticationException or SocketException)
                     _logger.LogError(ex, "Email processing failed: {Error}", ex.GetType().Name);
                 else
-                    _logger.LogError("Email processing failed: {Error}{NewLine}{StackTrace}", ex.GetType().Name, Environment.NewLine, ex.StackTrace);
+                    _logger.LogError("Email processing failed: {Error} (inner: {InnerError}){NewLine}{StackTrace}",
+                        ex.GetType().Name, ex.InnerException?.GetType().Name ?? "none", Environment.NewLine, ex.StackTrace);
 
                 // Retrying can't fix an unusable message: null sends it to the dead-letter queue
                 await HandleRetryOrDeadQueue(ex is UnusableEmailException ? null : emailEvent, ea.Body);

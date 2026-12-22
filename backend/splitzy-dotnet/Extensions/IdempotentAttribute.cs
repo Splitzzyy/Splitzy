@@ -35,12 +35,12 @@ namespace splitzy_dotnet.Extensions
 
         /// <summary>
         /// The wait before the given poll (0 = first) for a request still in flight: short at first, as most finish
-        /// quickly, then up to a second, and never past the end of the wait.
+        /// quickly, then up to a second, and never past the end of the wait or negative.
         /// </summary>
         public static TimeSpan PollDelay(int poll, TimeSpan remaining)
         {
-            var delay = TimeSpan.FromMilliseconds(PollDelaysMs[Math.Min(poll, PollDelaysMs.Length - 1)]);
-            return delay < remaining ? delay : remaining;
+            var delay = TimeSpan.FromMilliseconds(PollDelaysMs[Math.Clamp(poll, 0, PollDelaysMs.Length - 1)]);
+            return remaining <= TimeSpan.Zero ? TimeSpan.Zero : delay < remaining ? delay : remaining;
         }
 
         public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
