@@ -14,7 +14,9 @@
       @if (!link) {
       @if (busy) { <p class="text-sm text-gray-600 dark:text-gray-400 m-0">Loading...</p> }
       } @else if (link.enabled) {
-      <p class="text-sm text-gray-600 dark:text-gray-400 m-0">Anyone with this link can join the group after signing in.</p>
+      <p class="text-sm text-gray-600 dark:text-gray-400 m-0">Anyone with this link can join the group after signing in.
+        @if (link.expiresAt) { Expires on {{ link.expiresAt | date:'mediumDate' }}.}
+      </p>
       <input type="text" readonly aria-label="Invite link" [value]="link.url" (focus)="$any($event.target).select()"
         class="w-full px-3 py-3 border rounded-lg text-sm bg-gray-50 dark:bg-zinc-700 dark:text-white border-gray-300 dark:border-zinc-600">
       <div class="flex gap-3">

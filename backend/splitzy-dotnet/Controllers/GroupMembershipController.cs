@@ -39,8 +39,9 @@ namespace splitzy_dotnet.Controllers
         // These answers contain the token, so no [Idempotent]: it would store them, and only the hash may be stored.
 
         /// <summary>
-        /// The group's invite link, for any member. Creates the first one. After a disable the answer is
-        /// <c>enabled: false</c> until someone who may manage the link resets it.
+        /// The group's invite link, for any member. Creates the first one and replaces an expired one; asking for a link
+        /// that still works doesn't extend it. After a disable the answer is <c>enabled: false</c> until someone who may
+        /// manage the link resets it.
         /// </summary>
         [HttpPost("{groupId:int}/invite-link")]
         public async Task<IActionResult> GetInviteLink(int groupId)
@@ -50,7 +51,7 @@ namespace splitzy_dotnet.Controllers
                 return NotAMember();
 
             using var tx = await _context.Database.BeginTransactionAsync();
-            await _context.LockGroupAsync(groupId); // two first calls at once must not create two links
+            await _context.LockGroupAsync(groupId); // calls at once must not each make a new link
 
             var group = await FindMembersGroupAsync(groupId, userId);
             if (group == null)
@@ -59,12 +60,18 @@ namespace splitzy_dotnet.Controllers
             var link = await _context.GroupInviteLinks.FirstOrDefaultAsync(l => l.GroupId == groupId);
             if (link == null)
                 link = AddLink(groupId, userId);
-            else if (link.DisabledAt == null && JWTService.HashToken(TokenFor(link.LinkId)) != link.TokenHash)
+            else if (link.DisabledAt == null && link.ExpiresAt <= DateTime.UtcNow)
+                Renew(link, userId);
+            else if (link.DisabledAt == null)
             {
-                // Made with another key, so its token can't be shown any more. The old link worked until now and stops
-                // working here; its limits stay.
-                SetNewToken(link);
-                _logger.LogWarning("Invite link of group {GroupId} replaced: the key for invite links has changed", groupId);
+                link.ExpiresAt ??= DateTime.UtcNow + GroupInviteLink.Lifetime; // made before links expired
+                if (JWTService.HashToken(TokenFor(link.LinkId)) != link.TokenHash)
+                {
+                    // Made with another key, so its token can't be shown any more. The old link worked until now and stops
+                    // working here; its limits stay.
+                    SetNewToken(link);
+                    _logger.LogWarning("Invite link of group {GroupId} replaced: the key for invite links has changed", groupId);
+                }
             }
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
@@ -74,12 +81,7 @@ namespace splitzy_dotnet.Controllers
 
         /// <summary>Makes a new link; the old one stops working. Also turns a disabled link back on.</summary>
         [HttpPost("{groupId:int}/invite-link/reset")]
-        public Task<IActionResult> ResetInviteLink(int groupId) => ManageLinkAsync(groupId, "reset", (link, userId) =>
-        {
-            SetNewToken(link);
-            (link.CreatedByUserId, link.CreatedAt) = (userId, DateTime.UtcNow);
-            (link.ExpiresAt, link.MaxUses, link.UseCount, link.DisabledAt) = (null, null, 0, null);
-        });
+        public Task<IActionResult> ResetInviteLink(int groupId) => ManageLinkAsync(groupId, "reset", Renew);
 
         [HttpDelete("{groupId:int}/invite-link")]
         public Task<IActionResult> DisableInviteLink(int groupId) =>
@@ -274,10 +276,19 @@ namespace splitzy_dotnet.Controllers
 
         private GroupInviteLink AddLink(int groupId, int userId)
         {
-            var link = new GroupInviteLink { GroupId = groupId, CreatedByUserId = userId, CreatedAt = DateTime.UtcNow };
-            SetNewToken(link);
+            var link = new GroupInviteLink { GroupId = groupId };
+            Renew(link, userId);
             _context.GroupInviteLinks.Add(link);
             return link;
+        }
+
+        /// <summary>Makes it a new link: new token and lifetime, not used yet, turned on.</summary>
+        private void Renew(GroupInviteLink link, int userId)
+        {
+            var now = DateTime.UtcNow;
+            SetNewToken(link);
+            (link.CreatedByUserId, link.CreatedAt) = (userId, now);
+            (link.ExpiresAt, link.MaxUses, link.UseCount, link.DisabledAt) = (now + GroupInviteLink.Lifetime, null, 0, null);
         }
 
         private void SetNewToken(GroupInviteLink link)
@@ -303,6 +314,7 @@ namespace splitzy_dotnet.Controllers
                 Enabled = token != null,
                 Url = token == null ? null : _config.App.FrontendUrl($"join/{token}"),
                 Token = token,
+                ExpiresAt = token == null ? null : link.ExpiresAt,
                 CanManage = group.InviteLinkCanBeManagedBy(userId)
             };
         }

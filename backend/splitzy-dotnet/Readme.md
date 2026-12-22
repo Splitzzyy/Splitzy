@@ -154,8 +154,8 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
 
 Invite links, joining and leaving (#236). Refusals are `{ "success": false, "code", "message" }`; a token that isn't 22 base64url characters gets a plain validation 400.
 
-- **POST** `/api/Group/{groupId}/invite-link` – any member: `{ enabled, url, token, canManage }`. Creates the first link; `enabled: false` after a disable.
-- **POST** `/api/Group/{groupId}/invite-link/reset` – new link, the old one stops working. Creator only (any member if the group has no recorded creator).
+- **POST** `/api/Group/{groupId}/invite-link` – any member: `{ enabled, url, token, expiresAt, canManage }`. A link works for 7 days (`expiresAt`, UTC). Creates the first link and replaces an expired one; asking again doesn't extend it. `enabled: false` after a disable, with `url`, `token` and `expiresAt` null.
+- **POST** `/api/Group/{groupId}/invite-link/reset` – new link for 7 days, the old one stops working. Creator only (any member if the group has no recorded creator).
 - **DELETE** `/api/Group/{groupId}/invite-link` – turns the link off. Same people as reset.
 - **POST** `/api/Group/join/preview` – `{ "token" }` → `{ groupName, creatorFirstName, memberCount, alreadyMember, groupId }`
 - **POST** `/api/Group/join` – `{ "token" }` → `{ groupId, groupName, alreadyMember }`. At most 100 members per group.

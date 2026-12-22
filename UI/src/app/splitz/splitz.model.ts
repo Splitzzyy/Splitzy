@@ -56,6 +56,7 @@ export interface InviteLink {
   enabled: boolean;
   url: string | null;
   token: string | null;
+  expiresAt?: string | null; // UTC; missing on an older API
   canManage: boolean;
 }
 

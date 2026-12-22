@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, EventEmitter, Input, OnInit, Output, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable } from 'rxjs';
@@ -8,6 +9,7 @@ import { apiErrorMessage } from '../../utils/api-error.util';
 /** "Invite via link" (#236): copy or share the group's link; reset or disable it for those who may (canManage). */
 @Component({
   selector: 'app-invite-link-modal',
+  imports: [DatePipe],
   templateUrl: './invite-link-modal.component.html'
 })
 export class InviteLinkModalComponent implements OnInit {

@@ -374,6 +374,23 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task AskingForAnExpiredLinkAtOnce_GivesEveryoneTheSameNewOne()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            var old = await InviteAsync(group, ann);
+            await using (var db = NewContext())
+                await db.GroupInviteLinks.Where(l => l.GroupId == group).ExecuteUpdateAsync(l => l.SetProperty(x => x.ExpiresAt, DateTime.UtcNow.AddMinutes(-1)));
+
+            var results = await AtOnce(8, (db, i) => Membership(db, i % 2 == 0 ? ann : bob).GetInviteLink(group));
+
+            Assert.That(results.Select(Token).Distinct().Single(), Is.Not.EqualTo(old).And.EqualTo(await InviteAsync(group, bob)));
+            await using var check = NewContext();
+            var expires = JsonSerializer.SerializeToElement(((OkObjectResult)await Membership(check, bob).GetInviteLink(group)).Value).GetProperty("ExpiresAt").GetDateTime();
+            Assert.That(expires, Is.EqualTo(DateTime.UtcNow.AddDays(7)).Within(TimeSpan.FromMinutes(1)));
+            Assert.That(expires.Kind, Is.EqualTo(DateTimeKind.Utc), "clients read it as UTC");
+        }
+
+        [Test]
         public async Task ResettingAtOnce_LeavesOneWorkingLink()
         {
             var (group, ann, _) = await SeedGroupAsync();
