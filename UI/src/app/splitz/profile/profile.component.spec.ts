@@ -301,6 +301,20 @@ describe('profile page', () => {
       expect(localStorage.getItem('userId')).toBe('7');
     });
 
+    it('leaves the focus alone when the person has gone to another page', async () => {
+      await open();
+      confirm('secret');
+      field('confirmation').focus();
+      submitForm('confirmation');
+      await TestBed.inject(Router).navigateByUrl('/recent-activity');
+      refresh();
+      const before = document.activeElement;
+      http.expectOne(URL).error(LOST);
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(document.activeElement).toBe(before);
+      http.match(() => true);
+    });
+
     it('forgets the password when cancelled', async () => {
       await open();
       confirm('wrong');

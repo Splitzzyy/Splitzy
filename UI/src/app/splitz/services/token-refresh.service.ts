@@ -159,7 +159,7 @@ export class TokenRefreshService {
                 }
                 inner = work().subscribe(subscriber);
                 return held;
-            }));
+            })).catch(error => subscriber.error(error)); // the work could not start, or the browser refused the lock
 
             return () => {
                 inner?.unsubscribe();

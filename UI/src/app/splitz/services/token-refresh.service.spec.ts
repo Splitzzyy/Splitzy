@@ -3,7 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { Router } from '@angular/router';
-import { defer, of } from 'rxjs';
+import { defer, Observable, of } from 'rxjs';
 import { TokenRefreshService } from './token-refresh.service';
 import { TokenStorageService } from './token-storage.service';
 import { JwtDecoderService } from './jwt-decoder.service';
@@ -311,6 +311,22 @@ describe('TokenRefreshService', () => {
       (await sentRequests(http, url))[0].flush(null, EXPIRED);
       expect(storage.clearTokenAndCookies).toHaveBeenCalledTimes(1);
     });
+
+    for (const [what, fail] of [
+      ['the work throws', () => service.replaceSession(null as any)],
+      ['the browser refuses the lock', () => {
+        spyOn(navigator.locks, 'request').and.returnValues(Promise.reject(new Error('refused')) as any);
+        return service.replaceSession(of(1));
+      }]
+    ] as [string, () => Observable<unknown>][]) {
+      it(`fails instead of waiting forever when ${what}`, async () => {
+        let error: unknown;
+        fail().subscribe({ error: e => (error = e) });
+        await pause();
+        expect(await lockFree()).withContext('lock').toBeTrue();
+        expect(error).toBeInstanceOf(Error);
+      });
+    }
 
     it('lets the next refresh run after a refusal', async () => {
       change();
