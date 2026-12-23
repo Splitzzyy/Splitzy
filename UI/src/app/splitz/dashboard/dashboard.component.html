@@ -80,6 +80,32 @@
         }
       </ul>
     </section>
+
+    <section aria-labelledby="latest-title" class="min-w-0">
+      <div class="flex items-center justify-between gap-3">
+        <h2 #latestTitle id="latest-title" tabindex="-1" class="text-lg font-bold tracking-[-.03em] outline-none lg:text-xl">Latest activity</h2>
+        <a routerLink="/recent-activity" aria-label="See all activity" class="btn btn-text btn-sm flex-none">See all<app-icon name="chevron-right" [size]="18" /></a>
+      </div>
+      @if (latestFailed()) {
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 py-2">
+        <p role="alert">Couldn't load activity</p>
+        <button type="button" class="btn btn-outline btn-sm" (click)="loadLatest()"><app-icon name="refresh-cw" [size]="18" />Try again</button>
+      </div>
+      }
+      @if (latest(); as rows) {
+      @if (rows.length) {
+      <ul class="overflow-hidden rounded-card border border-line bg-card py-1">
+        @for (row of rows; track row.key) {
+        <li class="border-b border-line last:border-b-0"><app-activity-row [row]="row" showDay (open)="open(row, $event)" /></li>
+        }
+      </ul>
+      } @else {
+      <p class="py-2 text-mute">Nothing here yet. Expenses and payments show up here.</p>
+      }
+      } @else if (!latestFailed()) {
+      <div aria-busy="true" class="h-[270px] rounded-card bg-track motion-safe:animate-pulse"><span class="sr-only">Loading activity</span></div>
+      }
+    </section>
   </div>
   } @else {
   <app-start-with-group class="max-w-[460px] pt-5 lg:pt-1" (create)="frame.open.set('group')" />
@@ -88,7 +114,7 @@
   <div role="alert" class="flex flex-col items-center gap-3 rounded-card border border-line bg-card px-6 py-7 text-center">
     <h2 class="text-lg font-bold tracking-[-.03em]">Couldn't load your balances</h2>
     <p class="text-mute">Check your connection and try again.</p>
-    <button type="button" class="btn btn-soft btn-sm" (click)="store.load()">Try again</button>
+    <button type="button" class="btn btn-soft btn-sm" (click)="store.load(); latestFailed() && loadLatest()">Try again</button>
   </div>
   } @else {
   <div aria-busy="true" class="flex flex-col gap-5 *:motion-safe:animate-pulse lg:gap-7">
@@ -108,11 +134,19 @@
         <div class="h-11 py-2.5"><div class="h-full w-[90px] rounded-lg bg-track"></div></div>
         <div class="h-[180px] rounded-card bg-track"></div>
       </div>
+      <div>
+        <div class="h-11 py-2.5"><div class="h-full w-[130px] rounded-lg bg-track"></div></div>
+        <div class="h-[270px] rounded-card bg-track"></div>
+      </div>
     </div>
   </div>
   }
 </div>
 
 @if (settling(); as debts) {
-<app-settleup [debts]="debts" (changed)="store.load()" (close)="settling.set(null)" />
+<app-settleup [debts]="debts" (changed)="refresh()" (close)="settling.set(null)" />
+}
+
+@if (opened(); as row) {
+<app-expense-details [expenseId]="row.expenseId!" [group]="row" (close)="closeExpense()" (deleted)="closeExpense($event)" />
 }

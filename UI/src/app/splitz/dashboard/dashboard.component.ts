@@ -1,5 +1,7 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, ElementRef, Injector, OnInit, ViewChild, afterNextRender, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
+import { Subscription, takeUntil } from 'rxjs';
 
 import { MainLayoutComponent } from '../../layout/main-layout/main-layout.component';
 import { AvatarComponent } from '../../shared/avatar.component';
@@ -9,18 +11,24 @@ import { IconName } from '../../shared/icons';
 import { MoneyPipe } from '../../shared/money.pipe';
 import { StartWithGroupComponent } from '../../shared/start-with-group.component';
 import { TileComponent } from '../../shared/tile.component';
+import { ExpenseDetailsComponent } from '../expense-details/expense-details.component';
+import { ExpenseDetailsStore } from '../expense-details/expense-details.store';
+import { ActivityRowComponent } from '../recentactivity/activity-row.component';
+import { ActivityRow, activityRows } from '../recentactivity/activity-rows';
 import { DashboardStore } from '../services/dashboard.store';
 import { SplitzService } from '../services/splitz.service';
 import { Debt, PersonAmount } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 import { SettleupComponent } from './settleup/settleup.component';
 
+const LATEST = 4;
 const people = (count: number, word: string) => !count ? 'All settled' : `${word} ${count} ${count === 1 ? 'person' : 'people'}`;
 
-/** Home: what the signed-in person owes and is owed, with whom, and on a phone the groups. */
+/** Home: what the signed-in person owes and is owed, with whom, what happened last, and on a phone the groups. */
 @Component({
   selector: 'app-dashboard',
-  imports: [AvatarComponent, IconComponent, MoneyPipe, RouterLink, SettleupComponent, StartWithGroupComponent, TileComponent],
+  imports: [ActivityRowComponent, AvatarComponent, ExpenseDetailsComponent, IconComponent, MoneyPipe, RouterLink, SettleupComponent, StartWithGroupComponent, TileComponent],
+  providers: [ExpenseDetailsStore],
   templateUrl: './dashboard.component.html'
 })
 export class DashboardComponent implements OnInit {
@@ -29,6 +37,7 @@ export class DashboardComponent implements OnInit {
   readonly frame = inject(MainLayoutComponent);
   private readonly splitzService = inject(SplitzService);
   private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
 
   /** Null until they are loaded */
   readonly groups = computed(() => this.store.data() && (this.store.data()!.groupWiseSummary ?? []).map(group =>
@@ -57,13 +66,57 @@ export class DashboardComponent implements OnInit {
   readonly settling = signal<Debt[] | null>(null);
   readonly reminders = signal<Record<number, 'sending' | 'sent' | undefined>>({});
 
+  /** The newest activity, null until the first answer */
+  readonly latest = signal<ActivityRow[] | null>(null);
+  readonly latestFailed = signal(false);
+  private latestRequest?: Subscription;
+  /** The row whose expense is open */
+  readonly opened = signal<ActivityRow | null>(null);
+  private opener?: HTMLElement;
+  @ViewChild('latestTitle') private latestTitle?: ElementRef<HTMLElement>;
+
   /** Read each time: known before the balances are, and a new name shows at once. */
   get firstName(): string | undefined {
     return localStorage.getItem('userName')?.trim().split(/\s+/)[0];
   }
 
+  constructor() {
+    const { changed$, paymentChanged, session$ } = this.splitzService;
+    changed$.pipe(takeUntil(session$), takeUntilDestroyed()).subscribe(() => this.loadLatest());
+    paymentChanged.pipe(takeUntil(session$), takeUntilDestroyed()).subscribe(() => this.refresh());
+  }
+
   ngOnInit(): void {
     this.store.load();
+    this.loadLatest();
+  }
+
+  /** Something may have changed. After a change sent from here, this joins the requests that are running. */
+  refresh(): void {
+    this.store.load();
+    if (this.latestRequest!.closed) this.loadLatest();
+  }
+
+  loadLatest(): void {
+    this.latestRequest?.unsubscribe();
+    this.latestFailed.set(false);
+    this.latestRequest = this.splitzService.getRecentActivity(false, LATEST)
+      .pipe(takeUntil(this.splitzService.session$), takeUntilDestroyed(this.injector.get(DestroyRef))).subscribe({
+        next: items => this.latest.set(activityRows((items ?? []).slice(0, LATEST))),
+        error: () => this.latestFailed.set(true)
+      });
+  }
+
+  open(row: ActivityRow, opener: HTMLElement): void {
+    this.opener = opener;
+    this.opened.set(row);
+  }
+
+  /** `gone`: this expense was deleted. Its rows go at once, the new list is on its way. */
+  closeExpense(gone?: number): void {
+    if (gone) this.latest.update(rows => rows!.filter(row => row.expenseId !== gone));
+    this.opened.set(null);
+    afterNextRender(() => (this.opener?.isConnected ? this.opener : this.latestTitle?.nativeElement)?.focus(), { injector: this.injector });
   }
 
   settle({ id, name, groups }: PersonAmount): void {

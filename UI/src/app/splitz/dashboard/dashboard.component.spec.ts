@@ -10,12 +10,13 @@ import { routes } from '../../app.routes';
 import { until } from '../../testing/http-testing';
 import { renderAtWidth } from '../../testing/render-at-width';
 import { expectSavedOnce } from '../../testing/save-once';
+import { FILLS_PAGE } from '../services/api-availability.service';
 import { SplitzService } from '../services/splitz.service';
 import { ToastAction } from '../splitz.model';
 import { ExpenseModalComponent } from './expense-modal/expense-modal.component';
 import { SettleupComponent } from './settleup/settleup.component';
 
-const { DASHBOARD, REMIND, SETTLEUP, EXPENSE, CREATE_GROUP, GROUP } = Object.fromEntries(
+const { DASHBOARD, RECENT, REMIND, SETTLEUP, EXPENSE, CREATE_GROUP, GROUP, GET_EXPENSE_DETAILS, UPDATE_EXPENSE, DELETE_EXPENSE } = Object.fromEntries(
   Object.entries(environment.endpoints).map(([name, path]) => [name, environment.apiBaseUrl + path])) as typeof environment.endpoints;
 const GOA = { groupId: 1, groupName: 'Goa trip', netBalance: 5950 };
 const FLAT = { groupId: 2, groupName: 'Flat 302', netBalance: -2180.5 };
@@ -29,6 +30,18 @@ const NORMAL = {
   userId: 7, userName: 'Ananya Nair', totalBalance: 3769.5, youOwe: 2180.5, youAreOwed: 5950,
   oweTo: [RIYA], owedFrom: [KABIR, DEV, MEERA], groupWiseSummary: [GOA, FLAT, LUNCH]
 };
+const FEED_URL = RECENT + '?limit=4';
+const NOW = Date.parse('2026-12-23T08:30:00Z'); // Wednesday 23 December 2026, 14:00 in India
+const item = (more: object) => ({
+  actor: 'Riya', action: 'added', expenseName: 'Electricity bill', groupName: 'Flat 302', createdAt: '2026-12-23T08:00:00', impact: { type: 'owe', amount: 880.5 },
+  groupId: 2, expenseId: 23, category: 3, yourShare: 880.5, settlementId: null, paidToName: null, ...more
+});
+const BILL = item({});
+const PAYMENT = item({ actor: 'Dev', action: 'settleup', expenseName: 'Paid 2180.5', expenseId: null, category: null, yourShare: null, settlementId: 5, paidToName: 'Riya', impact: { type: 'info', amount: 2180.5 } });
+const GROCERIES = item({ expenseName: 'Groceries', expenseId: 22, category: 1, yourShare: 1300, createdAt: '2026-12-21T08:00:00' });
+const JOINED = item({ actor: 'Kabir', action: 'joined', expenseName: 'via link', expenseId: null, category: null, yourShare: null, impact: { type: 'info', amount: 0 }, createdAt: '2026-12-22T08:00:00' });
+const OLDER = [21, 20, 19].map(expenseId => item({ expenseId, expenseName: `Older ${expenseId}`, createdAt: `2026-12-${expenseId - 9}T08:00:00` }));
+const FEED = [BILL, PAYMENT, JOINED, GROCERIES];
 const SETTLED = {
   ...NORMAL, totalBalance: 0, youOwe: 0, youAreOwed: 0, oweTo: [], owedFrom: [],
   groupWiseSummary: [GOA, FLAT, LUNCH].map(group => ({ ...group, netBalance: 0 }))
@@ -47,6 +60,7 @@ describe('DashboardComponent', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter(routes)] });
     http = TestBed.inject(HttpTestingController);
     show = spyOn(TestBed.inject(SplitzService), 'show');
+    spyOn(Date, 'now').and.returnValue(NOW);
     fixture = (await RouterTestingHarness.create('/dashboard')).fixture;
     page = fixture.nativeElement;
     fixture.detectChanges();
@@ -71,6 +85,12 @@ describe('DashboardComponent', () => {
   const row = (name: string) => all('li', section('People')).find(li => text(li).includes(name))!;
   /** Label, amount and note of the three balance cards */
   const cards = () => all('h2').filter(title => title.nextElementSibling?.matches('p.tabular-nums')).map(title => text(title.parentElement));
+  /** Answers the one request for the latest activity that is running. */
+  const feed = (items: object[] = FEED) => {
+    http.expectOne(FEED_URL).flush(items);
+    fixture.detectChanges();
+  };
+  const activity = () => all('app-activity-row').map(text);
   const form = () => fixture.debugElement.query(By.directive(SettleupComponent))?.componentInstance as SettleupComponent | undefined;
   const url = () => TestBed.inject(Router).url;
 
@@ -273,6 +293,167 @@ describe('DashboardComponent', () => {
     }
   });
 
+  describe('Latest activity', () => {
+    const DETAILS = `${GET_EXPENSE_DETAILS}/23`;
+    const details = () => {
+      http.expectOne(DETAILS).flush({ success: true, data: {
+        expenseId: 23, name: 'Electricity bill', amount: 1761, category: 3, paidBy: { userId: 8, userName: 'Riya' },
+        payments: [{ userId: 8, userName: 'Riya', amount: 1761 }], splits: [{ userId: 7, userName: 'Ananya', amount: 880.5 }, { userId: 8, userName: 'Riya', amount: 880.5 }],
+        groupId: 2, groupName: 'Flat 302', createdAt: '2026-12-23T08:00:00', addedBy: null
+      } });
+      fixture.detectChanges();
+    };
+    const dialog = () => page.querySelector('app-expense-details dialog');
+    const bill = () => all('[data-expense="23"]')[0];
+    const openBill = () => {
+      bill().focus();
+      bill().click();
+      fixture.detectChanges();
+      details();
+    };
+    const focused = () => document.activeElement as HTMLElement;
+    const closed = () => until(() => (fixture.detectChanges(), !dialog()));
+
+    it('shows the newest 4 rows with their day, asked for together with the balances', () => {
+      const [balances, latest] = [http.expectOne(DASHBOARD), http.expectOne(FEED_URL)];
+      expect(latest.request.context.get(FILLS_PAGE)).withContext('never the "not responding" page').toBeFalse();
+      balances.flush(NORMAL);
+      fixture.detectChanges();
+      expect(rows('People').length).withContext('People does not wait').toBe(4);
+      expect(text(section('Latest activity'))).toBe('Latest activity See all Loading activity');
+      latest.flush([...FEED, ...OLDER]); // an older API ignores the limit
+      fixture.detectChanges();
+      expect(activity()).toEqual(['Electricity bill Today, Flat 302 Your share ₹880.50', 'Dev paid Riya Today, Flat 302 ₹2,180.50',
+        'Kabir joined Flat 302 via link Yesterday', 'Groceries Mon 21 Dec, Flat 302 Your share ₹1,300.00']);
+      expect(all('app-activity-row button').length).withContext('only expenses open something').toBe(2);
+      expect(all('a', section('Latest activity'))[0].getAttribute('href')).toBe('/recent-activity');
+    });
+
+    it('says so when there is none yet', () => {
+      answer(SETTLED);
+      feed([]);
+      expect(text(section('Latest activity'))).toBe('Latest activity See all Nothing here yet. Expenses and payments show up here.');
+    });
+
+    it('failing leaves the rest of Home, and can be tried again', () => {
+      answer();
+      http.expectOne(FEED_URL).flush(null, { status: 503, statusText: 'Service Unavailable' });
+      fixture.detectChanges();
+      expect(text(section('Latest activity'))).toBe("Latest activity See all Couldn't load activity Try again");
+      expect(rows('People').length).toBe(4);
+      expect(url()).toBe('/dashboard');
+      click('Try again');
+      expect(text(section('Latest activity'))).toContain('Loading activity');
+      http.expectNone(DASHBOARD);
+      feed();
+      expect(activity().length).toBe(4);
+      expect(all('[role=alert]')).toEqual([]);
+    });
+
+    it('is loaded again together with the balances when both failed', () => {
+      http.expectOne(DASHBOARD).error(new ProgressEvent('error'));
+      http.expectOne(FEED_URL).error(new ProgressEvent('error'));
+      fixture.detectChanges();
+      click('Try again');
+      answer();
+      feed();
+      expect(activity().length).toBe(4);
+    });
+
+    it('keeps the rows when loading them again fails', () => {
+      answer();
+      feed();
+      TestBed.inject(SplitzService).onDeleteExpense(5).subscribe();
+      http.expectOne(r => r.method === 'DELETE').flush({});
+      http.expectOne(FEED_URL).error(new ProgressEvent('error'));
+      fixture.detectChanges();
+      expect(activity().length).toBe(4);
+      expect(text(section('Latest activity'))).toContain("Couldn't load activity");
+    });
+
+    it('opens an expense in a dialog and gives the focus back to its row', async () => {
+      answer();
+      feed();
+      openBill();
+      expect(text(dialog())).toContain('Electricity bill');
+      expect(url()).toBe('/dashboard');
+      all('[aria-label=Close]', dialog()!)[0].click();
+      await closed();
+      await fixture.whenStable();
+      expect(focused()).toBe(bill());
+      http.expectNone(FEED_URL);
+    });
+
+    it('follows an edit in the dialog with one request, and gives the focus to the title when the row is gone', async () => {
+      answer();
+      feed();
+      openBill();
+      TestBed.inject(SplitzService).onUpdateExpense({ expenseId: 23 }).subscribe();
+      http.expectOne(UPDATE_EXPENSE).flush({});
+      answer();
+      details();
+      feed(OLDER);
+      expect(dialog()).not.toBeNull();
+      all('[aria-label=Close]', dialog()!)[0].click();
+      await closed();
+      await fixture.whenStable();
+      expect(text(focused())).toBe('Latest activity');
+    });
+
+    it('takes a deleted expense out at once and loads the list once', async () => {
+      answer();
+      feed();
+      openBill();
+      const press = (label: string) => { all('button', page.querySelector('app-expense-details')!).filter(b => text(b) === label).pop()!.click(); fixture.detectChanges(); };
+      press('Delete');
+      await fixture.whenStable();
+      press('Delete expense');
+      http.expectOne(`${DELETE_EXPENSE}/23`).flush({});
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(dialog()).toBeNull();
+      expect(activity().length).toBe(3);
+      expect(text(focused())).toBe('Latest activity');
+      answer();
+      feed([PAYMENT, JOINED, GROCERIES, OLDER[0]]);
+      expect(activity().length).toBe(4);
+      http.expectNone(FEED_URL);
+      http.expectNone(DETAILS);
+    });
+
+    for (const answered of [true, false]) {
+      it(`follows a payment and its Undo ${answered ? 'with' : 'without'} an answer, one request each`, () => {
+        answer();
+        feed([BILL]);
+        click('Settle up');
+        form()!.save();
+        http.expectOne(SETTLEUP).flush({ settlementId: 5 });
+        fixture.detectChanges();
+        feed([PAYMENT, BILL]);
+        answer();
+        expect(activity().length).toBe(2);
+        (show.calls.mostRecent().args[3] as ToastAction).run();
+        const undo = http.expectOne(`${environment.apiBaseUrl}/api/Settleup/5`);
+        if (answered) undo.flush({});
+        else undo.error(new ProgressEvent('error'));
+        const sent = [...http.match(DASHBOARD), ...http.match(FEED_URL)];
+        expect(sent.map(request => request.cancelled)).toEqual([false, false]);
+      });
+    }
+
+    it('is not asked for after signing out', () => {
+      const slow = http.expectOne(FEED_URL);
+      const service = TestBed.inject(SplitzService);
+      service.onDeleteExpense(5).subscribe();
+      const change = http.expectOne(r => r.method === 'DELETE');
+      service.clearLocalSession();
+      change.flush({});
+      service.paymentChanged.next(2);
+      expect(slow.cancelled).toBeTrue();
+      http.expectNone(FEED_URL);
+    });
+  });
+
   describe('Add expense', () => {
     const modal = () => fixture.debugElement.query(By.directive(ExpenseModalComponent))?.componentInstance as ExpenseModalComponent;
     const save = () => all('app-expense-modal button[form]', page)[0] as HTMLButtonElement;
@@ -291,7 +472,7 @@ describe('DashboardComponent', () => {
       save().click();
       http.expectOne(EXPENSE).error(new ProgressEvent('error'));
       fixture.detectChanges();
-      expect(show.calls.mostRecent().args[1]).toBe('error');
+      expect(text(page.querySelector('app-expense-modal [role=alert]'))).toBe('Could not add the expense. Please try again.');
       expect([modal().description, modal().amount, save().disabled]).toEqual(['Dinner', 100, false]);
 
       save().click();
@@ -336,6 +517,7 @@ describe('DashboardComponent', () => {
       it(`at ${width} px: every action once, at least 44 px high, and nothing is cut off`, () => {
         for (const data of [NORMAL, HUGE]) {
           answer(data);
+          feed(data === HUGE ? FEED.map(row => ({ ...row, expenseName: LONG, groupName: LONG.replaceAll(' ', ''), yourShare: row.yourShare && 999999999.99 })) : FEED);
           TestBed.inject(SplitzService).onDeleteExpense(5).subscribe(); // loads the balances again, for the next one
           http.expectOne(r => r.method === 'DELETE').flush({});
           const doc = renderAtWidth(page, width);

@@ -147,10 +147,10 @@ export class SplitzService {
     return this.changing(this.postOnce(this.ENDPOINTS.CREATE_GROUP, group));
   }
 
-  /** The newest 50 rows; an older API sends 10. fillsPage: when the page has nothing to show without it, see FILLS_PAGE */
-  getRecentActivity(fillsPage = false) {
+  /** The newest rows; an older API ignores the limit and sends 10. fillsPage: when the page has nothing to show without it, see FILLS_PAGE */
+  getRecentActivity(fillsPage = false, limit = 50) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.RECENT}`;
-    return this.http.get<ActivityItem[]>(url, { params: { limit: 50 }, context: new HttpContext().set(FILLS_PAGE, fillsPage) });
+    return this.http.get<ActivityItem[]>(url, { params: { limit }, context: new HttpContext().set(FILLS_PAGE, fillsPage) });
   }
   handleGoogleSignIn(googleResponse: any): void {
     try {
