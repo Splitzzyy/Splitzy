@@ -85,6 +85,8 @@ Groups have no type, so their icon and colors come from the name, everywhere the
 <app-tile [look]="look(group.groupName)" />      <!-- readonly look = groupLook; from shared/group-look.ts -->
 ```
 
+`groupBalance(group.netBalance)` from the same file gives the words and the color: "You get ₹5,950.00", "You owe ₹2,180.50" or "Settled". `<app-start-with-group (create)="..." />` is what someone without a group sees.
+
 ## Person: `app-avatar`
 
 ```html
