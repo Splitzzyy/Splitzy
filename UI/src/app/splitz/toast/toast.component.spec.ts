@@ -112,6 +112,23 @@ describe('ToastComponent', () => {
       expect(toasts()).toEqual([]);
     }));
 
+    it('with an action come next in the tab order, after what has the focus', fakeAsync(() => {
+      const opener = document.createElement('button');
+      document.body.prepend(opener);
+      opener.focus();
+      const container = page().querySelector('.toast-container') as HTMLElement;
+      const raise = spyOn(container, 'showPopover').and.callThrough();
+      show('Expense added');
+      wait(0);
+      expect(raise).not.toHaveBeenCalled();
+      show('Payment recorded', true);
+      wait(0);
+      opener.remove();
+      expect(raise.calls.allArgs() as any[]).toEqual([[{ source: opener }]]);
+      expect(container.matches(':popover-open')).toBeTrue();
+      wait(8000);
+    }));
+
     it('come above an open dialog, which would cover them', () => {
       const container = page().querySelector('.toast-container') as HTMLElement;
       const raise = spyOn(container, 'showPopover').and.callThrough();

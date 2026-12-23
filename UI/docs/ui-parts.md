@@ -134,3 +134,5 @@ splitzService.show('Payment recorded', 'success', undefined, {       // 8 second
 ```
 
 It stays while the pointer or the focus is on it. `run` is called at most once, and the toast is gone by then.
+
+With an action, the next Tab goes to its button. Signing out removes toasts with an action.
