@@ -4,8 +4,8 @@
   } @else {
   <!-- ngNoForm: the browser's form, only for Enter. (With Angular's form every ngModel would need a name.) -->
   <form id="expense-form" ngNoForm novalidate (submit)="saveExpense(); $event.preventDefault()" (wheel)="onWheel($event)"
-    class="flex flex-col gap-[22px] lg:flex-row lg:items-start lg:gap-9">
-    <div class="flex min-w-0 flex-col gap-[22px] lg:flex-1">
+    class="flex flex-col gap-[22px] lg:grid lg:grid-cols-2 lg:items-start lg:gap-9">
+    <div class="flex min-w-0 flex-col gap-[22px]">
       <div class="rounded-[20px] border border-line bg-card px-[18px] pt-3.5 pb-1.5 max-[400px]:px-3.5">
         <label for="expense-amount" class="text-sm text-mute">Amount</label>
         <div class="flex items-baseline gap-1.5 border-b border-line focus-within:border-brand focus-within:shadow-[0_1px_0_var(--brand)]">
@@ -79,7 +79,7 @@
     </div>
 
     @if (!loading && !loadError && splitMembers.length) {
-    <div role="group" aria-labelledby="expense-split" class="flex min-w-0 flex-col gap-2.5 lg:flex-1">
+    <div role="group" aria-labelledby="expense-split" class="flex min-w-0 flex-col gap-2.5">
       <div class="flex items-center justify-between gap-3">
         <h3 id="expense-split" class="text-lg font-bold tracking-[-.03em]">Split between</h3>
         <div class="flex flex-none rounded-full bg-track p-[3px]">
