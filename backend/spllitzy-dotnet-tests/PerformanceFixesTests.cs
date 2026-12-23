@@ -429,6 +429,22 @@ namespace spllitzy_dotnet_tests
                 Does.Contain("20 group emails"));
         }
 
+        [TestCase(403)]
+        [TestCase(406)]
+        public async Task CreateGroup_BrokerRefuses_IsNotTriedAgain(int code)
+        {
+            var tries = 0;
+            var (_, log) = await InviteTwentyAsync(_ =>
+            {
+                Interlocked.Increment(ref tries);
+                throw new RabbitMQ.Client.Exceptions.OperationInterruptedException(
+                    new RabbitMQ.Client.Events.ShutdownEventArgs(RabbitMQ.Client.ShutdownInitiator.Peer, (ushort)code, "refused"));
+            }, Quick with { Answer = TimeSpan.FromSeconds(10), RetryFor = TimeSpan.FromSeconds(1) });
+
+            Assert.That(tries, Is.InRange(1, 5), "only the sends already running are tried");
+            Assert.That(Problems(log), Is.EqualTo(new[] { "Error: Failed to queue 20 group emails." }));
+        }
+
         [Test]
         public async Task CreateGroup_BrokerDown_IsNotHiddenByALaterErrorOfAnotherSend()
         {

@@ -476,6 +476,57 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task DeleteAccount_SearchesStoredAnswersBeforeLocking_AndMissesNoneStoredMeanwhile()
+        {
+            var (ann, bob, cara) = (await AddAccountAsync("Ann"), await AddAccountAsync("Bob"), await AddAccountAsync("Cara"));
+            await AddGroupAsync(ann.UserId, ann.UserId, cara.UserId);
+            var answer = $"[{{\"userId\":{cara.UserId},\"name\":\"Cara\",\"email\":{JsonSerializer.Serialize(cara.Email)}}}]";
+            Task StoreAsync(User user, string? body, int minutesAgo) => ExecuteAsync(_db, "INSERT INTO idempotency_keys (user_id, key, request_hash, response_body, created_at) " +
+                $"VALUES ({user.UserId}, 'k', '', '{body}', now() - interval '{minutesAgo} minutes') ON CONFLICT (user_id, key) DO UPDATE SET response_body = excluded.response_body");
+            await StoreAsync(ann, answer, 600);
+            await StoreAsync(bob, "", 1); // still running when the search looks
+            var search = new AfterSearch(() => StoreAsync(bob, answer, 1));
+
+            await using (var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(_db).AddInterceptors(search).Options))
+                Assert.That(Status(await Delete(db, cara.UserId)), Is.EqualTo(200));
+
+            Assert.That(search.LockedBefore, Is.False, "nobody waits for the search");
+            await using var check = NewContext();
+            var stored = await check.IdempotencyKeys.Where(k => k.UserId == ann.UserId || k.UserId == bob.UserId).Select(k => k.ResponseBody).ToListAsync();
+            Assert.That(stored, Has.Count.EqualTo(2).And.All.Contains("Deleted user").And.All.Not.Contains(cara.Email));
+        }
+
+        /// <summary>Runs <paramref name="then"/> after the first search of the stored answers, and notes whether rows were locked by then.</summary>
+        private sealed class AfterSearch(Func<Task> then) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+        {
+            private bool _locked;
+            public bool? LockedBefore { get; private set; }
+
+            private async Task SeeAsync(string sql)
+            {
+                _locked |= sql.Contains("FOR NO KEY UPDATE") || sql.Contains("FOR UPDATE");
+                if (LockedBefore != null || !sql.Contains("strpos"))
+                    return;
+                LockedBefore = _locked;
+                await then();
+            }
+
+            public override async ValueTask<System.Data.Common.DbDataReader> ReaderExecutedAsync(System.Data.Common.DbCommand command,
+                Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData, System.Data.Common.DbDataReader result, CancellationToken cancellationToken = default)
+            {
+                await SeeAsync(command.CommandText);
+                return result;
+            }
+
+            public override async ValueTask<int> NonQueryExecutedAsync(System.Data.Common.DbCommand command,
+                Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+            {
+                await SeeAsync(command.CommandText);
+                return result;
+            }
+        }
+
+        [Test]
         public async Task ADeletedAccount_CantBeClaimedOrReached_AndTheEmailStartsAfresh()
         {
             var (cara, dan) = (await AddAccountAsync(), await AddAccountAsync("Dan"));

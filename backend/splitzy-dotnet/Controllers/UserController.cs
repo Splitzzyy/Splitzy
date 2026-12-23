@@ -219,6 +219,13 @@ namespace splitzy_dotnet.Controllers
             else if (Helper.NormalizeEmail(request.ConfirmEmail ?? "") != Helper.NormalizeEmail(user.Email))
                 return Refuse("Enter the email address of this account to delete it.");
 
+            // No index helps here, so the whole table is read before anything is locked; EraseAsync adds what is stored meanwhile
+            var searchedAt = DateTime.UtcNow;
+            var storedEmail = JsonSerializer.Serialize(user.Email);
+            var storedFor = await _context.Database
+                .SqlQuery<int>($@"SELECT DISTINCT user_id AS ""Value"" FROM idempotency_keys WHERE strpos(response_body, {storedEmail}) > 0")
+                .ToListAsync();
+
             for (var attempt = 1; attempt <= 5; attempt++)
             {
                 await using var tx = await _context.Database.BeginTransactionAsync();
@@ -249,7 +256,7 @@ namespace splitzy_dotnet.Controllers
                     });
 
                 await LeaveAllGroupsAsync(userId);
-                await EraseAsync(user);
+                await EraseAsync(user, storedFor, searchedAt);
                 await tx.CommitAsync();
 
                 SessionRevocation.Forget(cache, userId);
@@ -303,8 +310,11 @@ namespace splitzy_dotnet.Controllers
             await _context.GroupBalances.Where(b => b.UserId == userId).ExecuteDeleteAsync();
         }
 
-        /// <summary>Removes everything personal and every way to sign in. Call it with the user locked for deletion.</summary>
-        private async Task EraseAsync(User user)
+        /// <summary>
+        /// Removes everything personal and every way to sign in. Call it with the user locked for deletion.
+        /// <paramref name="storedFor"/>: whose stored answers had the email at <paramref name="searchedAt"/>.
+        /// </summary>
+        private async Task EraseAsync(User user, List<int> storedFor, DateTime searchedAt)
         {
             var userId = user.UserId;
             await _context.RefreshTokens.Where(t => t.UserId == userId).ExecuteDeleteAsync();
@@ -316,8 +326,8 @@ namespace splitzy_dotnet.Controllers
             await _context.GroupInvites.Where(i => i.Email.ToLower() == anyCase).ExecuteDeleteAsync();
 
             // Name and email in the stored answers of people who added this user to a group. Changed, not deleted: without
-            // its row, a retry would run again. The whole table: it holds about a day (RefreshTokenCleanupService), and a row
-            // past its retention still has the name until it is cleaned up.
+            // its row, a retry would run again. The age only adds rows whose answer was stored after the search: the row is
+            // made when the request starts, and none runs for 5 minutes.
             var email = JsonSerializer.Serialize(user.Email);
             var person = $"(\"userId\":{userId},\"name\":)\"([^\"\\\\]|\\\\.)*\"";
             var deletedPerson = $"\\1{JsonSerializer.Serialize(Models.User.DeletedName)}";
@@ -325,7 +335,7 @@ namespace splitzy_dotnet.Controllers
             await _context.Database.ExecuteSqlInterpolatedAsync($@"
                 UPDATE idempotency_keys
                 SET response_body = replace(regexp_replace(response_body, {person}, {deletedPerson}, 'g'), {email}, {deletedEmail})
-                WHERE strpos(response_body, {email}) > 0");
+                WHERE (user_id = ANY({storedFor}) OR created_at > {searchedAt.AddMinutes(-5)}) AND strpos(response_body, {email}) > 0");
 
             // Removals logged by name, before they were logged by id, in the groups this user is known to have been in
             await _context.ActivityLogs
