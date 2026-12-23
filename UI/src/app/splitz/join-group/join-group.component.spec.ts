@@ -34,6 +34,7 @@ describe('JoinGroupComponent', () => {
     return fixture.nativeElement.textContent.replace(/\s+/g, ' ');
   }
 
+  const heading = () => fixture.nativeElement.querySelector('h1').textContent.trim();
   const click = (label: string) =>
     [...fixture.nativeElement.querySelectorAll('button')].find((b: HTMLElement) => b.textContent!.includes(label))!.click();
   const showPreview = (extra = {}) => http.expectOne(`${API}/preview`)
@@ -49,6 +50,7 @@ describe('JoinGroupComponent', () => {
     showPreview();
     expect(text()).toContain('Trip');
     expect(text()).toContain('Created by Ann · 2 members');
+    expect(heading()).toBe('Ann invited you');
     expect(pendingInviteToken()).toBeNull();
 
     click('Join group');
@@ -63,6 +65,7 @@ describe('JoinGroupComponent', () => {
     showPreview({ creatorFirstName: null, memberCount: 1 });
     expect(text()).toContain('1 member ');
     expect(text()).not.toContain('Created by');
+    expect(heading()).toBe("You're invited to a group");
   });
 
   it('offers a member to open the group instead of joining', () => {
@@ -87,9 +90,25 @@ describe('JoinGroupComponent', () => {
     http.expectOne(`${API}/preview`).flush({ success: false, code: 'GROUP_FULL', message: 'This group is full (100 members).' },
       { status: 409, statusText: 'Conflict' });
     expect(text()).toContain('This group is full (100 members).');
+    expect(heading()).toBe("You can't join this group");
     expect(text()).not.toContain('Try again');
     expect(pendingInviteToken()).toBeNull();
   });
+
+  for (const [code, status, message] of [
+    ['LINK_EXPIRED', 410, 'This invite link has expired. Ask for a new one.'],
+    ['LINK_USED_UP', 410, 'This invite link has been used up. Ask for a new one.'],
+    ['LINK_INVALID', 404, 'This invite link is no longer valid. Ask for a new one.'] // turned off, or replaced by a new one
+  ] as const) {
+    it(`says that the invite does not work any more, and what to do: ${code}`, () => {
+      open();
+      http.expectOne(`${API}/preview`).flush({ success: false, code, message }, { status, statusText: 'Error' });
+      expect(text()).toContain(message);
+      expect(heading()).toBe("This invite doesn't work any more");
+      expect(fixture.nativeElement.querySelector('[role=alert]').textContent).toContain(message);
+      expect(fixture.nativeElement.querySelector('a[href="/dashboard"]').textContent).toContain('Go to home');
+    });
+  }
 
   it('shows a refusal that comes only when joining', () => {
     open();

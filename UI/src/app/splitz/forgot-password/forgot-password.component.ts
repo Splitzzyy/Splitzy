@@ -1,92 +1,50 @@
-import { Component } from '@angular/core';
-import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
-
-import { LoaderComponent } from '../loader/loader.component';
+import { Component, DestroyRef, ElementRef, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { SplitzService } from '../services/splitz.service';
-import { Router } from '@angular/router';
+import { FormFieldComponent } from '../signed-out/form-field.component';
+import { emailField, refusal, showProblems } from '../signed-out/forms.util';
+import { SignedOutPageComponent } from '../signed-out/signed-out-page.component';
 
 @Component({
   selector: 'app-forgot-password',
-  standalone: true,
-  imports: [ReactiveFormsModule, LoaderComponent],
-  templateUrl: './forgot-password.component.html',
-  styleUrl: './forgot-password.component.css'
+  imports: [FormFieldComponent, ReactiveFormsModule, RouterLink, SignedOutPageComponent],
+  templateUrl: './forgot-password.component.html'
 })
-export class ForgotPasswordComponent {
-  forgotPasswordForm: FormGroup;
+export class ForgotPasswordComponent implements OnInit {
+  readonly forgotPasswordForm = new FormGroup({ email: emailField() });
   isLoading = false;
   errorMessage = '';
   successMessage = '';
-  showLoader = false;
 
-  constructor(
-    private fb: FormBuilder,
-    private splitzService: SplitzService,
-    private router: Router
-  ) {
-    this.forgotPasswordForm = this.fb.group({
-      email: ['', [Validators.required, Validators.email]]
-    });
-  }
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly page: HTMLElement = inject(ElementRef).nativeElement;
+
+  constructor(private splitzService: SplitzService) { }
 
   ngOnInit(): void {
-    // Redirect if already logged in
-    if (this.splitzService.isLoggedIn()) {
-      this.splitzService.redirectToDashboard();
-    }
-  }
-
-  get email() {
-    return this.forgotPasswordForm.get('email');
-  }
-
-  getErrorMessage(field: string): string {
-    const control = this.forgotPasswordForm.get(field);
-    if (control?.hasError('required')) {
-      return `${field.charAt(0).toUpperCase() + field.slice(1)} is required`;
-    }
-    if (control?.hasError('email')) {
-      return 'Please enter a valid email address';
-    }
-    return '';
+    if (this.splitzService.isLoggedIn()) this.splitzService.redirectToDashboard();
   }
 
   onSubmit(): void {
-    if (this.forgotPasswordForm.valid) {
-      this.isLoading = true;
-      this.errorMessage = '';
-      this.successMessage = '';
+    if (this.isLoading) return;
+    if (this.forgotPasswordForm.invalid) return showProblems(this.forgotPasswordForm, this.page);
+    this.isLoading = true;
+    this.errorMessage = '';
+    this.successMessage = '';
 
-      const email = this.forgotPasswordForm.value.email;
-
-      // Call the forgot password API
-      this.splitzService.forgotPassword(email).subscribe({
-        next: (response: any) => {
-          this.isLoading = false;
-          if (response.success) {
-            this.successMessage = 'If an account exists for this email, a password reset link has been sent. Please check your inbox.';
-            this.forgotPasswordForm.reset();
-            // Optionally redirect to login after a delay
-            setTimeout(() => {
-              this.router.navigate(['/home']);
-            }, 3000);
-          } else {
-            this.errorMessage = response.message || 'Failed to send reset email. Please try again.';
-          }
-        },
-        error: (error: any) => {
-          this.isLoading = false;
-          console.error('Forgot password error:', error);
-
-          if (error.status === 404) {
-            this.errorMessage = 'Email not found. Please check and try again.';
-          } else if (error.status === 500) {
-            this.errorMessage = 'Server error. Please try again later.';
-          } else {
-            this.errorMessage = 'An error occurred. Please try again.';
-          }
-        }
-      });
-    }
+    this.splitzService.forgotPassword(this.forgotPasswordForm.getRawValue().email).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: response => {
+        this.isLoading = false;
+        // The same words whether or not the email has an account, like the API
+        if (response.success) this.successMessage = 'If that email has an account, a link is on its way. Look in spam too.';
+        else this.errorMessage = response.message || 'Could not send the link. Please try again.';
+      },
+      error: error => {
+        this.isLoading = false;
+        this.errorMessage = refusal(error, this.forgotPasswordForm, this.page);
+      }
+    });
   }
 }
