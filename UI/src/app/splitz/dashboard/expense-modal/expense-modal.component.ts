@@ -17,6 +17,8 @@ import { isSplitTotalAccepted, MAX_AMOUNT, roundToPaise, splitEqually, toPaise }
 })
 export class ExpenseModalComponent implements OnInit {
   @Input() groupId!: number;
+  /** To choose from when no group is given (opened from Home or +) */
+  @Input() groups: { groupId: number; groupName: string }[] = [];
   @Input() members: any[] = [];
   @Input() currentUserId!: number;
   @Input() addOrEdit: 'Add' | 'Edit' | null = null;
