@@ -212,12 +212,13 @@ describe('profile page', () => {
       expect(JSON.stringify(localStorage) + JSON.stringify(sessionStorage)).not.toContain('new-password');
     });
 
-    it('keeps the new session when the person left the page meanwhile', async () => {
+    it('keeps the new session and says so when the person left the page meanwhile', async () => {
       await open();
       fill('old-pass', 'new-password');
       await TestBed.inject(Router).navigateByUrl('/recent-activity');
       (await sentRequests(http, URL))[0].flush({ success: true, message: '', data: { id: 7, token: 'new' } });
       expect(localStorage.getItem('token')).toBe('new');
+      expect(show.calls.mostRecent()?.args[0]).toBe('Password changed. Your other devices are signed out.');
       http.match(() => true);
     });
 
@@ -421,7 +422,9 @@ describe('profile page', () => {
       button('Delete account').click();
       button('Deleting...').click(); // busy at once, without waiting for the next change detection
       submitForm('confirmation');
-      http.expectOne(URL).error(LOST);
+      const sent = http.match(URL);
+      expect(sent.length).toBe(1);
+      sent[0].error(LOST);
     });
   });
 

@@ -1,5 +1,5 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectorRef, Component, Injector, OnInit, afterNextRender, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, Injector, OnInit, afterNextRender, inject } from '@angular/core';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Observable, finalize } from 'rxjs';
@@ -27,6 +27,7 @@ export class ProfileComponent implements OnInit {
   private readonly store = inject(DashboardStore);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
   readonly userId = localStorage.getItem('userId');
   readonly storedName = localStorage.getItem('userName');
   readonly abs = Math.abs;
@@ -104,6 +105,7 @@ export class ProfileComponent implements OnInit {
 
   /** For when the button that was pressed is gone, unless the person has moved on. */
   private focusNext(id: string): void {
+    if (this.destroyRef.destroyed) return; // saved after the person left the page
     afterNextRender(() => { if (document.activeElement === document.body) document.getElementById(id)?.focus(); }, { injector: this.injector });
   }
 
