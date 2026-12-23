@@ -14,7 +14,7 @@ import { DialogComponent } from './dialog.component';
   template: `
     <button id="opener" (click)="open = true">Open</button>
     @if (open) {
-      <app-dialog #dialog title="Settle up" [busy]="busy" maxWidth="460px" (closed)="open = false; closed = closed + 1">
+      <app-dialog #dialog title="Settle up" [busy]="busy" maxWidth="460px" (closed)="open = false; closed = closed + 1" [small]="small">
         <form id="pay" (submit)="$event.preventDefault(); submitted = submitted + 1">
           <input id="amount" autofocus>
           <div [style.height.px]="height"></div>
@@ -32,6 +32,7 @@ class Host {
   open = false;
   busy = false;
   footer = true;
+  small = false;
   closed = 0;
   submitted = 0;
   height = 10;
@@ -171,6 +172,22 @@ describe('app-dialog', () => {
       expect([box.width, box.height]).withContext(`${width}px`).toEqual(card ? [460, 860] : [page.documentElement.clientWidth, 900]);
       expect(copy.querySelector('footer')!.getBoundingClientRect().bottom).withContext(`${width}px`).toBeCloseTo(box.bottom, 0);
       expect(page.documentElement.scrollWidth).withContext(`${width}px`).toBeLessThanOrEqual(width);
+      page.defaultView!.frameElement!.remove();
+    }
+  });
+
+  it('small: a box in the middle at every width, without a close button', () => {
+    set({ small: true });
+    expect(find('[aria-label=Close]')).toBeNull();
+    for (const width of [360, 1366]) {
+      const page = renderAtWidth(dialog(), width);
+      const copy = page.querySelector('dialog')!;
+      copy.close();
+      copy.showModal();
+      const box = copy.getBoundingClientRect();
+      expect(box.width).withContext(`${width}px`).toBe(Math.min(420, page.documentElement.clientWidth - 32));
+      expect(box.left + box.width / 2).withContext(`${width}px`).toBeCloseTo(page.documentElement.clientWidth / 2, 0);
+      expect(box.top + box.height / 2).withContext(`${width}px`).toBeCloseTo(450, 0);
       page.defaultView!.frameElement!.remove();
     }
   });
