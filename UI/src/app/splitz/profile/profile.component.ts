@@ -1,30 +1,44 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { Component, ElementRef, OnInit, ViewChild } from '@angular/core';
+import { ChangeDetectorRef, Component, Injector, OnInit, afterNextRender, inject } from '@angular/core';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Observable, finalize } from 'rxjs';
+import { AvatarComponent } from '../../shared/avatar.component';
+import { DialogComponent } from '../../shared/dialog.component';
 import { IconComponent } from '../../shared/icon.component';
-import { LoaderComponent } from '../loader/loader.component';
+import { MoneyPipe } from '../../shared/money.pipe';
+import { DashboardStore } from '../services/dashboard.store';
 import { SplitzService } from '../services/splitz.service';
 import { Profile } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
+
+/** balance is missing when the numbers of the sidebar don't have it */
+interface OpenGroup { groupId: number; name: string; balance?: number }
 
 const text = (...validators: any[]) => new FormControl('', { nonNullable: true, validators });
 
 /** The signed-in person's account: name, password, and deleting it. A form is disabled while it is being sent. */
 @Component({
   selector: 'app-profile',
-  imports: [DatePipe, IconComponent, LoaderComponent, NgTemplateOutlet, ReactiveFormsModule, RouterLink],
+  imports: [AvatarComponent, DatePipe, DialogComponent, IconComponent, MoneyPipe, NgTemplateOutlet, ReactiveFormsModule, RouterLink],
   templateUrl: './profile.component.html'
 })
 export class ProfileComponent implements OnInit {
-  @ViewChild('deleteDialog') deleteDialog!: ElementRef<HTMLDialogElement>;
+  private readonly store = inject(DashboardStore);
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly injector = inject(Injector);
+  readonly userId = localStorage.getItem('userId');
+  readonly storedName = localStorage.getItem('userName');
+  readonly abs = Math.abs;
 
   profile: Profile | null = null;
   loadError = '';
   failed: { form: FormGroup; message: string } | null = null;
-  openGroups: { groupId: number; name: string }[] = [];
+  /** Groups with open balances named by the API when it refused to delete the account */
+  private refusedFor: OpenGroup[] = [];
   showPasswords = false;
+  changingPassword = false;
+  deleting = false;
 
   // Every name the API accepts, also "José" and "O'Brien": 1 to 100 characters without the spaces around it
   readonly nameForm = new FormGroup({ name: text(Validators.required, Validators.pattern(/^\s*\S(.{0,98}\S)?\s*$/)) });
@@ -41,18 +55,16 @@ export class ProfileComponent implements OnInit {
     { name: 'repeatPassword', label: 'Repeat new password', autocomplete: 'new-password', error: 'Passwords do not match' }
   ];
 
-  readonly card = 'block bg-white/95 dark:bg-zinc-800/95 border border-zinc-200/50 dark:border-zinc-700/50 shadow-md rounded-3xl p-6 md:p-8 mb-6';
-  readonly heading = 'text-lg font-bold text-zinc-900 dark:text-white m-0 mb-5';
-  readonly label = 'block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 break-words';
-  readonly input = 'block w-full px-3 py-3 border border-gray-300 dark:border-zinc-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent dark:bg-zinc-700 dark:text-white disabled:opacity-60 aria-[invalid=true]:border-red-400';
-  readonly fieldError = 'mt-1 text-sm text-red-600 dark:text-red-400 empty:hidden';
-  readonly primaryButton = 'w-full sm:w-auto px-6 py-3 rounded-lg font-semibold text-sm text-white bg-emerald-900 hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors';
-  readonly dangerButton = 'w-full sm:w-auto px-6 py-3 rounded-lg font-semibold text-sm text-white bg-red-600 hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-red-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors';
+  readonly card = 'flex min-w-0 flex-col gap-3.5 rounded-card border border-line bg-card p-[18px]';
+  readonly heading = 'text-lg leading-snug font-bold tracking-[-.03em]';
+  readonly input = 'h-[50px] w-full rounded-field border border-field-edge bg-soft px-4 text-base outline-offset-3 outline-brand focus-visible:outline-3 disabled:text-mute aria-[invalid=true]:border-2 aria-[invalid=true]:border-err';
+  readonly fieldError = 'font-medium text-err empty:hidden';
 
   constructor(private splitzService: SplitzService) { }
 
   ngOnInit(): void {
     this.load();
+    this.store.load(); // the open balances, as they are now
   }
 
   load(): void {
@@ -67,6 +79,10 @@ export class ProfileComponent implements OnInit {
     this.splitzService.logout();
   }
 
+  get nameChanged(): boolean {
+    return this.nameForm.getRawValue().name.trim() !== this.profile!.name;
+  }
+
   saveName(): void {
     this.send(this.nameForm, () => this.splitzService.updateProfile(this.nameForm.getRawValue().name.trim()), profile => {
       this.showProfile(profile);
@@ -74,41 +90,53 @@ export class ProfileComponent implements OnInit {
     }, 'Could not save your name. Please try again.');
   }
 
+  openPasswordForm(): void {
+    this.changingPassword = true;
+    this.focusNext('currentPassword');
+  }
+
+  closePasswordForm(): void {
+    this.passwordForm.reset();
+    this.showPasswords = this.changingPassword = false;
+    if (this.failed?.form === this.passwordForm) this.failed = null;
+    this.focusNext('open-password');
+  }
+
+  /** For when the button that was pressed is gone, unless the person has moved on. */
+  private focusNext(id: string): void {
+    afterNextRender(() => { if (document.activeElement === document.body) document.getElementById(id)?.focus(); }, { injector: this.injector });
+  }
+
   changePassword(): void {
     const { currentPassword, newPassword } = this.passwordForm.getRawValue();
     this.send(this.passwordForm, () => this.splitzService.changePassword(currentPassword, newPassword), () => {
-      this.passwordForm.reset();
-      this.showPasswords = false;
+      this.closePasswordForm();
       this.splitzService.show('Password changed. Your other devices are signed out.', 'success', 5000);
     }, 'Could not change your password. Please try again.');
   }
 
-  openDelete(): void {
-    this.deleteDialog.nativeElement.showModal();
+  /** Groups that keep the account from being deleted. Empty while that isn't known: then the API decides. */
+  get unsettled(): OpenGroup[] {
+    if (this.store.failed()) return [];
+    return (this.store.data()?.groupWiseSummary ?? []).filter(group => group.netBalance)
+      .map(({ groupId, groupName, netBalance }) => ({ groupId, name: groupName, balance: netBalance }));
+  }
+
+  get openGroups(): OpenGroup[] {
+    return this.unsettled.length ? this.unsettled : this.refusedFor;
   }
 
   closeDelete(): void {
-    if (!this.deleteForm.disabled) this.deleteDialog.nativeElement.close();
-  }
-
-  /** Escape */
-  onDeleteCancel(event: Event): void {
-    if (this.deleteForm.disabled) event.preventDefault();
-  }
-
-  onDeleteClick(event: Event): void {
-    if (event.target === event.currentTarget) this.closeDelete(); // the backdrop
-  }
-
-  onDeleteClosed(): void {
+    this.deleting = false;
     this.deleteForm.reset();
     this.failed = null;
-    this.openGroups = [];
+    this.refusedFor = [];
   }
 
   deleteAccount(): void {
+    if (this.unsettled.length) return;
     const { confirmation } = this.deleteForm.getRawValue();
-    this.openGroups = [];
+    this.refusedFor = [];
     this.send(this.deleteForm, () => this.splitzService.deleteAccount(
       this.profile!.hasPassword ? { password: confirmation } : { confirmEmail: confirmation.trim() }), () => {
       this.splitzService.clearLocalSession(); // also goes to the welcome page
@@ -137,6 +165,7 @@ export class ProfileComponent implements OnInit {
     }
     const focused = document.activeElement as HTMLElement | null;
     form.disable();
+    this.changeDetector.detectChanges(); // busy before the next key: Escape would still close the dialog
     request().pipe(finalize(() => {
       form.enable();
       // Disabling took the focus away; give it back unless the person has moved on
@@ -145,7 +174,7 @@ export class ProfileComponent implements OnInit {
       next: done,
       error: error => {
         this.failed = { form, message: this.errorText(error, fallback) };
-        this.openGroups = error.status === 409 && error.error?.groups || [];
+        this.refusedFor = error.status === 409 && error.error?.groups || [];
       }
     });
   }
