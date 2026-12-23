@@ -802,9 +802,8 @@
 }
 
 @if (showSettleModal) {
-<app-settleup [saving]="savingSettlement" [groupId]="groupId" [members]="members" [currentUserId]="userId" (close)="showSettleModal = false"
-  (save)="onSettleUpSaved($event)">
-</app-settleup>
+<app-settleup [debt]="settleDebt" [group]="{ groupId, groupName: groupData?.name ?? '' }" [members]="balanceSummary"
+  (changed)="fetchGroupData(groupId)" (close)="showSettleModal = false"></app-settleup>
 }
 
 @if (showAddMemberModal) {

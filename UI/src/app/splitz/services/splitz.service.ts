@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
-import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, tap } from 'rxjs';
+import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, Subject, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AddMembersRequest, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
@@ -94,6 +94,9 @@ export class SplitzService {
     // Update subjects
     this.userIdSubject.next(null);
     this.tokenSubject.next(null);
+
+    // An action like Undo belongs to the person who just left
+    this.toasts$.next(this.toasts$.value.filter(toast => !toast.action));
 
     // Navigate to home page after logout
     this.router.navigate(['/welcome']);
@@ -195,6 +198,13 @@ export class SplitzService {
   onSettleExpense(request: Idempotent<SettleUpRequest>) {
     return this.postOnce(this.ENDPOINTS.SETTLEUP, request);
   }
+  /** Takes a recorded payment back. Not in environment.endpoints, see GROUP_API */
+  onTakeBackSettlement(settlementId: number) {
+    return this.http.delete<any>(`${this.BASE_URL}/api/Settleup/${settlementId}`);
+  }
+  /** The group whose balances changed after the settle-up form was closed, e.g. by Undo: whoever shows them reloads. */
+  readonly paymentChanged = new Subject<number>();
+
   onAddMemeber(request: AddMembersRequest) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.ADDUSERTOGROUP}/${request.groupId}`;
     return this.http.post<any>(url, request);

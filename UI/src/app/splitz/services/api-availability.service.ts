@@ -26,6 +26,7 @@ export class ApiAvailabilityService {
     environment.endpoints.RESEND_VERIFICATION,
     environment.endpoints.GOOGLELOGIN,
     '/api/User/', // the profile page shows its own errors and keeps what was typed
+    '/api/Settleup/', // so does the settle-up form
   ];
 
   /**
