@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, OnInit, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { Observable, filter, finalize } from 'rxjs';
@@ -32,6 +32,7 @@ export class MainLayoutComponent implements OnInit {
     { path: '/recent-activity', icon: 'activity', label: 'Activity' }
   ];
   readonly look = groupLook;
+  private readonly groupForm = viewChild<{ saving: boolean }>('groupForm');
   userId: string | null = null;
   saving = false;
 
@@ -57,7 +58,7 @@ export class MainLayoutComponent implements OnInit {
     this.url.set(router.url);
     router.events.pipe(filter(event => event instanceof NavigationEnd), takeUntilDestroyed()).subscribe(() => {
       this.url.set(router.url);
-      if (!this.saving) this.open.set(null);
+      if (!this.saving && !this.groupForm()?.saving) this.open.set(null);
     });
     effect(() => {
       if (this.store.failed()) untracked(() => this.showLoadError());
@@ -99,15 +100,11 @@ export class MainLayoutComponent implements OnInit {
 
   addExpense(): void {
     if (!this.groups()) this.store.load();
-    this.open.set('expense');
+    this.open.set(this.groups()?.length === 0 ? 'group' : 'expense');
   }
 
   saveExpense(expense: any): void {
     this.save(this.splitzService.onSaveExpense(expense), 'Expense added', 'Could not add the expense. Please try again.');
-  }
-
-  saveGroup(group: any): void {
-    this.save(this.splitzService.onCreateGroup(group), 'Group created', 'Could not create the group. Please try again.');
   }
 
   private showLoadError(): void {

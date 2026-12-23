@@ -8,7 +8,6 @@ import { throwError } from 'rxjs';
 import { SplitzService } from '../services/splitz.service';
 import { environment } from '../../../environments/environment';
 import { ExpenseModalComponent } from './expense-modal/expense-modal.component';
-import { GroupModalComponent } from './group-modal/group-modal.component';
 import { expectSavedOnce } from '../../testing/save-once';
 import { DashboardComponent } from './dashboard.component';
 
@@ -139,11 +138,16 @@ describe('DashboardComponent', () => {
     component.openCreateGroupModal();
     fixture.componentRef.changeDetectorRef.markForCheck();
     fixture.detectChanges();
-    const form: GroupModalComponent = fixture.debugElement.query(By.directive(GroupModalComponent)).componentInstance;
-    Object.assign(form, { groupName: 'Trip', userEmails: ['a@example.com'] });
+    const type = (field: string, value: string) => {
+      const input = fixture.nativeElement.querySelector(field) as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    };
+    type('#group-name', 'Trip');
+    type('#group-email', 'a@example.com');
 
     expectSavedOnce(fixture, TestBed.inject(HttpTestingController), 'app-group-modal',
-      `${environment.apiBaseUrl}${environment.endpoints.CREATE_GROUP}`, 'Create Group', () => form.userEmails.push('b@example.com'));
+      `${environment.apiBaseUrl}${environment.endpoints.CREATE_GROUP}`, 'Create group', () => type('#group-email', 'b@example.com'));
   });
 
   it('shows why the API refused a reminder', () => {

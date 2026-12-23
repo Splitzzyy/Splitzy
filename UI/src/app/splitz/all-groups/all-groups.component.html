@@ -1,96 +1,100 @@
-<div class="max-w-7xl mx-auto p-4 lg:p-6 min-h-[85vh] lg:min-h-screen transition-colors">
-  
-  @if (showLoader && store.failed()) {
-  <div class="p-6 text-center text-[15px] text-mute">
-    <p role="alert">Could not load your groups.</p>
-    <button type="button" class="btn btn-outline btn-sm mt-3" (click)="store.load()">Try again</button>
-  </div>
-  } @else if (showLoader) {
-  <app-loader></app-loader>
-  }
-
-  @if (!showLoader) {
-    <div class="relative overflow-hidden backdrop-blur-xl bg-white/95 dark:bg-zinc-800/95 border border-gray-200/50 dark:border-gray-700/50 shadow-lg rounded-3xl p-6 md:p-8 mb-8">
-      <div class="absolute inset-0 overflow-hidden pointer-events-none">
-        <div class="absolute -top-20 -right-20 w-64 h-64 bg-gradient-to-br from-purple-400/10 to-pink-400/10 dark:from-purple-500/10 dark:to-pink-500/10 rounded-full blur-3xl animate-pulse"></div>
-        <div class="absolute -bottom-10 -left-10 w-48 h-48 bg-gradient-to-br from-blue-400/10 to-purple-400/10 dark:from-blue-500/10 dark:to-purple-500/10 rounded-full blur-3xl animate-pulse" style="animation-delay: 1s;"></div>
-      </div>
-
-      <div class="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 class="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white tracking-tight m-0 mb-1">All Groups</h1>
-          <p class="text-sm sm:text-base font-medium text-gray-500 dark:text-gray-400 m-0">Manage and view all your expense groups</p>
-        </div>
-        <button (click)="openCreateGroupModal()"
-                class="group inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-gradient-to-br from-purple-500 to-purple-600 dark:from-purple-600 dark:to-purple-700 rounded-2xl shadow-lg shadow-purple-500/40 dark:shadow-purple-500/30 text-sm font-bold text-white transition-all duration-300 hover:shadow-xl hover:shadow-purple-500/50 active:scale-95 hover:from-purple-600 hover:to-pink-700 w-full sm:w-auto">
-          <svg class="w-5 h-5 transition-transform group-hover:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path>
-          </svg>
-          <span>Create Group</span>
-        </button>
-      </div>
-    </div>
-
-    @if (groups && groups.length > 0) {
-      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 sm:gap-6">
-        @for (group of groups; track group.groupId) {
-          <div class="group relative backdrop-blur-xl bg-white/90 dark:bg-zinc-800/90 rounded-3xl shadow-xl border border-gray-200/50 dark:border-gray-700/50 overflow-hidden hover:shadow-2xl transition-all duration-300 hover:-translate-y-1">
-            <div class="absolute inset-0 bg-gradient-to-br from-purple-500/5 to-pink-500/10 dark:from-purple-500/10 dark:to-pink-500/20 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"></div>
-            
-            <a [routerLink]="['/group', userId, group.groupId]" class="block p-5 sm:p-6 no-underline h-full flex flex-col">
-              <div class="flex items-start justify-between mb-6 flex-1 gap-4">
-                <div class="flex items-center gap-4 min-w-0">
-                  <div class="w-14 h-14 sm:w-16 sm:h-16 bg-gradient-to-br from-purple-500 to-purple-600 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-lg shadow-purple-500/30 group-hover:scale-110 transition-transform duration-300">
-                    <svg class="w-7 h-7 sm:w-8 sm:h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"
-                        d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z">
-                      </path>
-                    </svg>
-                  </div>
-                  <div class="min-w-0">
-                    <h3 class="font-black text-gray-900 dark:text-white text-lg sm:text-xl truncate group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors m-0 mb-1">{{ group.groupName }}</h3>
-                    <p class="text-xs sm:text-sm font-semibold text-gray-500 dark:text-gray-400 m-0 truncate">{{ getGroupStatus(group.netBalance) }}</p>
-                  </div>
-                </div>
-              </div>
-
-              <div [ngClass]="group.netBalance > 0 ? 'bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800/50' : (group.netBalance < 0 ? 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800/50' : 'bg-gray-50 dark:bg-gray-800/50 border-gray-200 dark:border-gray-700/50')" 
-                   class="rounded-2xl p-4 border transition-colors mt-auto">
-                <div class="flex items-center justify-between">
-                  <span class="text-xs sm:text-sm font-bold text-gray-600 dark:text-gray-400 uppercase tracking-wide">Net Balance</span>
-                  <span [ngClass]="group.netBalance > 0 ? 'text-emerald-600 dark:text-emerald-400' : (group.netBalance < 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-gray-400')" 
-                        class="text-lg sm:text-xl font-black whitespace-nowrap">
-                    {{ group.netBalance | currency:'INR':'symbol': '1.2-2' }}
-                  </span>
-                </div>
-              </div>
-            </a>
-          </div>
-        }
-      </div>
-    } @else {
-      <div class="flex justify-center items-center py-12 sm:py-24 px-4">
-        <div class="text-center backdrop-blur-xl bg-white/90 dark:bg-zinc-800/90 rounded-3xl p-8 sm:p-16 shadow-2xl border border-gray-200/50 dark:border-gray-700/50 max-w-lg w-full">
-          <div class="text-6xl sm:text-8xl mb-6 animate-bounce">👥</div>
-          <h3 class="text-2xl sm:text-3xl font-black text-gray-900 dark:text-white mb-3">No groups yet</h3>
-          <p class="text-sm sm:text-base text-gray-600 dark:text-gray-400 mb-8 max-w-sm mx-auto">Create a group to start splitting expenses with friends seamlessly.</p>
-          <button (click)="openCreateGroupModal()"
-                  class="group inline-flex items-center justify-center gap-2 px-8 py-4 bg-gradient-to-br from-purple-500 to-pink-600 dark:from-purple-600 dark:to-pink-700 rounded-2xl shadow-xl shadow-purple-500/40 dark:shadow-purple-500/30 text-base font-bold text-white transition-all duration-300 hover:shadow-2xl hover:shadow-purple-500/50 active:scale-95 w-full sm:w-auto">
-            <svg class="w-5 h-5 transition-transform group-hover:rotate-90" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path>
-            </svg>
-            Create Your First Group
-          </button>
-        </div>
-      </div>
+<div class="flex flex-col gap-[18px] p-5 text-[15px] text-ink lg:px-[clamp(20px,2.4vw,48px)] lg:pt-8 lg:pb-7">
+  <div class="flex min-h-11 items-center justify-between gap-3">
+    <h1 class="text-[30px] leading-[1.4] font-bold tracking-[-.03em]">Groups</h1>
+    @if (groups()?.length) {
+    <button type="button" class="btn btn-main btn-sm flex-none" (click)="creating.set(true)">
+      <app-icon name="plus" [size]="18" [stroke]="2.4" />New group</button>
     }
+  </div>
+
+  @if (groups(); as groups) {
+  @if (groups.length) {
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
+    <div role="group" aria-label="Filter" class="flex gap-2">
+      @for (name of filters; track name) {
+      <button type="button" class="btn btn-sm" [class]="filter() === name ? 'btn-main' : 'btn-outline'"
+        [attr.aria-pressed]="filter() === name" (click)="filter.set(name)">{{ name }}</button>
+      }
+    </div>
+    <div class="relative flex-[1_1_240px] text-mute">
+      <app-icon name="search" class="pointer-events-none absolute top-[15px] left-4" />
+      <input #search type="search" aria-label="Find a group" placeholder="Find a group" autocomplete="off"
+        [value]="query()" (input)="query.set(search.value)"
+        class="h-[50px] w-full rounded-full border border-field-edge bg-soft pr-4 pl-[46px] text-ink scheme-light-dark placeholder:text-mute">
+    </div>
+  </div>
+  <p role="status" class="sr-only">{{ found().size ? found().size + (found().size === 1 ? ' group' : ' groups') : 'No group matches' }}</p>
+
+  <ul [hidden]="!found().size" class="grid gap-3 lg:grid-cols-[repeat(auto-fit,minmax(300px,1fr))] lg:gap-5">
+    @for (group of groups; track group.groupId) {
+    <li [hidden]="!found().has(group)" class="min-w-0 lg:max-w-[560px]">
+      <!-- Phone: icon, text, arrow in a row. Desktop: the icon on a colored top. Drawn only when in view -->
+      <a [routerLink]="['/group', store.data()!.userId, group.groupId]"
+        class="flex h-full items-center gap-3.5 overflow-hidden rounded-card border border-line bg-card py-3.5 pr-[18px] pl-3.5 hover:bg-soft [contain-intrinsic-height:auto_98px] [content-visibility:auto] lg:flex-col lg:items-stretch lg:gap-0 lg:p-0 lg:[contain-intrinsic-height:auto_249px]">
+        <div [class]="group.look.colors"
+          class="relative flex h-[68px] w-16 flex-none items-center justify-center overflow-hidden rounded-[18px] lg:h-[130px] lg:w-full lg:items-start lg:justify-start lg:rounded-none lg:p-[22px]">
+          <span class="flex items-center justify-center lg:h-[54px] lg:w-[54px] lg:rounded-[18px] lg:border">
+            <app-icon [name]="group.look.icon" [size]="26" /></span>
+          <app-icon [name]="group.look.icon" [size]="130" [stroke]="1.2" class="absolute -right-3.5 -bottom-[34px] -rotate-12 opacity-[.16] max-lg:hidden" />
+        </div>
+        <div class="flex min-w-0 flex-1 flex-col gap-0.5 lg:gap-3.5 lg:px-[22px] lg:pt-[18px] lg:pb-5">
+          <div class="flex flex-1 items-center justify-between gap-3">
+            <h2 class="min-w-0 text-[17px] font-bold tracking-[-.03em] wrap-anywhere lg:text-[19px]">{{ group.groupName }}</h2>
+            <app-icon name="arrow-right" [size]="18" class="max-lg:hidden" />
+          </div>
+          <div class="flex flex-col gap-0.5 lg:flex-row lg:flex-wrap lg:justify-between lg:gap-x-3 lg:border-t lg:border-line lg:pt-3.5">
+            @if (group.membersCount) {
+            <p class="text-sm text-mute">{{ group.membersCount }} {{ group.membersCount === 1 ? 'member' : 'members' }}</p>
+            }
+            <p class="font-semibold tabular-nums lg:ml-auto" [class]="group.color">{{ group.balance }}</p>
+          </div>
+        </div>
+        <app-icon name="chevron-right" class="lg:hidden" />
+      </a>
+    </li>
+    }
+  </ul>
+  @if (!found().size) {
+  <div class="flex flex-col items-center gap-3 rounded-card border border-line bg-card px-6 py-7 text-center">
+    <span class="flex h-[52px] w-[52px] items-center justify-center rounded-field bg-tint text-on-tint"><app-icon name="search" [size]="26" /></span>
+    <h2 class="text-lg font-bold tracking-[-.03em]">No group matches</h2>
+    <p class="text-mute">Try another name or filter.</p>
+    <button type="button" class="btn btn-soft btn-sm" (click)="clear(); search.focus()">Clear search</button>
+  </div>
+  }
+  } @else {
+  <div class="flex max-w-[560px] flex-col gap-5">
+    <div class="rounded-card border border-line bg-card p-6">
+      <h2 class="text-[28px] leading-tight font-bold tracking-[-.03em]">Start with a group</h2>
+      <p class="mt-3 text-mute">Make one for a trip, a flat or a regular lunch. Add what people paid, and Splitzy works out who owes whom.</p>
+    </div>
+    <button type="button" class="btn btn-main" (click)="creating.set(true)">
+      <app-icon name="plus" [size]="18" [stroke]="2.4" />Create a group</button>
+    <p class="text-mute">Has someone already made one? Open the invite link they sent you.</p>
+  </div>
+  }
+  } @else if (store.failed()) {
+  <div role="alert" class="flex flex-col items-center gap-3 rounded-card border border-line bg-card px-6 py-7 text-center">
+    <h2 class="text-lg font-bold tracking-[-.03em]">Couldn't load your groups</h2>
+    <p class="text-mute">Check your connection and try again.</p>
+    <button type="button" class="btn btn-soft btn-sm" (click)="store.load()">Try again</button>
+  </div>
+  } @else {
+  <div aria-busy="true" class="flex flex-col gap-[18px]">
+    <span class="sr-only">Loading your groups</span>
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
+      <div class="h-11 w-60 rounded-full bg-track motion-safe:animate-pulse"></div>
+      <div class="h-[50px] flex-[1_1_240px] rounded-full bg-track motion-safe:animate-pulse"></div>
+    </div>
+    <div class="grid gap-3 lg:grid-cols-[repeat(auto-fit,minmax(300px,1fr))] lg:gap-5">
+      @for (block of [1, 2, 3]; track block) {
+      <div class="h-[98px] rounded-card bg-track motion-safe:animate-pulse lg:h-[247px] lg:max-w-[560px]"></div>
+      }
+    </div>
+  </div>
   }
 </div>
 
-@if (showGroupModal) {
-  <app-group-modal
-    [saving]="savingGroup"
-    (close)="closeGroupModal()"
-    (save)="onGroupSaved($event)">
-  </app-group-modal>
+@if (creating()) {
+<app-group-modal (close)="creating.set(false)" />
 }

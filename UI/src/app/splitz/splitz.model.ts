@@ -125,6 +125,8 @@ export interface GroupSummary {
   groupName: string;
   /** Above 0 the person gets money, below 0 they owe. */
   netBalance: number;
+  /** Missing in an older API */
+  membersCount?: number;
 }
 /** Balances and groups of the signed-in person, see DashboardStore. */
 export interface Dashboard {
