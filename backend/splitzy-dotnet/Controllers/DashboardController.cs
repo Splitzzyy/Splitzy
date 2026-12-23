@@ -7,6 +7,7 @@ using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using splitzy_dotnet.Services.Interfaces;
 using splitzy_dotnet.Services.Push;
+using System.Globalization;
 
 namespace splitzy_dotnet.Controllers
 {
@@ -154,15 +155,18 @@ namespace splitzy_dotnet.Controllers
 
 
         /// <summary>
-        /// Gets recent activity (expenses and logs) for a specific user.
+        /// Gets recent activity (expenses, payments and logs) for a specific user, newest first.
         /// </summary>
+        /// <param name="limit">Number of rows, 1 to 50; values out of range are clamped.</param>
         /// <returns>List of recent activities</returns>
         [HttpGet("recent")]
         [ProducesResponseType(typeof(List<RecentActivityDTO>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(string), StatusCodes.Status500InternalServerError)]
-        public async Task<IActionResult> GetRecentActivity()
+        public async Task<IActionResult> GetRecentActivity([FromQuery] int? limit = null)
         {
             int userId = HttpContext.GetCurrentUserId();
+            // The newest rows of each kind are enough for the newest rows of all
+            var rows = Math.Clamp(limit ?? 10, 1, 50);
             try
             {
                 var groupIds = await _context.GroupMembers
@@ -174,7 +178,7 @@ namespace splitzy_dotnet.Controllers
                 var expenses = await _context.Expenses
                     .Where(e => groupIds.Contains(e.GroupId))
                     .OrderByDescending(e => e.CreatedAt)
-                    .Take(20)
+                    .Take(rows)
                     .Select(e => new
                     {
                         e.ExpenseId,
@@ -183,6 +187,7 @@ namespace splitzy_dotnet.Controllers
                         e.Amount,
                         e.Name,
                         e.CreatedAt,
+                        e.Category,
                         GroupName = e.Group.Name,
                         PayerName = e.PaidByUser.Name,
                         UserSplit = e.ExpenseSplits.Where(s => s.UserId == userId).Select(s => (decimal?)s.OwedAmount).FirstOrDefault(),
@@ -214,14 +219,19 @@ namespace splitzy_dotnet.Controllers
                             Amount = Math.Abs(impactAmount)
                         },
                         GroupId = expense.GroupId,
-                        ExpenseId = expense.ExpenseId
+                        ExpenseId = expense.ExpenseId,
+                        Category = (int)expense.Category,
+                        YourShare = userSplit
                     });
                 }
 
+                // Expenses and payments have rows of their own. Every AddExpense log is written with its ExpenseId, and the
+                // id is cleared only when the expense is deleted (ON DELETE SET NULL), so a log without one is kept.
                 var logs = await _context.ActivityLogs
-                    .Where(a => groupIds.Contains(a.GroupId))
+                    .Where(a => groupIds.Contains(a.GroupId) && a.ActionType != "SettleUp"
+                        && !(a.ActionType == "AddExpense" && a.ExpenseId != null))
                     .OrderByDescending(a => a.CreatedAt)
-                    .Take(20)
+                    .Take(rows)
                     .Select(a => new
                     {
                         a.GroupId,
@@ -232,7 +242,9 @@ namespace splitzy_dotnet.Controllers
                         a.CreatedAt,
                         a.Amount,
                         GroupName = a.Group.Name,
-                        UserName = a.User.Name
+                        UserName = a.User.Name,
+                        Category = (ExpenseCategory?)a.Expense!.Category,
+                        UserSplit = a.Expense.ExpenseSplits.Where(s => s.UserId == userId).Select(s => (decimal?)s.OwedAmount).FirstOrDefault()
                     })
                     .ToListAsync();
 
@@ -242,17 +254,9 @@ namespace splitzy_dotnet.Controllers
                     .Select(u => new { u.UserId, u.Name })
                     .ToDictionaryAsync(u => u.UserId, u => u.Name);
 
-                // An AddExpense log repeats its expense's row; skip it only when that row is in the feed. Every
-                // AddExpense log is written with its ExpenseId, and the id is cleared only when the expense is
-                // deleted (ON DELETE SET NULL), so a log without one has no row and is kept.
-                var expenseIdsInFeed = expenses.Select(e => e.ExpenseId).ToHashSet();
-
                 foreach (var log in logs)
                 {
                     var groupName = log.GroupName ?? "";
-
-                    if (log.ActionType == "AddExpense" && log.ExpenseId is int id && expenseIdsInFeed.Contains(id))
-                        continue;
 
                     string actorName = log.UserId == userId
                         ? "You"
@@ -283,13 +287,48 @@ namespace splitzy_dotnet.Controllers
                         },
                         GroupId = log.GroupId,
                         // Null once the expense is deleted (activity_log.expense_id is ON DELETE SET NULL)
-                        ExpenseId = log.ExpenseId
+                        ExpenseId = log.ExpenseId,
+                        Category = (int?)log.Category,
+                        YourShare = log.ExpenseId == null ? null : log.UserSplit ?? 0
                     });
                 }
 
+                // From the settlements, not from their SettleUp logs: those don't say who was paid
+                var payments = await _context.Settlements
+                    .Where(s => groupIds.Contains(s.GroupId))
+                    .OrderByDescending(s => s.CreatedAt)
+                    .Take(rows)
+                    .Select(s => new
+                    {
+                        s.Id,
+                        s.GroupId,
+                        s.PaidBy,
+                        s.PaidTo,
+                        s.Amount,
+                        s.CreatedAt,
+                        GroupName = s.Group.Name,
+                        PaidByName = s.PaidByNavigation.Name,
+                        PaidToName = s.PaidToNavigation.Name
+                    })
+                    .ToListAsync();
+
+                activities.AddRange(payments.Select(p => new RecentActivityDTO
+                {
+                    Actor = p.PaidBy == userId ? "You" : p.PaidByName,
+                    Action = "settleup",
+                    // The text installed apps show: "Paid 1500", without the zeros of the stored 1500.00
+                    ExpenseName = $"Paid {p.Amount.ToString("0.##", CultureInfo.InvariantCulture)}",
+                    GroupName = p.GroupName,
+                    CreatedAt = p.CreatedAt,
+                    Impact = new ActivityImpact { Type = "info", Amount = p.Amount },
+                    GroupId = p.GroupId,
+                    SettlementId = p.Id,
+                    PaidToName = p.PaidTo == userId ? "You" : p.PaidToName
+                }));
+
                 var sortedActivities = activities
                     .OrderByDescending(a => a.CreatedAt)
-                    .Take(10)
+                    .Take(rows)
                     .ToList();
 
                 return Ok(sortedActivities);

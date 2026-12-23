@@ -255,5 +255,128 @@ namespace spllitzy_dotnet_tests
 
             Assert.That(home.GroupWiseSummary.Select(g => (g.GroupId, g.GroupName, g.MembersCount)), Is.EquivalentTo(new[] { (flat, "Flat", 2), (trip, "Trip", 3) }));
         }
+
+        // ---------- #258: who was paid, category, the caller's share and a limit ----------
+
+        private async Task<List<RecentActivityDTO>> RecentAsync(int limit) =>
+            (List<RecentActivityDTO>)((OkObjectResult)await _controller.GetRecentActivity(limit)).Value!;
+
+        private async Task SettleAsync(int caller, int groupId, int from, int to, decimal amount)
+        {
+            var settle = new SettleupController(_context);
+            TestHelper.SetCaller(settle, caller);
+            Assert.That(await settle.SettleUp(new SettleUpDTO { GroupId = groupId, PaidByUserId = from, PaidToUserId = to, Amount = amount }), Is.TypeOf<OkObjectResult>());
+        }
+
+        [Test]
+        public async Task RecentActivity_Payments_SayWhoWasPaid()
+        {
+            var (me, friend, groupId) = await SeedGroupAsync();
+            var bob = TestHelper.CreateTestUser("bob@example.com", "Bob");
+            _context.Add(bob);
+            await _context.SaveChangesAsync();
+            _context.Add(TestHelper.CreateTestGroupMember(groupId, bob.UserId));
+            await _context.SaveChangesAsync();
+            await AddExpenseAsync(groupId, me, friend, "Rent"); // friend owes me 50
+            await SettleAsync(friend, groupId, friend, me, 20m);
+            await AddExpenseAsync(groupId, bob.UserId, friend, "Taxi"); // friend owes Bob 50
+            await SettleAsync(me, groupId, friend, bob.UserId, 12.5m);
+            await AddExpenseAsync(groupId, bob.UserId, me, "Dinner");
+            await SettleAsync(me, groupId, me, bob.UserId, 10m);
+
+            var payments = (await RecentAsync()).Where(a => a.Action == "settleup").ToList();
+
+            Assert.That(payments.Select(p => (p.Actor, p.PaidToName, p.ExpenseName, p.Impact.Type, p.Impact.Amount)), Is.EqualTo(new[]
+            {
+                ("You", "Bob", "Paid 10", "info", 10m), ("Friend", "Bob", "Paid 12.5", "info", 12.5m), ("Friend", "You", "Paid 20", "info", 20m)
+            }));
+            Assert.That(payments.Select(p => p.SettlementId), Is.EqualTo(_context.Settlements.OrderByDescending(s => s.Id).Select(s => (int?)s.Id)));
+            Assert.That(payments.Select(p => (p.ExpenseId, p.Category, p.YourShare)), Is.All.EqualTo(((int?)null, (int?)null, (decimal?)null)));
+        }
+
+        [Test]
+        public async Task RecentActivity_PaymentsOfOtherGroups_DoNotAppear()
+        {
+            var (me, friend, groupId) = await SeedGroupAsync();
+            var bob = TestHelper.CreateTestUser("bob@example.com", "Bob");
+            _context.Add(bob);
+            await _context.SaveChangesAsync();
+            var other = await AddGroupAsync("Not mine", friend, bob.UserId, -30);
+            await SettleAsync(friend, other, friend, bob.UserId, 30);
+
+            Assert.That(await RecentAsync(), Is.Empty);
+        }
+
+        [Test]
+        public async Task RecentActivity_CategoryAndYourShare_OfTheRowsExpense()
+        {
+            var (me, friend, groupId) = await SeedGroupAsync();
+            async Task<int> Add(string name, ExpenseCategory category, params SplitDetailDto[] splits)
+            {
+                Assert.That(await Expenses(friend).AddExpense(new CreateExpenseDto
+                    { GroupId = groupId, PaidByUserId = friend, Amount = splits.Sum(s => s.Amount), Name = name, Category = category, SplitDetails = [.. splits] }), Is.TypeOf<OkObjectResult>());
+                return _context.Expenses.Max(e => e.ExpenseId);
+            }
+            var shared = await Add("Dinner", ExpenseCategory.Food, new() { UserId = me, Amount = 30 }, new() { UserId = friend, Amount = 70 });
+            await Add("Book", ExpenseCategory.Uncategorized, new SplitDetailDto { UserId = friend, Amount = 20 });
+            Assert.That(await Expenses(friend).UpdateExpense(new UpdateExpenseDto
+            {
+                ExpenseId = shared, GroupId = groupId, PaidByUserId = friend, Amount = 100, Name = "Dinner", Category = ExpenseCategory.Travel,
+                SplitDetails = [new() { UserId = me, Amount = 40 }, new() { UserId = friend, Amount = 60 }]
+            }), Is.TypeOf<OkObjectResult>());
+
+            Assert.That((await RecentAsync()).Select(a => (a.Action, a.ExpenseName, a.Category, a.YourShare)), Is.EqualTo(new (string, string, int?, decimal?)[]
+                { ("updated", "Dinner", 2, 40m), ("added", "Book", 0, 0m), ("added", "Dinner", 2, 40m) }));
+        }
+
+        [Test]
+        public async Task RecentActivity_DeletedExpense_HasNoCategoryOrShare()
+        {
+            var (me, friend, groupId) = await SeedGroupAsync();
+            await DeleteExpenseAsSetNullAsync(friend, await AddExpenseAsync(groupId, me, friend, "Snacks"));
+
+            var rows = await RecentAsync();
+
+            Assert.That(rows.Select(a => a.Action), Is.EqualTo(new[] { "deleted", "added" }));
+            Assert.That(rows.Select(a => (a.ExpenseId, a.Category, a.YourShare)), Is.All.EqualTo(((int?)null, (int?)null, (decimal?)null)));
+        }
+
+        [TestCase(null, 10)]
+        [TestCase(0, 1)]
+        [TestCase(-5, 1)]
+        [TestCase(1, 1)]
+        [TestCase(50, 50)]
+        [TestCase(1000, 50)]
+        public async Task RecentActivity_HoldsTheNewestRows_UpToTheLimit(int? limit, int rows)
+        {
+            var (me, friend, groupId) = await SeedGroupAsync();
+            var expected = new List<string>();
+            var time = new DateTime(2026, 1, 1);
+            // Oldest first. Expenses and payments have a log too, which must not take up a row or a place
+            for (var i = 0; i < 75; i++)
+            {
+                time = time.AddMinutes(1);
+                var kind = i < 10 ? "JoinGroup" : i % 2 == 0 ? "AddExpense" : "SettleUp";
+                var log = new ActivityLog { GroupId = groupId, UserId = friend, ActionType = kind, Description = $"Paid {i}", CreatedAt = time };
+                if (kind == "AddExpense")
+                {
+                    log.Expense = TestHelper.CreateTestExpense(groupId, friend, i, log.Description);
+                    log.Expense.CreatedAt = time;
+                }
+                if (kind == "SettleUp")
+                {
+                    var payment = TestHelper.CreateTestSettlement(groupId, friend, me, i);
+                    payment.CreatedAt = time;
+                    _context.Add(payment);
+                }
+                _context.Add(log);
+                await _context.SaveChangesAsync();
+                expected.Insert(0, log.Description);
+            }
+
+            var feed = limit is int l ? await RecentAsync(l) : await RecentAsync();
+
+            Assert.That(feed.Select(a => a.ExpenseName), Is.EqualTo(expected.Take(rows)));
+        }
     }
 }

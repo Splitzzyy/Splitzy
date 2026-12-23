@@ -255,5 +255,31 @@ namespace spllitzy_dotnet_tests
             Assert.That(details.Select(d => d.GetProperty("addedBy").GetProperty("userName").GetString()), Is.EqualTo(new[] { "Deleted user", "Dan" }));
             Assert.That(details[0].GetProperty("createdAt").GetString(), Does.StartWith($"{DateTime.UtcNow:yyyy-}").And.Not.EndWith("Z"));
         }
+
+        [Test]
+        public async Task RecentActivity_NeedsOneQueryMore_ForPayments()
+        {
+            var (group, ann, bob, cara, _, taxi, payment) = await SeedTripAsync();
+            await using (var seed = NewContext())
+            {
+                seed.Add(new ActivityLog { GroupId = group, UserId = ann, ActionType = "UpdateExpense", Description = "Taxi", ExpenseId = taxi, Amount = 90, CreatedAt = new DateTime(2026, 1, 5) });
+                seed.Add(new ActivityLog { GroupId = group, UserId = bob, ActionType = "SettleUp", Description = "Paid 10", Amount = 10, CreatedAt = new DateTime(2026, 1, 4) });
+                await seed.SaveChangesAsync();
+            }
+            var commands = new List<string>();
+            await using var db = NewContext(commands);
+
+            var feed = Json(await Dashboards(db, cara).GetRecentActivity(50)).EnumerateArray().Select(r => (
+                r.GetProperty("action").GetString(), r.GetProperty("category").GetRawText(), r.GetProperty("yourShare").GetRawText(),
+                r.GetProperty("settlementId").GetRawText(), r.GetProperty("paidToName").GetString()));
+
+            Assert.That(feed, Is.EqualTo(new[]
+            {
+                ("updated", "8", "45.00", "null", null), ("settleup", "null", "null", $"{payment}", "Ann"),
+                ("added", "8", "45.00", "null", null), ("added", "1", "33.33", "null", null)
+            }));
+            Assert.That(commands, Has.Count.EqualTo(4), "groups, expenses, logs, payments");
+            Assert.That(string.Join('\n', commands), Does.Not.Contain("password_hash").And.Not.Contain("split_per"));
+        }
     }
 }
