@@ -1,314 +1,118 @@
-@if (showLoader && store.failed()) {
-<div class="p-6 text-center text-[15px] text-mute">
-  <p role="alert">Could not load your balances.</p>
-  <button type="button" class="btn btn-outline btn-sm mt-3" (click)="store.load()">Try again</button>
-</div>
-} @else if (showLoader) {
-<app-loader></app-loader>
-}
-@if (!showLoader) {
-<app-mobile-dashboard class="lg:hidden" [userName]="userName" [totalBalance]="totalBalance" [youOwe]="youOwe"
-  [youAreOwed]="youAreOwed" [groups]="groups" [oweTo]="oweTo" [owedFrom]="owedFrom" [userId]="userId"
-  [userEmail]="userEmail" (createGroup)="openCreateGroupModal()" (sendReminder)="sendReminder($event.id, $event.amount)"
-  (addExpense)="openAddExpenseModal($event)" (viewAllGroups)="navigateToAllGroups()">
-</app-mobile-dashboard>
+<div class="flex flex-col gap-5 p-5 text-[15px] text-ink lg:gap-7 lg:px-[clamp(20px,2.4vw,48px)] lg:pt-8 lg:pb-7">
+  <div class="flex min-h-[42px] items-center justify-between gap-3 lg:min-h-[50px]">
+    <h1 class="min-w-0 text-[28px] leading-tight font-bold tracking-[-.03em] wrap-anywhere lg:text-[34px]">Hi{{ firstName ? ', ' + firstName : '' }}</h1>
+    <img src="splitzy.png" alt="" width="42" height="42" class="flex-none lg:hidden">
+    @if (groups()?.length) {
+    <button type="button" class="btn btn-main flex-none max-lg:hidden" (click)="frame.addExpense()">
+      <app-icon name="plus" [size]="18" [stroke]="2.6" />Add expense</button>
+    }
+  </div>
 
-<div class="hidden lg:block p-6 min-h-[85vh] lg:min-h-[100vh]">
-  <div class="grid gap-6 grid-cols-1 xl:grid-cols-[2fr_1fr] h-full">
-
-    <div class="flex flex-col gap-6">
-
-      <div
-        class="bg-white dark:bg-zinc-800 rounded-2xl shadow-[0_1px_3px_0_rgba(0,0,0,0.1)] border border-zinc-100 dark:border-zinc-700 p-4 md:p-6">
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h1 class="text-2xl md:text-[1.875rem] font-bold text-zinc-900 dark:text-zinc-100 m-0 mb-1">Welcome to
-              Splitzy</h1>
-            <p class="text-sm text-zinc-500 dark:text-zinc-400 m-0">Here's your expense overview</p>
-          </div>
-          <div class="flex flex-col items-start md:items-end w-full md:w-auto">
-            <span class="text-xs text-zinc-400">Last updated</span>
-            <span class="text-sm font-medium text-zinc-700 dark:text-zinc-300">{{ getCurrentDate() }}</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid gap-6 grid-cols-1 md:grid-cols-3">
-
-        <div
-          class="rounded-2xl p-4 md:p-6 text-white shadow-md hover:-translate-y-1 hover:shadow-lg transition-all duration-300 bg-gradient-to-br from-zinc-600 to-zinc-700">
-          <div class="flex items-center justify-between mb-4">
-            <div class="p-3 rounded-xl bg-white/20">
-              <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                  d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"></path>
-              </svg>
-            </div>
-            <div class="flex flex-col items-end">
-              <span class="text-xs uppercase tracking-wider opacity-90 mb-1">Total Balance</span>
-              <span class="text-2xl font-bold">{{ totalBalance | currency:'INR':'symbol':
-                '1.2-2' }}</span>
-            </div>
-          </div>
-          <div class="flex items-center gap-2 text-sm opacity-90">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z">
-              </path>
-            </svg>
-            <span>Overall financial position</span>
-          </div>
-        </div>
-
-        <div
-          class="rounded-2xl p-4 md:p-6 text-white shadow-md hover:-translate-y-1 hover:shadow-lg transition-all duration-300 bg-gradient-to-br from-orange-500 to-red-600">
-          <div class="flex items-center justify-between mb-4">
-            <div class="p-3 rounded-xl bg-white/20">
-              <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18">
-                </path>
-              </svg>
-            </div>
-            <div class="flex flex-col items-end">
-              <span class="text-xs uppercase tracking-wider opacity-90 mb-1">You Owe</span>
-              <span class="text-2xl font-bold">{{ youOwe | currency:'INR':'symbol': '1.2-2'
-                }}</span>
-            </div>
-          </div>
-          <div class="flex items-center gap-2 text-sm opacity-90">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-            </svg>
-            <span>Amount to pay back</span>
-          </div>
-        </div>
-
-        <div
-          class="rounded-2xl p-4 md:p-6 text-white shadow-md hover:-translate-y-1 hover:shadow-lg transition-all duration-300 bg-gradient-to-br from-emerald-500 to-emerald-600">
-          <div class="flex items-center justify-between mb-4">
-            <div class="p-3 rounded-xl bg-white/20">
-              <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3">
-                </path>
-              </svg>
-            </div>
-            <div class="flex flex-col items-end">
-              <span class="text-xs uppercase tracking-wider opacity-90 mb-1">You Are Owed</span>
-              <span class="text-2xl font-bold">{{ youAreOwed | currency:'INR':'symbol': '1.2-2'
-                }}</span>
-            </div>
-          </div>
-          <div class="flex items-center gap-2 text-sm opacity-90">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z">
-              </path>
-            </svg>
-            <span>Amount to receive</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="grid gap-6 grid-cols-1 md:grid-cols-2">
-
-        <div
-          class="bg-white dark:bg-zinc-800 rounded-2xl shadow-sm border border-zinc-100 dark:border-zinc-700 overflow-hidden flex flex-col">
-          <div class="p-4 md:p-6 border-b border-red-300 dark:border-red-900/50">
-            <div class="flex items-center gap-3">
-              <div class="bg-red-600 p-2 rounded-lg">
-                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18">
-                  </path>
-                </svg>
-              </div>
-              <h2 class="text-xl font-bold m-0 text-red-800 dark:text-red-400">You Owe</h2>
-            </div>
-          </div>
-          <div class="p-4 md:p-6 overflow-y-auto max-h-[400px] custom-scrollbar flex-1">
-            @if (oweTo && oweTo.length) {
-            <div class="flex flex-col gap-3">
-              @for (person of oweTo; track trackByPersonName($index, person)) {
-              <div
-                class="flex flex-col md:flex-row md:items-center justify-between p-4 border-2 border-transparent rounded-xl transition-all duration-200 gap-3 md:gap-0 hover:bg-zinc-50 dark:hover:bg-zinc-700/50 hover:border-red-200 dark:hover:border-red-900/50">
-                <div class="flex items-center gap-3">
-                  <div
-                    class="w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm text-white shrink-0 bg-red-600">
-                    <span>{{ getInitials(person.name) }}</span>
-                  </div>
-                  <div class="flex flex-col">
-                    <span class="text-base font-semibold text-zinc-900 dark:text-zinc-100">{{ person.name }}</span>
-                    <span class="text-sm text-zinc-500 dark:text-zinc-400">Outstanding debt</span>
-                  </div>
-                </div>
-                <div class="flex flex-col items-start md:items-end gap-1 w-full md:w-auto">
-                  <span class="text-base font-bold text-red-600 dark:text-red-400">
-                    {{ person.amount | currency:'INR':'symbol': '1.2-2' }}
-                  </span>
-                  <button
-                    class="text-xs font-medium bg-transparent border-none cursor-pointer p-0 transition-opacity duration-200 hover:opacity-70 text-red-600 dark:text-red-400">
-                    Settle up
-                  </button>
-                </div>
-              </div>
-              }
-            </div>
-            } @else {
-            <div class="flex flex-col items-center justify-center py-12 px-4">
-              <div class="text-6xl mb-4">🎉</div>
-              <span class="font-semibold mb-2 text-zinc-900 dark:text-zinc-100">You owe nothing!</span>
-              <span class="text-sm text-zinc-400 text-center">You're all caught up with payments</span>
-            </div>
-            }
-          </div>
-        </div>
-
-        <div
-          class="bg-white dark:bg-zinc-800 rounded-2xl shadow-sm border border-zinc-100 dark:border-zinc-700 overflow-hidden flex flex-col">
-          <div class="p-4 md:p-6 border-b border-emerald-300 dark:border-emerald-900/50">
-            <div class="flex items-center gap-3">
-              <div class="bg-emerald-500 p-2 rounded-lg">
-                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3">
-                  </path>
-                </svg>
-              </div>
-              <h2 class="text-xl font-bold m-0 text-emerald-800 dark:text-emerald-400">You Are Owed</h2>
-            </div>
-          </div>
-          <div class="p-4 md:p-6 overflow-y-auto max-h-[400px] custom-scrollbar flex-1">
-            @if (owedFrom && owedFrom.length) {
-            <div class="flex flex-col gap-3">
-              @for (person of owedFrom; track trackByPersonName($index, person)) {
-              <div
-                class="flex flex-col md:flex-row md:items-center justify-between p-4 border-2 border-transparent rounded-xl transition-all duration-200 gap-3 md:gap-0 hover:bg-zinc-50 dark:hover:bg-zinc-700/50 hover:border-emerald-200 dark:hover:border-emerald-900/50">
-                <div class="flex items-center gap-3">
-                  <div
-                    class="w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm text-white shrink-0 bg-emerald-500">
-                    <span>{{ getInitials(person.name) }}</span>
-                  </div>
-                  <div class="flex flex-col">
-                    <span class="text-base font-semibold text-zinc-900 dark:text-zinc-100">{{ person.name }}</span>
-                    <span class="text-sm text-zinc-500 dark:text-zinc-400">Owes you money</span>
-                  </div>
-                </div>
-                <div class="flex flex-col items-start md:items-end gap-1 w-full md:w-auto">
-                  <span class="text-base font-bold text-emerald-500 dark:text-emerald-400">
-                    {{ person.amount | currency:'INR':'symbol': '1.2-2' }}
-                  </span>
-                  <button
-                    class="text-xs font-medium bg-transparent border-none cursor-pointer p-0 transition-opacity duration-200 hover:opacity-70 text-emerald-500 dark:text-emerald-400"
-                    (click)="sendReminder(person.id , person.amount)">
-                    Remind
-                  </button>
-                </div>
-              </div>
-              }
-            </div>
-            } @else {
-            <div class="flex flex-col items-center justify-center py-12 px-4">
-              <div class="text-6xl mb-4">💸</div>
-              <span class="font-semibold mb-2 text-zinc-900 dark:text-zinc-100">No one owes you!</span>
-              <span class="text-sm text-zinc-400 text-center">Time to add some expenses</span>
-            </div>
-            }
-          </div>
-        </div>
-      </div>
+  @if (groups(); as groups) {
+  @if (groups.length) {
+  <!-- Phone: the first across, the others next to each other. Amounts that are too wide for that get a line of their own -->
+  <div class="flex flex-wrap gap-2.5 lg:gap-4">
+    @for (card of cards(); track $index) {
+    <div class="flex flex-1 flex-col gap-1 lg:gap-2.5 lg:p-[clamp(18px,1.9vw,26px)]"
+      [class]="card.look + ($first ? ' max-lg:basis-full rounded-[26px_26px_64px_26px] px-[22px] py-5' : ' rounded-card px-[18px] pt-[18px] pb-4')">
+      <h2 class="flex items-center justify-between gap-1 font-semibold">{{ card.label }}<app-icon [name]="card.icon" [size]="$first ? 22 : 20" /></h2>
+      <p class="font-bold tracking-[-.04em] whitespace-nowrap tabular-nums"
+        [class]="!$first ? 'text-[23px] leading-[1.2] lg:text-[clamp(26px,2.4vw,34px)]'
+          : card.amount < 10000000 ? 'text-[40px] leading-[1.15] lg:text-[clamp(34px,3vw,42px)]' : 'text-[30px] leading-[1.15]'">{{ card.amount | money }}</p>
+      <p class="text-sm" [class.text-on-hero-2]="$first">{{ card.note }}</p>
     </div>
+    }
+  </div>
 
-    <div
-      class="bg-white dark:bg-zinc-800 rounded-2xl shadow-sm border border-zinc-100 dark:border-zinc-700 overflow-hidden flex flex-col xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)]">
-      <div class="p-4 md:p-6 border-b border-purple-300 dark:border-purple-800/50 flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <div class="bg-purple-500 p-2 rounded-lg">
-            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z">
-              </path>
-            </svg>
+  @if (settled()) {
+  <p class="text-mute">Nobody owes you, and you owe nobody.</p>
+  }
+
+  <div class="grid items-start gap-5 lg:grid-cols-[repeat(auto-fit,minmax(min(400px,100%),1fr))] lg:gap-7">
+    @if (people().length) {
+    <section aria-labelledby="people-title" class="min-w-0">
+      <h2 id="people-title" class="mb-2 text-lg font-bold tracking-[-.03em] lg:mb-2.5 lg:pt-2 lg:text-xl">People</h2>
+      <ul class="rounded-card border border-line bg-card px-[18px] py-1">
+        @for (person of people(); track person.id) {
+        <!-- The button goes to a second line next to an amount that needs the whole first one -->
+        <li class="flex min-h-[60px] flex-wrap items-center gap-x-3 gap-y-2 border-b border-line py-2 last:border-b-0 lg:min-h-[66px]">
+          <app-avatar [name]="person.name" [userId]="person.id" />
+          <div [id]="'person-' + person.id" class="min-w-min flex-1">
+            <p class="font-semibold wrap-anywhere">{{ person.name }}</p>
+            <p class="text-sm tabular-nums" [class]="person.owe ? 'text-owe' : 'text-get'">
+              {{ person.owe ? 'You owe' : 'Owes you' }} <span class="whitespace-nowrap">{{ person.amount | money }}</span></p>
           </div>
-          <h2 class="text-xl font-bold m-0 text-purple-900 dark:text-purple-400">Groups</h2>
-        </div>
-        <button (click)="openCreateGroupModal()"
-          class="text-white bg-purple-500 hover:bg-purple-600 hover:scale-105 border-none rounded-full w-8 h-8 flex items-center justify-center cursor-pointer transition-all duration-200 shrink-0">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
-          </svg>
-        </button>
-      </div>
-      <div class="p-4 md:p-6 overflow-y-auto flex-1 xl:max-h-[500px] custom-scrollbar">
-        @if (groups && groups.length) {
-        <div class="flex flex-col gap-3">
-          @for (group of groups; track trackByGroupId($index, group)) {
-          <div
-            class="flex items-center justify-between p-4 border-2 border-transparent rounded-xl transition-all duration-200 hover:bg-purple-50 dark:hover:bg-purple-900/20 hover:border-purple-200 dark:hover:border-purple-800/50 hover:shadow-sm group">
-            <a [routerLink]="['/group', userId, group.groupId]"
-              class="flex items-center gap-3 no-underline min-w-0 flex-1">
-              <div
-                class="w-12 h-12 bg-gradient-to-br from-purple-500 to-purple-600 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105">
-                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                    d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z">
-                  </path>
-                </svg>
-              </div>
-              <div class="flex flex-col min-w-0">
-                <span
-                  class="text-base font-semibold text-zinc-900 dark:text-zinc-100 transition-colors duration-200 group-hover:text-purple-600 dark:group-hover:text-purple-400 whitespace-nowrap overflow-hidden text-ellipsis">{{
-                  group.groupName }}</span>
-                <span class="text-sm text-zinc-500 dark:text-zinc-400">{{ getGroupStatus(group.netBalance) }}</span>
-              </div>
-            </a>
-            <div class="flex items-center gap-3">
-              <div class="flex flex-col items-end">
-                <span class="text-base font-bold" [ngClass]="{
-                        'text-emerald-500 dark:text-emerald-400': group.netBalance > 0,
-                        'text-red-600 dark:text-red-400': group.netBalance < 0,
-                        'text-zinc-500 dark:text-zinc-400': group.netBalance === 0
-                      }">
-                  {{ group.netBalance | currency:'INR':'symbol': '1.2-2' }}
-                </span>
-              </div>
-              <button (click)="openAddExpenseModal(group.groupId)"
-                class="text-white bg-gradient-to-br from-orange-500 to-red-600 hover:scale-110 hover:shadow-[0_4px_6px_-1px_rgba(249,115,22,0.3)] border-none rounded-full w-8 h-8 flex items-center justify-center cursor-pointer transition-all duration-200 shrink-0">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path>
-                </svg>
-              </button>
-            </div>
-          </div>
+          <div class="ml-auto w-[114px] flex-none *:w-full *:px-0">
+          @if (person.owe) {
+          <button type="button" class="btn btn-main btn-sm" [attr.aria-describedby]="'person-' + person.id" (click)="settle(person)">
+            <app-icon name="hand-coins" [size]="18" />Settle up</button>
+          } @else {
+          @let state = reminders()[person.id];
+          <button type="button" class="btn btn-soft btn-sm" [attr.aria-describedby]="'person-' + person.id"
+            [disabled]="state === 'sent'" [attr.aria-busy]="state === 'sending'" (click)="remind(person)">
+            @if (!state) {<app-icon name="bell" [size]="17" />}{{ state === 'sent' ? 'Reminded' : state ? 'Sending' : 'Remind' }}</button>
           }
-        </div>
-        } @else {
-        <div class="flex flex-col items-center justify-center py-12 px-4">
-          <div class="text-6xl mb-4">👥</div>
-          <span class="font-semibold mb-2 text-zinc-900 dark:text-zinc-100">No groups yet!</span>
-          <span class="text-sm text-zinc-400 text-center mb-4">Create a group to start splitting expenses</span>
-          <button (click)="openCreateGroupModal()"
-            class="bg-purple-500 hover:bg-purple-600 hover:-translate-y-[1px] text-white border-none py-3 px-6 rounded-lg text-sm font-semibold cursor-pointer transition-all duration-200">
-            Create Group
-          </button>
-        </div>
+          </div>
+        </li>
         }
+      </ul>
+    </section>
+    }
+
+    <!-- From 1024px they are in the sidebar -->
+    <section aria-labelledby="groups-title" class="min-w-0 lg:hidden">
+      <div class="flex items-center justify-between gap-3">
+        <h2 id="groups-title" class="text-lg font-bold tracking-[-.03em]">Groups</h2>
+        <button type="button" class="btn btn-text btn-sm" (click)="frame.open.set('group')">
+          <app-icon name="plus" [size]="18" [stroke]="2.4" />New group</button>
+      </div>
+      <ul class="rounded-card border border-line bg-card px-[18px] py-1">
+        @for (group of groups; track group.groupId) {
+        <li class="border-b border-line last:border-b-0">
+          <a [routerLink]="['/group', store.data()!.userId, group.groupId]" class="flex min-h-14 items-center gap-3 py-2">
+            <app-tile [look]="group.look" [size]="36" />
+            <span class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
+              <span class="min-w-[min(100px,100%)] flex-1 font-semibold wrap-anywhere">{{ group.groupName }}</span>
+              <span class="font-medium tabular-nums" [class]="group.color">{{ group.balance }}</span>
+            </span>
+          </a>
+        </li>
+        }
+      </ul>
+    </section>
+  </div>
+  } @else {
+  <app-start-with-group class="max-w-[460px] pt-5 lg:pt-1" (create)="frame.open.set('group')" />
+  }
+  } @else if (store.failed()) {
+  <div role="alert" class="flex flex-col items-center gap-3 rounded-card border border-line bg-card px-6 py-7 text-center">
+    <h2 class="text-lg font-bold tracking-[-.03em]">Couldn't load your balances</h2>
+    <p class="text-mute">Check your connection and try again.</p>
+    <button type="button" class="btn btn-soft btn-sm" (click)="store.load()">Try again</button>
+  </div>
+  } @else {
+  <div aria-busy="true" class="flex flex-col gap-5 *:motion-safe:animate-pulse lg:gap-7">
+    <span class="sr-only">Loading your balances</span>
+    <div class="flex flex-wrap gap-2.5 lg:gap-4">
+      <div class="h-[136px] flex-1 rounded-[26px_26px_64px_26px] bg-track max-lg:basis-full lg:h-[162px]"></div>
+      @for (card of [1, 2]; track card) {
+      <div class="h-[110px] flex-1 rounded-card bg-track lg:h-[162px]"></div>
+      }
+    </div>
+    <div class="grid gap-5 lg:grid-cols-[repeat(auto-fit,minmax(min(400px,100%),1fr))] lg:gap-7">
+      <div>
+        <div class="mb-2 h-[25px] w-[90px] rounded-lg bg-track lg:mb-2.5 lg:h-9"></div>
+        <div class="h-[250px] rounded-card bg-track lg:h-[274px]"></div>
+      </div>
+      <div class="lg:hidden">
+        <div class="h-11 py-2.5"><div class="h-full w-[90px] rounded-lg bg-track"></div></div>
+        <div class="h-[180px] rounded-card bg-track"></div>
       </div>
     </div>
   </div>
+  }
 </div>
-}
 
-@if (showExpenseModal) {
-@defer (on immediate) {
-<app-expense-modal [groupId]="selectedGroupId!" [groups]="groups" [members]="selectedGroupMembers" [addOrEdit]="addOrEdit" [saving]="savingExpense"
-  [currentUserId]="userId!" (close)="closeExpenseModal()" (save)="onExpenseSaved($event)">
-</app-expense-modal>
-} @error {
-<app-dialog title="Add expense" (closed)="closeExpenseModal()">
-  <p role="alert">This form couldn't be loaded. Check your connection and reload the page.</p>
-</app-dialog>
-}
-}
-
-@if (showGroupModal) {
-<app-group-modal (close)="closeGroupModal()" />
+@if (settling(); as debts) {
+<app-settleup [debts]="debts" (changed)="store.load()" (close)="settling.set(null)" />
 }

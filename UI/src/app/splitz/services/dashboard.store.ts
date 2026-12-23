@@ -24,6 +24,10 @@ export class DashboardStore {
     this.splitzService.changed$.subscribe(() => {
       if (this.request) this.reload(); // not when the answer comes after logging out
     });
+    // Also when an Undo has no answer: it may have worked. After one that did, this joins the request sent above.
+    this.splitzService.paymentChanged.subscribe(() => {
+      if (this.request) this.load();
+    });
   }
 
   /** For a page that opens: joins the request that is running, otherwise sends one. */

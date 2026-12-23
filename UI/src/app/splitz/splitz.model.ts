@@ -115,10 +115,13 @@ export interface ReminderRequest {
   owedToUserId: number;
   amount: number;
 }
-export interface OwedFrom {
+/** Someone who owes the signed-in person, or is owed by them, over all groups. */
+export interface PersonAmount {
   name: string;
   amount: number;
   id: number;
+  /** What makes up the amount: above 0 this person owes, below 0 the signed-in one. Missing in an older API */
+  groups?: { groupId: number; groupName: string; amount: number }[];
 }
 export interface GroupSummary {
   groupId: number;
@@ -135,8 +138,8 @@ export interface Dashboard {
   totalBalance: number;
   youOwe: number;
   youAreOwed: number;
-  oweTo: OwedFrom[];
-  owedFrom: OwedFrom[];
+  oweTo: PersonAmount[];
+  owedFrom: PersonAmount[];
   groupWiseSummary: GroupSummary[];
 }
 export interface SplitMember {
