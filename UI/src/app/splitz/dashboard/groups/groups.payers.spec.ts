@@ -71,7 +71,7 @@ describe('GroupsComponent payers', () => {
 
     component.handleExpenseEdit({ expenseId: 5 });
 
-    expect(service.show).toHaveBeenCalledWith('Payments must add up to the expense amount', 'error');
+    expect(component.saveError).toBe('Payments must add up to the expense amount');
     expect(reload).not.toHaveBeenCalled();
   });
 });

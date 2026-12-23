@@ -72,7 +72,7 @@
 
 @defer (when form() === 'expense') {
 @if (form() === 'expense') {
-<app-expense-modal [groups]="groups()!" [currentUserId]="+userId!" addOrEdit="Add" [saving]="saving"
+<app-expense-modal [groups]="groups()!" [currentUserId]="+userId!" addOrEdit="Add" [saving]="saving" [error]="saveError"
   (close)="open.set(null)" (save)="saveExpense($event)" />
 }
 } @error {

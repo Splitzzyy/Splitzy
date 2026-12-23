@@ -29,7 +29,7 @@ describe('ToastComponent', () => {
 
   describe('messages', () => {
     const page = () => fixture.nativeElement as HTMLElement;
-    const toasts = () => [...page().querySelectorAll('.toast')].map(toast => toast.childNodes[0].textContent!.trim());
+    const toasts = () => [...page().querySelectorAll('.toast')].map(toast => toast.querySelector('.toast-text')!.textContent!.trim());
     const button = (label: string) => [...page().querySelectorAll('button')].find(b => (b.ariaLabel ?? b.textContent!.trim()) === label)!;
     let undone: number;
 
@@ -65,6 +65,15 @@ describe('ToastComponent', () => {
       wait(1);
       expect(toasts()).toEqual([]);
       expect(undone).toBe(0);
+    }));
+
+    it('that say something failed stay for 5 seconds', fakeAsync(() => {
+      TestBed.inject(SplitzService).show('Could not save', 'error');
+      fixture.detectChanges();
+      wait(4999);
+      expect(toasts()).toEqual(['Could not save']);
+      wait(1);
+      expect(toasts()).toEqual([]);
     }));
 
     it('run their action once and leave', fakeAsync(() => {
@@ -142,6 +151,18 @@ describe('ToastComponent', () => {
         }
       });
     }
+
+    it('leave the buttons at the bottom of an open dialog free', fakeAsync(() => {
+      const container = page().querySelector('.toast-container') as HTMLElement;
+      const dialog = document.createElement('dialog');
+      document.body.append(dialog);
+      dialog.showModal();
+      show('Payment recorded', true);
+      expect(container.getBoundingClientRect().top).toBe(88);
+      dialog.remove();
+      expect(innerHeight - container.getBoundingClientRect().bottom).toBeLessThan(100);
+      wait(8000);
+    }));
 
     it('come above an open dialog, which would cover them', () => {
       const container = page().querySelector('.toast-container') as HTMLElement;

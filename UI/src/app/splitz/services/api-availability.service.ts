@@ -1,10 +1,15 @@
+import { HttpContextToken } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
-import { environment } from '../../../environments/environment';
+
+/**
+ * True on a request without which a page has nothing to show. Only when such a request fails, the "isn't responding" page
+ * replaces the open one. Everything else, above all saving, shows its own error where it was started.
+ */
+export const FILLS_PAGE = new HttpContextToken(() => false);
 
 export interface ApiStatus {
   isAvailable: boolean;
-  error?: string;
 }
 
 @Injectable({
@@ -14,36 +19,12 @@ export class ApiAvailabilityService {
   private apiStatusSubject = new BehaviorSubject<ApiStatus>({ isAvailable: true });
   public apiStatus$ = this.apiStatusSubject.asObservable();
 
-  // APIs to exclude from unavailability check
-  private excludedEndpoints = [
-    environment.endpoints.LOGIN,
-    environment.endpoints.LOGOUT,
-    environment.endpoints.REFRESH,
-    environment.endpoints.REGISTER,
-    environment.endpoints.FORGOTPASS,
-    environment.endpoints.SETUPPASS,
-    environment.endpoints.VERIFY_EMAIL,
-    environment.endpoints.RESEND_VERIFICATION,
-    environment.endpoints.GOOGLELOGIN,
-    environment.endpoints.DASHBOARD, // asked for by the frame on every page; the sidebar, Home and Groups offer to try again
-    '/api/User/', // the profile page shows its own errors and keeps what was typed
-    '/api/Settleup/', // so does the settle-up form
-  ];
-
-  /**
-   * Check if an endpoint is excluded from unavailability handling
-   */
-  isExcludedEndpoint(url: string): boolean {
-    return this.excludedEndpoints.some(endpoint => url.includes(endpoint));
-  }
-
   /**
    * Set API availability status
    */
-  setApiUnavailable(error: string): void {
+  setApiUnavailable(): void {
     this.apiStatusSubject.next({
-      isAvailable: false,
-      error
+      isAvailable: false
     });
   }
 

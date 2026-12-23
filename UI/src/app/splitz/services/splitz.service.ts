@@ -1,12 +1,13 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, skip, Subject, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { AddMembersRequest, Dashboard, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
+import { ActivityItem, AddMembersRequest, Dashboard, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 import { Idempotent } from '../utils/idempotency.util';
 import { pendingInviteToken } from '../utils/pending-invite.util';
+import { FILLS_PAGE } from './api-availability.service';
 import { TokenStorageService } from './token-storage.service';
 import { TokenRefreshService } from './token-refresh.service';
 
@@ -124,9 +125,10 @@ export class SplitzService {
     const url = `${this.BASE_URL}${this.ENDPOINTS.DASHBOARD}`;
     return this.http.get<Dashboard>(url);
   }
-  onFetchGroupData(groupId: any) {
+  /** fillsPage: when the page has nothing to show without it, see FILLS_PAGE */
+  onFetchGroupData(groupId: any, fillsPage = false) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.GROUP}/${groupId}`;
-    return this.http.get<any>(url);
+    return this.http.get<any>(url, { context: new HttpContext().set(FILLS_PAGE, fillsPage) });
   }
   private changing<T>(request: Observable<T>): Observable<T> {
     return request.pipe(tap(() => this.changedSubject.next()));
@@ -145,9 +147,10 @@ export class SplitzService {
     return this.changing(this.postOnce(this.ENDPOINTS.CREATE_GROUP, group));
   }
 
-  getRecentActivity() {
+  /** The newest 50 rows; an older API sends 10. fillsPage: when the page has nothing to show without it, see FILLS_PAGE */
+  getRecentActivity(fillsPage = false) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.RECENT}`;
-    return this.http.get<any[]>(url);
+    return this.http.get<ActivityItem[]>(url, { params: { limit: 50 }, context: new HttpContext().set(FILLS_PAGE, fillsPage) });
   }
   handleGoogleSignIn(googleResponse: any): void {
     try {
@@ -287,9 +290,9 @@ export class SplitzService {
     return this.toasts$.asObservable();
   }
 
-  /** Without a duration it stays 2.5 seconds, with an action 8. */
+  /** Without a duration it stays 2.5 seconds, an error 5, with an action 8. */
   show(message: string, type: ToastType = 'info', duration?: number, action?: ToastAction) {
-    const toast: Toast = { id: ++this.id, message, type, duration: duration ?? (action ? 8000 : 2500), action };
+    const toast: Toast = { id: ++this.id, message, type, duration: duration ?? (action ? 8000 : type === 'error' ? 5000 : 2500), action };
     this.toasts$.next([...this.toasts$.value, toast]);
     this.releaseToast(toast);
   }

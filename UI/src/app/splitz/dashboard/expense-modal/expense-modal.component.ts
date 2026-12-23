@@ -32,6 +32,8 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
   @Input() expenseId: number | null = null;
   /** The parent is saving; it closes the form once that worked, so a failure keeps what was typed. */
   @Input() saving = false;
+  /** Why it could not be saved */
+  @Input() error = '';
   @Output() close = new EventEmitter<void>();
   @Output() save = new EventEmitter<any>();
   @Output() edit = new EventEmitter<any>();

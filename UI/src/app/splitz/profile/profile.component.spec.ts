@@ -24,7 +24,7 @@ describe('profile page', () => {
   let show: jasmine.Spy;
   let page: HTMLElement;
 
-  async function open(profile: object | null = ANN): Promise<void> {
+  async function open(profile: object | null = ANN, groupWiseSummary: object[] = []): Promise<void> {
     localStorage.setItem('userId', '7');
     localStorage.setItem('userName', 'Old Name');
     localStorage.setItem('token', 'old');
@@ -38,7 +38,7 @@ describe('profile page', () => {
     fixture = harness.fixture;
     page = fixture.nativeElement;
     // The sidebar's request
-    http.expectOne(environment.apiBaseUrl + environment.endpoints.DASHBOARD).flush({ userId: 7, userName: 'Old Name', groupWiseSummary: [] });
+    http.expectOne(environment.apiBaseUrl + environment.endpoints.DASHBOARD).flush({ userId: 7, userName: 'Old Name', groupWiseSummary });
     if (profile) {
       http.expectOne(`${USER}/me`).flush(profile);
       fixture.detectChanges();
@@ -51,8 +51,12 @@ describe('profile page', () => {
     field(id).value = value;
     field(id).dispatchEvent(new Event('input'));
   };
-  const dialog = () => page.querySelector('dialog')!;
+  const dialog = () => page.querySelector('dialog')!; // only there while it is open
   const button = (label: string) => [...page.querySelectorAll('button')].find(b => b.textContent!.trim() === label)!;
+  const press = (label: string) => {
+    button(label).click();
+    refresh();
+  };
   const submitForm = (id: string) => {
     field(id).form!.dispatchEvent(new Event('submit')); // also what Enter does, whatever the button's state
     refresh();
@@ -75,7 +79,7 @@ describe('profile page', () => {
     expect(field('name').value).toBe('Ann Lee');
     expect(field('email').value).toBe('ann@example.com');
     expect(field('email').readOnly).toBeTrue();
-    expect(page.textContent).toContain('Member since Jan 15, 2026');
+    expect(page.textContent).toContain('Member since 15 Jan 2026');
   });
 
   it('is reachable from the sidebar and from the bottom bar', async () => {
@@ -124,7 +128,16 @@ describe('profile page', () => {
       expect(sidebar()).toContain('Ann Smith');
       expect(localStorage.getItem('userName')).toBe('Ann Smith');
       expect(show).toHaveBeenCalledOnceWith('Name updated', 'success');
-      expect(button('Save name').disabled).toBeFalse();
+      expect(button('Save name').disabled).withContext('nothing new to save').toBeTrue();
+    });
+
+    it('can be saved once it is changed', async () => {
+      await open();
+      for (const [name, disabled] of [['Ann Lee', true], ['Ann Lee ', true], ['Ann L', false], ['Ann Lee', true]] as const) {
+        type('name', name);
+        refresh();
+        expect(button('Save name').disabled).withContext(name).toBe(disabled);
+      }
     });
 
     for (const name of ['José', "O'Brien", 'Ann-Marie 2', 'A', 'अनु', 'a'.repeat(100), ` ${'a'.repeat(100)} `]) {
@@ -171,6 +184,7 @@ describe('profile page', () => {
 
   describe('password', () => {
     const fill = (current: string, next: string, repeat = next) => {
+      press('Change password');
       type('currentPassword', current);
       type('newPassword', next);
       type('repeatPassword', repeat);
@@ -190,18 +204,21 @@ describe('profile page', () => {
       refresh();
       expect(TestBed.inject(SplitzService).getToken()).toBe('new');
       expect(TestBed.inject(TokenRefreshService).startAutoRefresh).toHaveBeenCalledTimes(1);
+      expect(field('newPassword')).toBeNull();
+      press('Change password');
       expect(['currentPassword', 'newPassword', 'repeatPassword'].map(id => field(id).value)).toEqual(['', '', '']);
       expect(show.calls.mostRecent().args[1]).toBe('success');
       expect(TestBed.inject(Router).url).toBe('/profile');
       expect(JSON.stringify(localStorage) + JSON.stringify(sessionStorage)).not.toContain('new-password');
     });
 
-    it('keeps the new session when the person left the page meanwhile', async () => {
+    it('keeps the new session and says so when the person left the page meanwhile', async () => {
       await open();
       fill('old-pass', 'new-password');
       await TestBed.inject(Router).navigateByUrl('/recent-activity');
       (await sentRequests(http, URL))[0].flush({ success: true, message: '', data: { id: 7, token: 'new' } });
       expect(localStorage.getItem('token')).toBe('new');
+      expect(show.calls.mostRecent()?.args[0]).toBe('Password changed. Your other devices are signed out.');
       http.match(() => true);
     });
 
@@ -213,7 +230,23 @@ describe('profile page', () => {
       expect(alert()).toBe('Your current password is wrong.');
       expect(field('newPassword').value).toBe('new-password');
       expect(localStorage.getItem('token')).toBe('old');
-      expect(button('Change password').disabled).toBeFalse();
+      expect(button('Save password').disabled).toBeFalse();
+    });
+
+    it('is forgotten with Cancel, and the focus goes along', async () => {
+      await open();
+      button('Change password').focus();
+      press('Change password');
+      expect(document.activeElement).toBe(field('currentPassword'));
+      type('currentPassword', 'typed-text');
+      submitForm('newPassword');
+      expect(field('newPassword').getAttribute('aria-invalid')).toBe('true');
+      button('Cancel').focus();
+      press('Cancel');
+      expect(document.activeElement).toBe(button('Change password'));
+      press('Change password');
+      expect(field('currentPassword').value).toBe('');
+      expect(field('newPassword').getAttribute('aria-invalid')).toBe('false');
     });
 
     for (const [why, args, id, message] of [
@@ -232,7 +265,8 @@ describe('profile page', () => {
 
     it('states the rule and is ready for password managers', async () => {
       await open();
-      expect(page.querySelector('#password-rule')!.textContent).toBe('8 to 128 characters');
+      press('Change password');
+      expect(page.querySelector('#password-rule')!.textContent).toBe('8 to 128 characters. Your other devices are signed out.');
       expect(['currentPassword', 'newPassword', 'repeatPassword'].map(id => [field(id).type, field(id).autocomplete]))
         .toEqual([['password', 'current-password'], ['password', 'new-password'], ['password', 'new-password']]);
       for (const input of page.querySelectorAll('input')) expect(input.hidden || input.labels!.length > 0).withContext(input.id).toBeTrue();
@@ -251,21 +285,21 @@ describe('profile page', () => {
   describe('delete account', () => {
     const URL = `${USER}/delete-account`;
     const confirm = (value: string) => {
-      button('Delete my account').click();
+      press('Delete my account');
       type('confirmation', value);
-      button('Delete account').click();
-      refresh();
+      press('Delete account');
     };
 
     it('says what happens and sends nothing without the password', async () => {
       await open();
-      expect(dialog().open).toBeFalse();
+      expect(dialog()).toBeNull();
+      expect(page.textContent).toContain('Settle all your balances first.');
       confirm('');
       const escape = new Event('cancel', { cancelable: true });
       dialog().dispatchEvent(escape);
       expect(escape.defaultPrevented).withContext('Escape closes it').toBeFalse();
       expect(dialog().matches(':modal')).toBeTrue();
-      for (const text of ['cannot be undone', 'name and email are removed', '"Deleted user"', 'balances are settled'])
+      for (const text of ["can't be undone", 'name and email are removed', '"Deleted user"'])
         expect(dialog().textContent).toContain(text);
       expect(page.querySelector('#confirmation-error')!.textContent!.trim()).toBe('Enter your password');
     });
@@ -294,7 +328,7 @@ describe('profile page', () => {
       await open();
       confirm('secret');
       submitForm('confirmation');
-      button('Cancel').click();
+      button('Keep my account').click();
       dialog().click(); // the backdrop
       dialog().querySelector<HTMLElement>('[aria-label=Close]')!.click();
       const escape = new Event('cancel', { cancelable: true });
@@ -329,10 +363,11 @@ describe('profile page', () => {
       confirm('wrong');
       refuse(URL, { message: 'Wrong password.' });
       expect(alert()).toBe('Wrong password.');
-      button('Cancel').click();
+      button('Keep my account').click();
       await new Promise(resolve => setTimeout(resolve, 50)); // the close event
       refresh();
-      expect(dialog().open).toBeFalse();
+      expect(dialog()).toBeNull();
+      press('Delete my account');
       expect(field('confirmation').value).toBe('');
       expect(alert()).toBeUndefined();
     });
@@ -347,6 +382,49 @@ describe('profile page', () => {
       submitForm('confirmation');
       expect(dialog().querySelector('a')).toBeNull();
       http.expectOne(URL).error(LOST);
+    });
+
+    for (const hasPassword of [true, false]) {
+      it(`${hasPassword ? 'with a password' : 'with Google'}: open balances are listed first, and nothing can be sent`, async () => {
+        await open({ ...ANN, hasPassword }, [
+          { groupId: 3, groupName: 'Goa trip', netBalance: 5950 }, { groupId: 4, groupName: 'Office', netBalance: 0 }, { groupId: 5, groupName: 'Flat 302', netBalance: -2180.5 }
+        ]);
+        press('Delete my account');
+        expect(dialog().querySelector('h3')!.textContent).toBe('Settle these groups first');
+        expect([...dialog().querySelectorAll('a')].map(a => [a.innerText.replace(/\s+/g, ' '), a.getAttribute('href')]))
+          .toEqual([['Goa trip You get ₹5,950.00', '/group/7/3'], ['Flat 302 You owe ₹2,180.50', '/group/7/5']]);
+        type('confirmation', hasPassword ? 'secret' : 'ann@example.com');
+        refresh();
+        expect(button('Delete account').disabled).toBeTrue();
+        submitForm('confirmation');
+        http.expectNone(URL);
+      });
+    }
+
+    it('lets the API decide when the balances can\'t be loaded', async () => {
+      await open(ANN, [{ groupId: 3, groupName: 'Goa trip', netBalance: 5950 }]);
+      await TestBed.inject(Router).navigateByUrl('/recent-activity');
+      await TestBed.inject(Router).navigateByUrl('/profile');
+      refresh();
+      http.match(r => r.url.endsWith('/recent'));
+      http.expectOne(environment.apiBaseUrl + environment.endpoints.DASHBOARD).error(LOST); // asked again for this page
+      http.expectOne(`${USER}/me`).flush(ANN);
+      refresh();
+      press('Delete my account');
+      expect(dialog().querySelector('a')).toBeNull();
+      expect(button('Delete account').disabled).toBeFalse();
+    });
+
+    it('sends nothing twice for a double click', async () => {
+      await open();
+      press('Delete my account');
+      type('confirmation', 'secret');
+      button('Delete account').click();
+      button('Deleting...').click(); // busy at once, without waiting for the next change detection
+      submitForm('confirmation');
+      const sent = http.match(URL);
+      expect(sent.length).toBe(1);
+      sent[0].error(LOST);
     });
   });
 
@@ -364,7 +442,8 @@ describe('profile page', () => {
     ] as const) {
       it(`${url}: a ${status} shows readable text and keeps what was typed`, async () => {
         await open();
-        if (id === 'confirmation') button('Delete my account').click();
+        if (id === 'confirmation') press('Delete my account');
+        if (id === 'newPassword') press('Change password');
         for (const other of id === 'newPassword' ? ['currentPassword', 'newPassword', 'repeatPassword'] : [id]) type(other, 'typed-text');
         submitForm(id);
         const answer = async () => (await sentRequests(http, `${USER}/${url}`))[0].flush(body, { status, statusText: 'Refused' });

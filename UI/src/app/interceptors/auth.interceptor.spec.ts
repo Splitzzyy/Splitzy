@@ -5,7 +5,6 @@ import { Router } from '@angular/router';
 import { authInterceptor } from './auth.interceptor';
 import { TokenStorageService } from '../splitz/services/token-storage.service';
 import { SplitzService } from '../splitz/services/splitz.service';
-import { ApiAvailabilityService } from '../splitz/services/api-availability.service';
 import { environment } from '../../environments/environment';
 import { sentRequests } from '../testing/http-testing';
 
@@ -28,7 +27,6 @@ describe('authInterceptor', () => {
         provideHttpClientTesting(),
         { provide: TokenStorageService, useValue: storage },
         { provide: SplitzService, useValue: splitz },
-        { provide: ApiAvailabilityService, useValue: jasmine.createSpyObj('ApiAvailabilityService', ['isExcludedEndpoint', 'setApiUnavailable']) },
         { provide: Router, useValue: jasmine.createSpyObj('Router', ['navigate']) },
       ],
     });
@@ -58,7 +56,7 @@ describe('authInterceptor', () => {
     expect(splitz.logout).not.toHaveBeenCalled();
   });
 
-  for (const url of ['/api/Auth/login', '/api/Auth/google-login']) {
+  for (const url of ['/api/Auth/login', '/api/Auth/google-login', '/api/Auth/verify']) {
     it(`passes on the reason when ${url} is refused, without a refresh`, () => {
       let message = '';
       client.post(url, {}).subscribe({ error: e => (message = e.error.message) });
