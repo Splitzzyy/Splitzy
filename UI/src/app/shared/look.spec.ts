@@ -5,18 +5,20 @@ import { ExpenseCategory } from '../splitz/splitz.model';
 import { AvatarComponent } from './avatar.component';
 import { IconComponent } from './icon.component';
 import { ICONS } from './icons';
-import { TileComponent } from './tile.component';
+import { groupLook } from './group-look';
+import { Look, TileComponent } from './tile.component';
 
 @Component({
   imports: [AvatarComponent, IconComponent, TileComponent],
   template: `
     <app-icon name="bell" [size]="18" />
-    <app-tile [category]="category" [icon]="icon" />
+    <app-tile [category]="category" [icon]="icon" [look]="look" />
     <app-avatar [name]="name" [userId]="userId" />`
 })
 class Host {
   category: ExpenseCategory | 'payment' | null | undefined;
   icon?: 'users';
+  look?: Look;
   name: string | null = 'Ann';
   userId: number | null = 7;
 }
@@ -57,6 +59,14 @@ describe('icon, tile and avatar', () => {
 
   it('another icon can replace the one of the category', () => {
     expect(render({ icon: 'users' }).path()).toBe(ICONS['users']);
+  });
+
+  it('takes the look of a group', () => {
+    const trip = render({ look: groupLook('Goa trip') });
+    expect(trip.path()).toBe(ICONS['luggage']);
+    const color = trip.tile().color;
+    expect(color).toBe(render({ category: ExpenseCategory.Travel }).tile().color);
+    expect(render({ look: groupLook('Family') }).path()).toBe(ICONS['users']);
   });
 
   it('shows the first letter, also of names in other scripts', () => {
