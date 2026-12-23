@@ -45,6 +45,42 @@ export interface ExpensePayment {
   amount: number;
 }
 
+/** Someone's part of an expense: what they paid, or their share. */
+export interface ExpensePart {
+  userId: number;
+  userName: string | null;
+  amount: number;
+}
+/** `data` of GET /api/Expense/{id}. An older API leaves out everything with a question mark. */
+export interface ExpenseDetails {
+  expenseId: number;
+  name: string;
+  amount: number;
+  category?: ExpenseCategory;
+  paidBy: { userId: number; userName: string | null };
+  payments?: ExpensePart[];
+  splits: ExpensePart[];
+  groupId?: number;
+  groupName?: string;
+  createdAt?: string | null; // UTC without Z
+  addedBy?: { userId: number; userName: string | null } | null; // null: unknown
+}
+/** One row of GET /api/Dashboard/recent. An older API leaves out everything with a question mark. */
+export interface ActivityItem {
+  actor: string; // "You" or a name; of an expense: who paid
+  action: string;
+  expenseName: string;
+  groupName: string;
+  createdAt: string | null; // UTC without Z
+  impact: { type: 'get_back' | 'owe' | 'info'; amount: number };
+  groupId?: number | null;
+  expenseId?: number | null;
+  category?: ExpenseCategory | null;
+  yourShare?: number | null;
+  settlementId?: number | null;
+  paidToName?: string | null; // "You" or a name
+}
+
 export interface SettleUpRequest {
   groupId: number;
   paidByUserId: number;

@@ -1,0 +1,115 @@
+@if (panel) {
+<section aria-labelledby="expense-title" (keydown.escape)="close.emit()"
+  class="sticky top-8 flex h-[min(770px,calc(100dvh-128px))] min-w-0 flex-col overflow-hidden rounded-card border border-line bg-bg text-[15px] text-ink">
+  <header class="flex flex-none gap-2 px-5 pt-4 pb-2">
+    <button type="button" aria-label="Close" (click)="close.emit()" class="btn btn-text btn-sm -ml-3 w-11 flex-none text-ink">
+      <app-icon name="x" [stroke]="2.2" /></button>
+    <h2 #title id="expense-title" tabindex="-1" class="py-2 text-xl font-bold tracking-[-.03em] outline-none">Expense</h2>
+  </header>
+  <div class="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-5 scheme-light-dark"><ng-container [ngTemplateOutlet]="body" /></div>
+  @if (expense()) {
+  <footer class="flex-none border-t border-line bg-card px-5 pt-3.5 pb-[18px]"><ng-container [ngTemplateOutlet]="actions" /></footer>
+  }
+</section>
+} @else {
+<app-dialog title="Expense" maxWidth="880px" [busy]="deleting" (closed)="close.emit()">
+  <ng-container [ngTemplateOutlet]="body" />
+  @if (expense()) {
+  <div footer><ng-container [ngTemplateOutlet]="actions" /></div>
+  }
+</app-dialog>
+}
+
+<ng-template #body>
+  @if (expense(); as expense) {
+  <div class="grid items-start gap-x-9 gap-y-[22px]" [class]="panel ? '' : 'lg:grid-cols-2'">
+    <div class="flex min-w-0 flex-col gap-[18px]">
+      <div class="flex items-center gap-3.5">
+        <app-tile [category]="expense.category" [size]="52" />
+        <div class="min-w-0">
+          <h3 class="text-xl font-bold tracking-[-.03em] wrap-anywhere">{{ expense.name }}</h3>
+          <p class="leading-tight font-bold tracking-[-.04em] tabular-nums wrap-anywhere"
+            [class]="expense.amount < 1e6 ? 'text-[34px]' : 'text-[28px]'">{{ expense.amount | money }}</p>
+        </div>
+      </div>
+      <p class="rounded-[20px] px-[18px] py-3.5 text-[17px] font-semibold tabular-nums" [class]="mine().lent ? 'bg-get-bg text-get' : 'bg-tint text-on-tint'">
+        {{ mine().text }} {{ mine().amount | money }}</p>
+      <dl class="*:flex *:min-h-11 *:py-1 *:items-center *:justify-between *:gap-3 *:border-b *:border-line [&_dd]:min-w-0 [&_dd]:text-right [&_dd]:font-semibold [&_dd]:wrap-anywhere [&_dt]:flex-none [&_dt]:text-mute">
+        @if (groupName) {
+        <div><dt>Group</dt><dd>
+          @if (groupId) {
+          <a [routerLink]="['/group', me, groupId]" class="-my-1 inline-flex min-h-11 items-center text-brand hover:underline">{{ groupName }}</a>
+          } @else { {{ groupName }} }
+        </dd></div>
+        }
+        @if (day()) { <div><dt>Date</dt><dd>{{ day() }}</dd></div> }
+        @if (category()) { <div><dt>Category</dt><dd>{{ category() }}</dd></div> }
+        @if (expense.addedBy; as person) { <div><dt>Added by</dt><dd>{{ nameOf(person) }}</dd></div> }
+      </dl>
+    </div>
+    <div class="flex min-w-0 flex-col gap-[18px]">
+      @for (list of [{ title: 'Paid by', people: payers() }, { title: splitTitle(), people: expense.splits }]; track $index) {
+      <section>
+        <h3 class="pb-2 text-lg font-bold tracking-[-.03em]">{{ list.title }}</h3>
+        <ul class="rounded-card border border-line bg-card px-[18px] py-1">
+          @for (person of list.people; track person.userId) {
+          <li class="flex min-h-[54px] items-center gap-3 border-b border-line py-2 last:border-b-0">
+            <app-avatar [name]="person.userName" [userId]="person.userId" [size]="34" />
+            <span class="min-w-0 flex-1 font-medium wrap-anywhere">{{ nameOf(person) }}</span>
+            <span class="flex-none font-semibold tabular-nums">{{ person.amount | money }}</span>
+          </li>
+          }
+        </ul>
+      </section>
+      }
+    </div>
+  </div>
+  } @else if (failure() === 'gone') {
+  <p role="alert">This expense was deleted, or you're not in its group.</p>
+  } @else if (failure()) {
+  <p role="alert" class="mb-3">Couldn't load this expense</p>
+  <button type="button" class="btn btn-outline btn-sm" (click)="failure.set(null); load.next()"><app-icon name="refresh-cw" [size]="18" />Try again</button>
+  } @else {
+  <div role="status" class="flex flex-col gap-[18px]">
+    <span class="sr-only">Loading expense</span>
+    @for (height of [56, 52, 176, 64]; track $index) {
+    <div class="rounded-[20px] bg-track motion-safe:animate-pulse" [style.height.px]="height"></div>
+    }
+  </div>
+  }
+</ng-template>
+
+<ng-template #actions>
+  <div class="flex flex-col gap-3">
+    @if (problem()) { <p role="alert" class="font-medium text-err wrap-anywhere">{{ problem() }}</p> }
+    @if (asking()) {
+    <p role="alert"><b>Delete this expense?</b> Everyone's balance is worked out again without it.</p>
+    <div class="grid grid-cols-2 gap-2.5">
+      <button #keepButton type="button" class="btn btn-outline" [disabled]="deleting" (click)="ask(false)">Keep it</button>
+      <button #confirmButton type="button" class="btn btn-danger" [disabled]="deleting" [attr.aria-busy]="deleting" (click)="delete()">
+        {{ deleting ? 'Deleting expense' : 'Delete expense' }}</button>
+    </div>
+    } @else {
+    @if (!groupId) { <p class="text-mute">To edit this expense, open it from its group.</p> }
+    <div class="grid gap-2.5" [class]="groupId ? 'grid-cols-[1fr_2fr]' : ''">
+      <button #deleteButton type="button" class="btn btn-outline text-err" (click)="ask(true)"><app-icon name="trash-2" [size]="18" />Delete</button>
+      @if (groupId) {
+      <button type="button" class="btn btn-main" [attr.aria-busy]="editing()" (click)="edit()"><app-icon name="pencil" [size]="18" />Edit expense</button>
+      }
+    </div>
+    }
+  </div>
+</ng-template>
+
+@defer (when editing()) {
+@if (editing() && members(); as members) {
+<app-expense-modal [groupId]="groupId!" [groups]="groupName ? [{ groupId: groupId!, groupName }] : []" [members]="$any(members)" [currentUserId]="me" [expenseId]="expenseId" addOrEdit="Edit"
+  [saving]="saving()" (close)="editing.set(false)" (edit)="save($event)" />
+}
+} @error {
+@if (editing()) {
+<app-dialog title="Edit expense" (closed)="editing.set(false)">
+  <p role="alert">This form couldn't be loaded. Check your connection and reload the page.</p>
+</app-dialog>
+}
+}
