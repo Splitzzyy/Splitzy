@@ -5,8 +5,8 @@ import { LOOKS } from './tile.component';
 describe('groupLook', () => {
   const { Travel, Housing, Food, Transportation } = ExpenseCategory;
   for (const [look, names] of [
-    [Travel, ['Goa trip', 'TOUR 2027', 'Travel', 'Diwali holidays', 'Summer vacation', 'Himalaya trek', 'गोवा trip']],
-    [Housing, ['Flat 302', 'Home', 'Beach house', 'Flatmates', 'Roommates', 'Rent', 'PG', 'Sai PG, Pune']],
+    [Travel, ['Goa trip', 'TOUR 2027', 'Travel', 'Roadtrip', 'Diwali holidays', 'Summer vacation', 'Himalaya trek', 'गोवा trip']],
+    [Housing, ['Flat 302', 'Home', 'Beach house', 'Flatmates', 'Roommates', 'Rent 2026', 'House rent', 'Roommates rent', 'Housewarming', 'PG', 'Sai PG, Pune']],
     [Food, ['Office lunches', 'Dinner', 'Food', 'Hostel mess', 'Breakfast club']],
     [Transportation, ['Car', 'Office cab', 'Bike ride', 'Fuel', 'car/fuel']]
   ] as const) {
@@ -16,7 +16,7 @@ describe('groupLook', () => {
   }
 
   it('anything else has the common icon, also words that only contain a short one', () => {
-    for (const name of ['Carpet', 'Scar', 'Cabinet', 'Bride', 'Fuelled', 'Upgrade', 'Family', 'घर', '', '   ', '🎉'])
+    for (const name of ['Carpet', 'Scar', 'Cabinet', 'Bride', 'Fuelled', 'Upgrade', 'Parents', 'Different friends', 'Messi fans', 'Family', 'घर', '', '   ', '🎉'])
       expect(groupLook(name)).withContext(name).toEqual({ icon: 'users', colors: 'bg-tint text-on-tint' });
   });
 
