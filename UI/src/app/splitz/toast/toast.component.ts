@@ -13,6 +13,11 @@ import { Toast } from '../splitz.model';
 export class ToastComponent implements AfterViewInit, OnDestroy {
   @ViewChild('container') container!: ElementRef<HTMLElement>;
   toasts$!: Observable<Toast[]>;
+  readonly icons = {
+    success: 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0M16 9l-5.5 5.5L8 12',
+    error: 'M18 6 6 18M6 6l12 12',
+    info: 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0M12 16v-4M12 8h.01'
+  };
   private subscription?: Subscription;
   private readonly injector = inject(Injector);
 
