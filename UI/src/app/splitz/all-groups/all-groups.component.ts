@@ -1,17 +1,13 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, effect, inject } from '@angular/core';
 import { CommonModule, CurrencyPipe } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { finalize } from 'rxjs';
+import { DashboardStore } from '../services/dashboard.store';
 import { SplitzService } from '../services/splitz.service';
 import { LoaderComponent } from '../loader/loader.component';
 import { GroupModalComponent } from '../../splitz/dashboard/group-modal/group-modal.component';
+import { GroupSummary } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
-
-export interface Group {
-  groupId: number;
-  groupName: number;
-  netBalance: number;
-}
 
 @Component({
   selector: 'app-all-groups',
@@ -26,29 +22,27 @@ export interface Group {
   styleUrl: './all-groups.component.css'
 })
 export class AllGroupsComponent implements OnInit {
-  public groups: Group[] = [];
+  public groups: GroupSummary[] = [];
   public userId: number | null = null;
   public showLoader: boolean = true;
   public showGroupModal: boolean = false;
   public savingGroup: boolean = false;
-
+  readonly store = inject(DashboardStore);
 
   constructor(
     private splitzService: SplitzService
-  ) { }
-
-  ngOnInit(): void {
-    this.loadAllGroups();
+  ) {
+    effect(() => {
+      const data = this.store.data();
+      this.showLoader = !data;
+      if (!data) return;
+      this.groups = data.groupWiseSummary;
+      this.userId = data.userId;
+    });
   }
 
-  loadAllGroups(): void {
-    this.splitzService.onFetchDashboardData().subscribe({
-      next: data => {
-        this.groups = data.groupWiseSummary;
-        this.userId = data.userId;
-        this.showLoader = false;
-      }
-    });
+  ngOnInit(): void {
+    this.store.load();
   }
 
   getGroupStatus(balance: number): string {
@@ -70,7 +64,6 @@ export class AllGroupsComponent implements OnInit {
     this.splitzService.onCreateGroup(group).pipe(finalize(() => this.savingGroup = false)).subscribe({
       next: (response: any) => {
         this.closeGroupModal();
-        this.loadAllGroups();
         this.splitzService.show('Group created successfully!', 'success');
       },
       error: (error: any) => {

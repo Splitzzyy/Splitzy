@@ -15,6 +15,10 @@
   z-index: 1000;
 }
 
+@media (max-width: 1023px) {
+  .toast-container { bottom: calc(var(--bottom-bar) + 16px); }
+}
+
 .toast {
   padding: 10px 16px;
   border-radius: 6px;

@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router, provideRouter } from '@angular/router';
@@ -10,6 +11,7 @@ import { ExpenseModalComponent } from '../expense-modal/expense-modal.component'
 import { expectSavedOnce } from '../../../testing/save-once';
 import { renderAtWidth } from '../../../testing/render-at-width';
 import { MainLayoutComponent } from '../../../layout/main-layout/main-layout.component';
+import { until } from '../../../testing/http-testing';
 import { environment } from '../../../../environments/environment';
 
 describe('GroupsComponent', () => {
@@ -55,7 +57,6 @@ describe('GroupsComponent', () => {
       it(`fits the header in a ${width} px window, with every action of a ${role}`, () => {
         spyOn(MainLayoutComponent.prototype, 'checkAuthStatus');
         const layout = TestBed.createComponent(MainLayoutComponent);
-        layout.componentInstance.showLoader = false;
         layout.detectChanges();
         component.groupData = { id: 1, name: 'A very long group name '.repeat(5).slice(0, 100), balance: 5, memberCount: 3, ...rights };
         component.showGroupMenu = true;
@@ -97,6 +98,25 @@ describe('GroupsComponent', () => {
         }
       });
     }
+  }
+
+  // The bottom bar is not on this page: the arrow must always lead somewhere in the app
+  for (const [from, how, extras, expected] of [
+    ['/recent-activity', 'a link', {}, '/recent-activity'],
+    ['/recent-activity', 'an address that replaced the one before', { replaceUrl: true }, '/all-groups'],
+    [null, 'the first page', {}, '/all-groups']
+  ] as const) {
+    it(`goes back to ${expected} when the group was opened by ${how}`, async () => {
+      const router = TestBed.inject(Router);
+      const location = TestBed.inject(Location);
+      router.resetConfig(['recent-activity', 'all-groups', 'group'].map(path => ({ path, children: [] })));
+      if (from) await router.navigateByUrl(from);
+      await router.navigateByUrl('/group', extras);
+      router.initialNavigation(); // listens to Back
+      component.goBack();
+      await until(() => router.url === expected);
+      expect(location.path()).toBe(expected);
+    });
   }
 
   // #236

@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter, Router } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
+import { Observable } from 'rxjs';
 
 import { SplitzService } from './services/splitz.service';
 import { TokenRefreshService } from './services/token-refresh.service';
@@ -82,6 +83,35 @@ describe('SplitzService', () => {
       http.expectNone(r => r.url.endsWith('/api/Auth/google-login'));
       expect(localStorage.getItem('userEmail')).toBeNull();
     });
+  });
+
+  describe('changed$', () => {
+    const changes: Record<string, () => Observable<unknown>> = {
+      'adding an expense': () => service.onSaveExpense({ idempotencyKey: 'k' }),
+      'editing an expense': () => service.onUpdateExpense({}),
+      'deleting an expense': () => service.onDeleteExpense(1),
+      'settling up': () => service.onSettleExpense({ groupId: 1, paidByUserId: 1, paidToUserId: 2, amount: 1, idempotencyKey: 'k' }),
+      'taking a payment back': () => service.onTakeBackSettlement(1),
+      'creating a group': () => service.onCreateGroup({ idempotencyKey: 'k' }),
+      'deleting a group': () => service.onDeleteGroup(1),
+      'joining a group': () => service.joinGroup('t'),
+      'leaving a group': () => service.leaveGroup(1),
+      'adding members': () => service.onAddMemeber({ groupId: 1, userEmails: [] }),
+      'removing a member': () => service.removeMember(1, 2)
+    };
+    for (const [name, send] of Object.entries(changes)) {
+      it(`tells once about ${name}, before the answer is handled, and not when it fails`, () => {
+        const events: string[] = [];
+        service.changed$.subscribe(() => events.push('changed'));
+        const http = TestBed.inject(HttpTestingController);
+
+        send().subscribe({ error: () => events.push('failed') });
+        http.expectOne(() => true).flush({}, { status: 400, statusText: 'Bad Request' });
+        send().subscribe(() => events.push('answer'));
+        http.expectOne(() => true).flush({});
+        expect(events).toEqual(['failed', 'changed', 'answer']);
+      });
+    }
   });
 
   describe('supportsMultiplePayers', () => {

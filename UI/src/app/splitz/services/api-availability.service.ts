@@ -25,6 +25,7 @@ export class ApiAvailabilityService {
     environment.endpoints.VERIFY_EMAIL,
     environment.endpoints.RESEND_VERIFICATION,
     environment.endpoints.GOOGLELOGIN,
+    environment.endpoints.DASHBOARD, // asked for by the frame on every page; the sidebar, Home and Groups offer to try again
     '/api/User/', // the profile page shows its own errors and keeps what was typed
     '/api/Settleup/', // so does the settle-up form
   ];

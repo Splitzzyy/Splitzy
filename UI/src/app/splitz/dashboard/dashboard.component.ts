@@ -1,7 +1,8 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, effect, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { finalize } from 'rxjs';
+import { DashboardStore } from '../services/dashboard.store';
 import { SplitzService } from '../services/splitz.service';
 import { ExpenseModalComponent } from './expense-modal/expense-modal.component';
 import { GroupModalComponent } from './group-modal/group-modal.component';
@@ -48,32 +49,30 @@ export class DashboardComponent implements OnInit, OnDestroy {
   public showLoader: boolean = true;
   public userEmail: string = '';
   addOrEdit: 'Add' | 'Edit' | null = null;
+  readonly store = inject(DashboardStore);
 
   constructor(
     private router: Router,
     private splitzService: SplitzService,
-  ) { }
-
-  ngOnInit(): void {
-    this.onloadDashboardData();
+  ) {
+    effect(() => {
+      const data = this.store.data();
+      this.showLoader = !data;
+      if (!data) return;
+      this.userName = data.userName;
+      this.totalBalance = data.totalBalance;
+      this.youOwe = data.youOwe;
+      this.youAreOwed = data.youAreOwed;
+      this.oweTo = data.oweTo;
+      this.owedFrom = data.owedFrom;
+      this.groups = data.groupWiseSummary;
+      this.userId = data.userId;
+    });
   }
 
-  onloadDashboardData() {
+  ngOnInit(): void {
     this.userEmail = localStorage.getItem('userEmail') ?? '';
-    this.splitzService.onFetchDashboardData().subscribe({
-      next: data => {
-        this.userName = data.userName;
-        localStorage.setItem('userName', data.userName); // the sidebar's name; Google's may differ from the profile's
-        this.totalBalance = data.totalBalance;
-        this.youOwe = data.youOwe;
-        this.youAreOwed = data.youAreOwed;
-        this.oweTo = data.oweTo;
-        this.owedFrom = data.owedFrom;
-        this.groups = data.groupWiseSummary;
-        this.userId = data.userId;
-        this.showLoader = false;
-      }
-    });
+    this.store.load();
   }
 
   openAddExpenseModal(groupId: number): void {
@@ -96,7 +95,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
     this.savingExpense = true;
     this.splitzService.onSaveExpense(expense).pipe(finalize(() => this.savingExpense = false)).subscribe({
       next: (response: any) => {
-        this.onloadDashboardData();
         this.closeExpenseModal();
         this.splitzService.show('Expense Added Successfully!', 'success');
       },
@@ -121,7 +119,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
       next: (response: any) => {
         this.closeGroupModal();
         this.splitzService.show('Group created successfully!', 'success');
-        this.onloadDashboardData();
       },
       error: (error: any) => {
         console.error('Error creating group:', error);

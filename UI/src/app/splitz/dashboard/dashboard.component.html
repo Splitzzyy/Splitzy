@@ -1,4 +1,9 @@
-@if (showLoader) {
+@if (showLoader && store.failed()) {
+<div class="p-6 text-center text-[15px] text-mute">
+  <p role="alert">Could not load your balances.</p>
+  <button type="button" class="btn btn-outline btn-sm mt-3" (click)="store.load()">Try again</button>
+</div>
+} @else if (showLoader) {
 <app-loader></app-loader>
 }
 @if (!showLoader) {
@@ -41,7 +46,7 @@
             </div>
             <div class="flex flex-col items-end">
               <span class="text-xs uppercase tracking-wider opacity-90 mb-1">Total Balance</span>
-              <span class="text-2xl md:text-4xl xl:text-2xl font-bold">{{ totalBalance | currency:'INR':'symbol':
+              <span class="text-2xl font-bold">{{ totalBalance | currency:'INR':'symbol':
                 '1.2-2' }}</span>
             </div>
           </div>
@@ -66,7 +71,7 @@
             </div>
             <div class="flex flex-col items-end">
               <span class="text-xs uppercase tracking-wider opacity-90 mb-1">You Owe</span>
-              <span class="text-2xl md:text-4xl xl:text-2xl font-bold">{{ youOwe | currency:'INR':'symbol': '1.2-2'
+              <span class="text-2xl font-bold">{{ youOwe | currency:'INR':'symbol': '1.2-2'
                 }}</span>
             </div>
           </div>
@@ -90,7 +95,7 @@
             </div>
             <div class="flex flex-col items-end">
               <span class="text-xs uppercase tracking-wider opacity-90 mb-1">You Are Owed</span>
-              <span class="text-2xl md:text-4xl xl:text-2xl font-bold">{{ youAreOwed | currency:'INR':'symbol': '1.2-2'
+              <span class="text-2xl font-bold">{{ youAreOwed | currency:'INR':'symbol': '1.2-2'
                 }}</span>
             </div>
           </div>

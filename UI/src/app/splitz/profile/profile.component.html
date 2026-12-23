@@ -1,4 +1,8 @@
 <div class="max-w-4xl mx-auto p-4 lg:p-6 mb-20 lg:mb-0 min-h-[85vh] lg:min-h-screen transition-colors">
+  <!-- Always there: it is the only way to log out -->
+  <div class="flex justify-end mb-4">
+    <button type="button" class="btn btn-outline btn-sm" (click)="logOut()"><app-icon name="log-out" [size]="18" />Log out</button>
+  </div>
   @if (loadError) {
   <div class="text-center py-16">
     <p role="alert" class="text-zinc-600 dark:text-zinc-300 mb-4">{{ loadError }}</p>
