@@ -31,8 +31,10 @@ export class ExpenseDetailsComponent implements OnChanges {
   @Input({ required: true }) expenseId!: number;
   /** A card next to other content instead of a dialog */
   @Input() panel = false;
-  /** If the page knows it: an older API doesn't send the group with the expense, and without it there is no Edit */
-  @Input() group?: { groupId?: number; groupName?: string };
+  /** If the page knows it: an older API doesn't send the group with the expense, and without it there is no Edit. With the members Edit opens without a request. */
+  @Input() group?: { groupId?: number; groupName?: string; members?: unknown[] };
+  /** On the page of this group: the group's name closes the details instead of leading there. */
+  @Input() onGroupPage = false;
   /** The person closed it. */
   @Output() close = new EventEmitter<void>();
   /** This expense is gone: take it out of the list and close, or show another one. */
@@ -142,6 +144,7 @@ export class ExpenseDetailsComponent implements OnChanges {
     this.saveError.set('');
     this.members.set(null);
     this.editing.set(true);
+    if (this.group?.members) return this.members.set(this.group.members);
     this.people = this.splitzService.onFetchGroupData(this.groupId).subscribe({
       next: group => this.members.set(group.members ?? []),
       error: error => {
