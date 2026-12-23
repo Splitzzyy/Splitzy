@@ -212,7 +212,24 @@ describe('ExpenseDetailsComponent', () => {
       await answer();
       await openForm();
       expectSavedOnce(fixture, http, 'app-expense-modal', UPDATE, 'Save changes', () => form()!.description = 'Lunch');
-      expect(shown).toHaveBeenCalledWith('Could not save the expense. Please try again.', 'error', 5000);
+    });
+
+    it('shows in the form why saving failed, until the next try', async () => {
+      const problem = () => text(page.querySelector('app-expense-modal [role=alert]'));
+      await answer();
+      await openForm();
+      form()!.saveExpense();
+      form()!.saveExpense(); // a double click, before the button is disabled
+      http.expectOne(UPDATE).flush({ message: 'Dev is not in this group' }, { status: 400, statusText: 'Bad Request' });
+      await refresh();
+      expect(problem()).toBe('Dev is not in this group');
+      expect(shown).not.toHaveBeenCalled();
+      form()!.saveExpense();
+      await refresh();
+      expect(problem()).toBe('');
+      http.expectOne(UPDATE).error(new ProgressEvent('error'));
+      await refresh();
+      expect(problem()).toBe('Could not save the expense. Please try again.');
     });
 
     it('says why the form does not open', async () => {

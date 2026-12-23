@@ -1,12 +1,13 @@
 <div #container popover="manual" role="status" aria-atomic="false" class="toast-container">
     <div class="toast" *ngFor="let toast of toasts$ | async" [class]="toast.type" (mouseenter)="hold(toast)" (focusin)="hold(toast)"
         (mouseleave)="release(toast, $event)" (focusout)="release(toast, $event)">
-        {{ toast.message }}
+        <!-- circle-check, x and info. Not app-icon: this is in the first download, and all icons would come with it -->
+        <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path [attr.d]="icons[toast.type]" /></svg>
+        <span class="toast-text">{{ toast.message }}</span>
         <span *ngIf="toast.action as action" class="toast-buttons">
             <button type="button" class="toast-action" (click)="runAction(toast)">{{ action.label }}</button>
             <button type="button" aria-label="Dismiss" (click)="dismiss(toast)">
-                <!-- Not app-icon: this is in the first download, and all icons would come with it -->
-                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path [attr.d]="icons.error" /></svg>
             </button>
         </span>
     </div>

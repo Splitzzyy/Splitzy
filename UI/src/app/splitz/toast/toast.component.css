@@ -1,6 +1,6 @@
 .toast-container {
   position: fixed;
-  inset: auto auto 16px 50%;
+  inset: auto auto calc(16px + env(safe-area-inset-bottom)) 50%;
   transform: translateX(-50%);
   width: max-content;
   max-width: calc(100vw - 32px);
@@ -19,28 +19,33 @@
   .toast-container { bottom: calc(var(--bottom-bar) + 16px); }
 }
 
+/* Below the title of an open dialog: its buttons are at the bottom */
+:host-context(body:has(dialog:modal)) .toast-container { inset: calc(max(16px, env(safe-area-inset-top)) + 72px) auto auto 50%; }
+
 .toast {
-  padding: 10px 16px;
-  border-radius: 6px;
-  color: #fff;
-  font-size: 14px;
-  min-width: 200px;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 18px;
+  border-radius: 14px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 15px;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
-.toast:has(button) {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 3px 6px 3px 16px;
-  text-align: left;
-}
+.toast.error { background: var(--err); color: var(--on-err); }
+
+.toast > svg { flex: none; }
+
+.toast:has(button) { padding: 2px 6px 2px 18px; }
 
 .toast-buttons {
   display: flex;
   flex: none;
+  margin-left: auto;
 }
 
 button {
@@ -49,12 +54,12 @@ button {
   justify-content: center;
   min-width: 44px;
   min-height: 44px;
-  border-radius: 6px;
+  border-radius: 14px;
   cursor: pointer;
 }
 
 button:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid currentColor;
   outline-offset: -4px;
 }
 
@@ -63,7 +68,3 @@ button:focus-visible {
   font-weight: 700;
   text-decoration: underline;
 }
-
-.success { background: #2e7d32; }
-.error   { background: #c62828; }
-.info    { background: #1565c0; }

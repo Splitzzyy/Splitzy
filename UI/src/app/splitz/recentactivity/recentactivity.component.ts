@@ -79,7 +79,7 @@ export class RecentactivityComponent {
 
     merge(this.splitzService.changed$, this.again).pipe(
       startWith(null),
-      switchMap(() => this.splitzService.getRecentActivity().pipe(map(items => activityRows(items ?? [])), catchError(() => of(null)))),
+      switchMap(() => this.splitzService.getRecentActivity(!this.rows()).pipe(map(items => activityRows(items ?? [])), catchError(() => of(null)))),
       takeUntil(this.splitzService.session$),
       takeUntilDestroyed()
     ).subscribe(rows => {

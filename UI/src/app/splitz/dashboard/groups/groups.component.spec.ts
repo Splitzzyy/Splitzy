@@ -230,7 +230,8 @@ describe('GroupsComponent', () => {
       http.expectOne(url).error(new ProgressEvent('error'));
       refresh();
 
-      expect(show.calls.allArgs()).toEqual([['Failed to add expense. Please try again.', 'error']]);
+      expect(fixture.nativeElement.querySelector('app-expense-modal [role=alert]').textContent).toBe('Could not add the expense. Please try again.');
+      expect(show).not.toHaveBeenCalled();
       expect(modal().description).toBe('Dinner');
       expect(modal().amount).toBe(100);
       expect(saveButton().disabled).withContext('can try again').toBeFalse();
@@ -263,7 +264,7 @@ describe('GroupsComponent', () => {
       http.expectOne(url).flush({});
       refresh();
 
-      expect(show.calls.allArgs()).toEqual([['Expense Added Successfully!', 'success']]);
+      expect(show.calls.allArgs()).toEqual([['Expense added', 'success']]);
       expect(modal()).toBeUndefined();
     });
   });
@@ -363,8 +364,15 @@ describe('GroupsComponent', () => {
     const show = spyOn(TestBed.inject(SplitzService), 'show');
     component.showExpenseModal = true;
     component.handleExpenseEdit({ expenseId: 5 });
+    component.handleExpenseEdit({ expenseId: 5 }); // a double click
     http.expectOne(r => r.method === 'PUT').error(new ProgressEvent('error'));
-    expect(show.calls.allArgs()).toEqual([['Failed to update expense', 'error']]);
+    expect(component.saveError).toBe('Could not save the changes. Please try again.');
     expect(component.showExpenseModal).toBeTrue();
+
+    component.handleExpenseEdit({ expenseId: 5 });
+    expect(component.saveError).withContext('while trying again').toBe('');
+    fixture.destroy(); // e.g. the browser's Back
+    http.expectOne(r => r.method === 'PUT').error(new ProgressEvent('error'));
+    expect(show).toHaveBeenCalledOnceWith('Could not save the changes. Please try again.', 'error');
   });
 });

@@ -8,6 +8,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 
 import { environment } from '../../../environments/environment';
 import { MainLayoutComponent } from '../../layout/main-layout/main-layout.component';
+import { FILLS_PAGE } from '../services/api-availability.service';
 import { SplitzService } from '../services/splitz.service';
 import { until } from '../../testing/http-testing';
 import { RecentactivityComponent } from './recentactivity.component';
@@ -172,17 +173,19 @@ describe('RecentactivityComponent', () => {
     it('can try again, and keeps the rows when a later request fails', async () => {
       await open();
       expect(text(page)).toContain('Loading activity');
-      http.expectOne(RECENT).flush('', { status: 400, statusText: 'Bad' });
+      const fillsPage = () => http.expectOne(request => request.urlWithParams === RECENT && request.context.get(FILLS_PAGE));
+      fillsPage().flush('', { status: 400, statusText: 'Bad' });
       await refresh();
       expect(text(page.querySelector('[role=alert]'))).toBe("Couldn't load activity");
       await click('Try again');
       expect(page.querySelector('[role=alert]')).toBeNull();
-      await feed();
+      fillsPage().flush(FEED);
+      await refresh();
       expect(rows().length).toBe(4);
 
       TestBed.inject(SplitzService).onDeleteGroup(9).subscribe();
       http.expectOne(request => request.method === 'DELETE').flush({});
-      http.expectOne(RECENT).error(new ProgressEvent('error'));
+      http.expectOne(request => request.urlWithParams === RECENT && !request.context.get(FILLS_PAGE)).error(new ProgressEvent('error'));
       await refresh();
       expect(text(page.querySelector('[role=alert]'))).toBe("Couldn't load activity");
       expect(rows().length).toBe(4);

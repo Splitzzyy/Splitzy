@@ -1,8 +1,8 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { Component, DestroyRef, OnInit, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
-import { Observable, filter, finalize } from 'rxjs';
+import { filter, finalize } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
 import { AvatarComponent } from '../../shared/avatar.component';
@@ -35,6 +35,7 @@ export class MainLayoutComponent implements OnInit {
   private readonly groupForm = viewChild<{ saving: boolean }>('groupForm');
   userId: string | null = null;
   saving = false;
+  saveError = '';
 
   /** What the person asked for; the form itself waits for the groups. */
   readonly open = signal<'expense' | 'group' | null>(null);
@@ -42,6 +43,7 @@ export class MainLayoutComponent implements OnInit {
   readonly form = computed(() => this.open() !== 'expense' ? this.open()
     : !this.groups() ? null : this.groups()!.length ? 'expense' : 'group');
 
+  private readonly destroyRef = inject(DestroyRef);
   private readonly url = signal('');
   /** Of the group page, otherwise 0 */
   readonly openGroupId = computed(() => Number(/^\/group\/[^/]+\/(\d+)/.exec(this.url())?.[1] ?? 0));
@@ -99,12 +101,26 @@ export class MainLayoutComponent implements OnInit {
   }
 
   addExpense(): void {
+    this.saveError = '';
     if (!this.groups()) this.store.load();
     this.open.set(this.groups()?.length === 0 ? 'group' : 'expense');
   }
 
+  /** The store reloads by itself. */
   saveExpense(expense: any): void {
-    this.save(this.splitzService.onSaveExpense(expense), 'Expense added', 'Could not add the expense. Please try again.');
+    if (this.saving) return; // a double click, before the button is disabled
+    this.saving = true;
+    this.saveError = '';
+    this.splitzService.onSaveExpense(expense).pipe(finalize(() => this.saving = false)).subscribe({
+      next: () => {
+        this.open.set(null);
+        this.splitzService.show('Expense added', 'success');
+      },
+      error: error => {
+        this.saveError = apiErrorMessage(error, 'Could not add the expense. Please try again.');
+        if (this.destroyRef.destroyed) this.splitzService.show(this.saveError, 'error');
+      }
+    });
   }
 
   private showLoadError(): void {
@@ -114,17 +130,5 @@ export class MainLayoutComponent implements OnInit {
       this.open.set(null);
       this.splitzService.show('Could not load your groups. Please try again.', 'error');
     }
-  }
-
-  /** The store reloads by itself. */
-  private save(request: Observable<unknown>, done: string, failed: string): void {
-    this.saving = true;
-    request.pipe(finalize(() => this.saving = false)).subscribe({
-      next: () => {
-        this.open.set(null);
-        this.splitzService.show(done, 'success');
-      },
-      error: error => this.splitzService.show(apiErrorMessage(error, failed), 'error')
-    });
   }
 }

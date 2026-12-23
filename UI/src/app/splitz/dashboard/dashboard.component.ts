@@ -79,9 +79,12 @@ export class DashboardComponent implements OnInit, OnDestroy {
   openAddExpenseModal(groupId: number): void {
     this.selectedGroupId = groupId;
     this.addOrEdit = 'Add';
-    this.splitzService.onFetchGroupData(groupId).subscribe((data: any) => {
-      this.selectedGroupMembers = data.members || [];
-      this.showExpenseModal = true;
+    this.splitzService.onFetchGroupData(groupId).subscribe({
+      next: (data: any) => {
+        this.selectedGroupMembers = data.members || [];
+        this.showExpenseModal = true;
+      },
+      error: (error: any) => this.splitzService.show(apiErrorMessage(error, 'Could not load the group. Please try again.'), 'error')
     });
   }
 
@@ -93,6 +96,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   onExpenseSaved(expense: any): void {
+    if (this.savingExpense) return; // a double click, before the button is disabled
     this.savingExpense = true;
     this.splitzService.onSaveExpense(expense).pipe(finalize(() => this.savingExpense = false)).subscribe({
       next: (response: any) => {

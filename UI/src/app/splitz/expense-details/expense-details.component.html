@@ -104,7 +104,7 @@
 @defer (when editing()) {
 @if (editing() && members(); as members) {
 <app-expense-modal [groupId]="groupId!" [groups]="groupName ? [{ groupId: groupId!, groupName }] : []" [members]="$any(members)" [currentUserId]="me" [expenseId]="expenseId" addOrEdit="Edit"
-  [saving]="saving()" (close)="editing.set(false)" (edit)="save($event)" />
+  [saving]="saving()" [error]="saveError()" (close)="editing.set(false)" (edit)="save($event)" />
 }
 } @error {
 @if (editing()) {

@@ -53,6 +53,7 @@ export class ExpenseDetailsComponent implements OnChanges {
   readonly editing = signal(false);
   readonly members = signal<unknown[] | null>(null);
   readonly saving = signal(false);
+  readonly saveError = signal('');
   readonly problem = signal('');
 
   @ViewChild('title') private title?: ElementRef<HTMLElement>;
@@ -138,6 +139,7 @@ export class ExpenseDetailsComponent implements OnChanges {
   edit(): void {
     if (this.editing()) return;
     this.problem.set('');
+    this.saveError.set('');
     this.members.set(null);
     this.editing.set(true);
     this.people = this.splitzService.onFetchGroupData(this.groupId).subscribe({
@@ -150,8 +152,10 @@ export class ExpenseDetailsComponent implements OnChanges {
   }
 
   save(changes: unknown): void {
+    if (this.saving()) return; // a double click, before the button is disabled
     const id = this.expenseId;
     this.saving.set(true);
+    this.saveError.set('');
     this.splitzService.onUpdateExpense(changes).pipe(finalize(() => this.saving.set(false))).subscribe({
       next: () => {
         if (this.left) return;
@@ -159,7 +163,10 @@ export class ExpenseDetailsComponent implements OnChanges {
         this.splitzService.show('Expense saved', 'success');
       },
       error: error => {
-        if (!this.left) this.splitzService.show(apiErrorMessage(error, 'Could not save the expense. Please try again.'), 'error', 5000);
+        if (this.left) return;
+        const message = apiErrorMessage(error, 'Could not save the expense. Please try again.');
+        if (id === this.expenseId && this.editing()) this.saveError.set(message);
+        else this.splitzService.show(message, 'error', 5000);
       }
     });
   }
