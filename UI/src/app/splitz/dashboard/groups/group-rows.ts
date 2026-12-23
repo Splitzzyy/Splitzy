@@ -1,0 +1,39 @@
+import { MoneyPipe } from '../../../shared/money.pipe';
+import { ActivityRow } from '../../recentactivity/activity-rows';
+import { GroupExpense, GroupOverview, inIndia, serverTime } from './group-overview';
+
+const money = (amount: number) => new MoneyPipe().transform(amount);
+
+/** For app-activity-row. The second line says who paid, not the group; `day` is a date like 2026-12-12 */
+export type GroupRow = ActivityRow & { createdAt: string };
+
+/** Expenses and payments of a group, the newest first. */
+export function groupRows({ expenses, settlements, members }: GroupOverview, me: number): GroupRow[] {
+  const myName = members.find(member => member.memberId === me)?.memberName;
+  // The API sends only the payer's name. With two people of that name it can't be "You".
+  const mine = members.filter(member => member.memberName === myName).length === 1 ? myName : undefined;
+
+  const rows = [
+    ...expenses.map((expense): Omit<GroupRow, 'day'> => ({
+      key: `expense ${expense.expenseId}`, kind: 'expense', createdAt: expense.createdAt, expenseId: expense.expenseId,
+      category: expense.category, text: expense.name, color: 'text-ink',
+      groupName: `${expense.paidBy === mine ? 'You' : expense.paidBy}${expense.payerCount! > 1 ? ` +${expense.payerCount! - 1}` : ''} paid ${money(expense.amount)}`,
+      ...share(expense)
+    })),
+    ...settlements.map((payment): Omit<GroupRow, 'day'> => ({
+      key: `payment ${payment.settlementId}`, kind: 'payment', createdAt: payment.createdAt, category: 'payment',
+      text: `${payment.paidByUserId === me ? 'You' : payment.paidByName} paid ${payment.paidToUserId === me ? 'you' : payment.paidToName}`,
+      groupName: 'Payment', amount: payment.amount, color: 'text-mute'
+    }))
+  ];
+  return rows.map(row => ({ row, time: serverTime(row.createdAt) })).sort((a, b) => b.time - a.time)
+    .map(({ row, time }) => ({ ...row, day: inIndia(time).toISOString().slice(0, 10) }));
+}
+
+/** What the expense means for the person, nothing when they aren't part of it. */
+function share({ youOwe, youLent, yourShare }: GroupExpense): Partial<GroupRow> {
+  if (youLent) return { label: 'You lent', amount: youLent, color: 'text-get' };
+  if (yourShare) return { label: 'Your share', amount: yourShare };
+  // An older API sends only the share minus what the person paid themselves
+  return yourShare == null && youOwe ? { label: 'You borrowed', amount: youOwe } : {};
+}

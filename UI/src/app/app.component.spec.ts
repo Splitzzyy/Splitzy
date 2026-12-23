@@ -85,7 +85,8 @@ describe('when the server does not answer', () => {
   const DOWN = { status: 503, statusText: 'Service Unavailable' };
   const members = [{ memberId: 7, memberName: 'Ann', memberEmail: 'ann@example.com' }, { memberId: 8, memberName: 'Bob', memberEmail: 'bob@example.com' }];
   const goa = {
-    groupId: 1, name: 'Goa trip', groupBalance: -40, membersCount: 2, members, expenses: [], settlements: [], canRemoveMembers: true,
+    groupId: 1, name: 'Goa trip', groupBalance: -40, membersCount: 2, members, settlements: [],
+    expenses: [{ expenseId: 5, name: 'Fuel', amount: 80, paidBy: 'Bob', payerCount: 1, createdAt: '2026-01-02T10:00:00', youOwe: 40, youLent: 0, category: 8, yourShare: 40 }], canRemoveMembers: true,
     userSummaries: [{ userId: 7, name: 'Ann', balance: -40 }, { userId: 8, name: 'Bob', balance: 40 }],
     debts: [{ fromUserId: 7, fromName: 'Ann', toUserId: 8, toName: 'Bob', amount: 40 }]
   };
@@ -167,8 +168,8 @@ describe('when the server does not answer', () => {
 
       it(`settle up, ${what}`, async () => {
         await openGroup();
-        button('Settle Up').click();
-        await settled();
+        button('Settle up').click();
+        await until(() => (fixture.detectChanges(), !!field('settle-amount')), 3000);
         type('settle-amount', '12.50');
         await settled();
         button('Record payment').click();
@@ -181,8 +182,8 @@ describe('when the server does not answer', () => {
 
       it(`the Members dialog, ${what}`, async () => {
         await openGroup();
-        button('Members').click();
-        await settled();
+        button('2 members').click();
+        await until(() => (fixture.detectChanges(), !!field('member-email')), 3000);
         http.expectOne(r => r.url.endsWith('/invite-link')).flush({ enabled: false });
         type('member-email', 'cara@example.com');
         await settled();
@@ -274,14 +275,15 @@ describe('when the server does not answer', () => {
   describe('a page that shows something stays:', () => {
     it('the group page and its open dialog, when loading again fails', async () => {
       await openGroup();
-      button('Members').click();
-      await settled();
+      button('2 members').click();
+      await until(() => (fixture.detectChanges(), !!field('member-email')), 3000);
       http.expectOne(r => r.url.endsWith('/invite-link')).flush(null, DOWN);
       type('member-email', 'cara@example.com');
       await settled();
       field('member-email').form!.requestSubmit();
       http.expectOne(`${API}${environment.endpoints.ADDUSERTOGROUP}/1`).flush({ addedUsers: [], invitedEmails: [] });
       http.expectOne(DASHBOARD).flush(null, DOWN);
+      await settled();
       http.expectOne(group(1)).flush(null, DOWN);
       await settled();
       expect(unavailable()).toBeFalse();
@@ -315,13 +317,13 @@ describe('when the server does not answer', () => {
       expect(show).toHaveBeenCalledOnceWith('Could not load the group. Please try again.', 'error');
     });
 
-    it('the next page, when the one before it fails late', async () => {
+    it('the next page: the one before it cancels its request when it is left', async () => {
       await go('/group/7/1');
       dashboard();
       const late = http.expectOne(group(1));
-      await go('/recent-activity'); // this page cancels its request when it is left, the group page doesn't
+      await go('/recent-activity');
       http.expectOne(RECENT).flush([]);
-      late.flush(null, DOWN);
+      expect(late.cancelled).toBeTrue();
       await settled();
       expect(unavailable()).toBeFalse();
       expect(page().querySelector('main h1')!.textContent).toContain('Activity');

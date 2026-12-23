@@ -1,0 +1,45 @@
+<div class="flex flex-col gap-3.5 rounded-card border border-line bg-card px-4 pt-3 pb-[18px]">
+  <div>
+    <div class="flex items-center justify-between gap-3">
+      <h3 class="text-mute">{{ title() }}</h3>
+      <button type="button" class="btn btn-text btn-sm" (click)="toggleYear()">{{ yearButton }}</button>
+    </div>
+    <p class="text-[30px] leading-tight font-semibold tracking-[-.02em] tabular-nums wrap-anywhere">{{ shown().amount | money }}</p>
+    <p class="flex flex-wrap justify-between gap-x-3 text-[13px] text-mute">
+      <span>{{ note() }}</span>
+      @if (shown().share !== undefined) {<span class="tabular-nums">Your share {{ shown().share | money }}</span>}
+    </p>
+  </div>
+
+  <div role="group" [attr.aria-label]="'Spending by month, ' + spending().year" class="-mx-1 grid grid-cols-12 text-[11px] leading-5 tracking-[-.02em] text-mute">
+    @for (bar of bars(); track bar.month) {
+    <button type="button" [attr.aria-pressed]="bar.chosen" [attr.aria-label]="bar.label" [title]="bar.label" (click)="choose(bar.month)"
+      class="group flex h-[172px] min-w-0 cursor-pointer flex-col items-center justify-end rounded-lg focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-brand aria-pressed:font-bold aria-pressed:text-ink">
+      <span class="font-semibold whitespace-nowrap tabular-nums" [class.pb-4]="bar.raised">{{ bar.value }}</span>
+      <span class="w-[62%] max-w-6 rounded-t-md bg-bar group-hover:brightness-90 group-aria-pressed:bg-brand" [style.height.px]="bar.height"></span>
+      <span class="w-full border-t border-edge pt-1.5">{{ bar.name }}</span>
+    </button>
+    }
+  </div>
+
+  @if (categories().length) {
+  <ul class="flex flex-col gap-[18px] border-t border-line pt-[18px]">
+    @for (item of categories(); track item.category) {
+    <li class="flex items-center gap-3">
+      <app-tile [category]="item.category" />
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center justify-between gap-3">
+          <span class="font-semibold">{{ item.name }}</span><span class="tabular-nums">{{ item.amount | money }}</span>
+        </div>
+        <div class="mt-1.5 h-2.5 overflow-hidden rounded-full bg-track" [class]="item.color"><div class="h-full rounded-full bg-current" [style.width.%]="item.width"></div></div>
+      </div>
+    </li>
+    }
+  </ul>
+  }
+</div>
+
+<dl class="mt-3 flex flex-col gap-1 px-0.5 text-sm text-mute">
+  <div class="flex flex-wrap justify-between gap-x-3"><dt>Spent since the start</dt><dd class="tabular-nums">{{ allTime() | money }}</dd></div>
+  @if (created()) {<div class="flex flex-wrap justify-between gap-x-3"><dt>Group created</dt><dd>{{ created() }}</dd></div>}
+</dl>

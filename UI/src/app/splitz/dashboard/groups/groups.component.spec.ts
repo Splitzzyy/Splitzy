@@ -1,378 +1,600 @@
-import { Location } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Router, provideRouter } from '@angular/router';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Component } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
+import { RouteReuseStrategy, Router, provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 
-import { GroupsComponent } from './groups.component';
+import { environment } from '../../../../environments/environment';
+import { PageReuseStrategy } from '../../../app.routes';
+import { until } from '../../../testing/http-testing';
+import { renderAtWidth } from '../../../testing/render-at-width';
+import { expectSavedOnce } from '../../../testing/save-once';
+import { FILLS_PAGE } from '../../services/api-availability.service';
+import { DashboardStore } from '../../services/dashboard.store';
 import { SplitzService } from '../../services/splitz.service';
+import { ExpenseDetailsComponent } from '../../expense-details/expense-details.component';
 import { ExpenseModalComponent } from '../expense-modal/expense-modal.component';
 import { MembersDialogComponent } from '../members-dialog/members-dialog.component';
-import { expectSavedOnce } from '../../../testing/save-once';
-import { renderAtWidth } from '../../../testing/render-at-width';
-import { MainLayoutComponent } from '../../../layout/main-layout/main-layout.component';
-import { until } from '../../../testing/http-testing';
-import { environment } from '../../../../environments/environment';
+import { SettleupComponent } from '../settleup/settleup.component';
+import { GroupDebt, GroupExpense, GroupOverview } from './group-overview';
+import { GroupsComponent } from './groups.component';
+
+@Component({ template: '' })
+class OtherPage { }
 
 describe('GroupsComponent', () => {
-  let component: GroupsComponent;
-  let fixture: ComponentFixture<GroupsComponent>;
+  const api = (endpoint: string) => `${environment.apiBaseUrl}${endpoint}`;
+  const overviewOf = (groupId: number) => api(`${environment.endpoints.GROUP}/${groupId}`);
+  const OVERVIEW = overviewOf(1);
+  let http: HttpTestingController;
+  let harness: RouterTestingHarness;
+  let show: jasmine.Spy;
+
+  const expense = (expenseId: number, more: Partial<GroupExpense> = {}): GroupExpense => ({
+    expenseId, name: `Expense ${expenseId}`, amount: 100, paidBy: 'Bob', payerCount: 1, youOwe: 50, youLent: 0, category: 1, yourShare: 50,
+    createdAt: new Date(Date.UTC(2026, 0, 31) - expenseId * 864e5).toISOString().slice(0, -1), ...more
+  });
+  const debt = (fromUserId: number, toUserId: number, amount: number): GroupDebt => ({ fromUserId, fromName: `P${fromUserId}`, toUserId, toName: `P${toUserId}`, amount });
+  const group = (more: Partial<GroupOverview> = {}): GroupOverview => ({
+    groupId: 1, name: 'Trip', createdAt: '2025-02-03T09:00:00', membersCount: 2, settlements: [], debts: [debt(7, 8, 100)], expenses: [expense(1)],
+    members: [{ memberId: 7, memberName: 'Me', memberEmail: 'me@x.in' }, { memberId: 8, memberName: 'Bob <b>', memberEmail: 'bob@x.in' }],
+    userSummaries: [{ userId: 7, name: 'Me', balance: -100 }, { userId: 8, name: 'Bob <b>', balance: 100 }], ...more
+  });
+
+  const page = () => harness.routeNativeElement!;
+  const refresh = () => harness.detectChanges();
+  const text = (selector?: string) => {
+    refresh();
+    return (selector ? page().querySelector(selector)?.textContent : page().textContent)?.trim().replace(/\s+/g, ' ');
+  };
+  const buttons = (label: string) => ([...page().querySelectorAll('button')] as HTMLButtonElement[])
+    .filter(b => (b.ariaLabel ?? b.textContent!.trim().replace(/\s+/g, ' ')) === label);
+  const press = (label: string) => { refresh(); buttons(label)[0].click(); refresh(); };
+  const dialog = <T>(type: new (...args: any[]) => T) => harness.routeDebugElement!.query(By.directive(type))?.componentInstance as T;
+  /** The forms are loaded when they are opened */
+  const opened = async <T>(type: new (...args: any[]) => T) => {
+    await until(() => (refresh(), !!dialog(type)), 2000);
+    return dialog(type);
+  };
+  const soon = () => new Promise(resolve => setTimeout(resolve, 20));
+  /** The one request for the group after a change */
+  const reloaded = async (answer = group()) => {
+    await soon();
+    const request = http.expectOne(OVERVIEW);
+    request.flush(answer);
+    refresh();
+  };
+  const open = async (answer: GroupOverview | null = group(), address = '/group/7/1') => {
+    await harness.navigateByUrl(address);
+    if (answer) http.expectOne(OVERVIEW).flush(answer);
+    refresh();
+  };
 
   beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [GroupsComponent],
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])]
-    })
-    .compileComponents();
-
-    fixture = TestBed.createComponent(GroupsComponent);
-    component = fixture.componentInstance;
-    fixture.detectChanges();
-  });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  // Next to the sidebar the page is much narrower than the window
-  for (const width of [360, 900, 1024, 1280, 1440, 1536, 1920]) {
-    it(`fits the header in a ${width} px window, with every action`, () => {
-      spyOn(MainLayoutComponent.prototype, 'checkAuthStatus');
-      const layout = TestBed.createComponent(MainLayoutComponent);
-      layout.detectChanges();
-      component.groupData = { id: 1, name: 'A very long group name '.repeat(5).slice(0, 100), balance: 5, memberCount: 3 };
-      component.overview = { groupId: 1, name: 'Trip', members: [] };
-      component.expenses = [{ expenseId: 1, name: 'Lunch', amount: 12345.67, createdAt: new Date().toISOString().replace('Z', '') }];
-      fixture.componentRef.changeDetectorRef.markForCheck();
-      fixture.detectChanges();
-      layout.nativeElement.querySelector('router-outlet').after(fixture.nativeElement);
-
-      const page = renderAtWidth(layout.nativeElement, width);
-      try {
-        expect(page.body.scrollWidth).withContext('no sideways scrolling').toBeLessThanOrEqual(width);
-        const visible = (e: Element) => e.getClientRects().length > 0;
-        const label = (e: Element) => (e.textContent!.trim() || e.getAttribute('aria-label')!).replace(/\s+/g, ' ');
-        const buttons = [...page.querySelectorAll('.z-40 button')].filter(visible);
-        const inHeader = buttons.filter(b => !b.closest('.mobile-bottom-nav'));
-        const row = [page.querySelector('h1')!, ...inHeader.filter(b => !b.parentElement!.querySelector('h1'))]; // the count is below the name
-        expect(row[0].getBoundingClientRect().width).withContext('group name').toBeGreaterThan(100);
-        const boxes = row.map(e => e.getBoundingClientRect()).sort((a, b) => a.left - b.left);
-        boxes.slice(1).forEach((box, i) => expect(box.left).withContext('no overlap').toBeGreaterThanOrEqual(boxes[i].right));
-        expect(boxes.at(-1)!.right).toBeLessThanOrEqual(width);
-        row.slice(1).flatMap(b => [...b.querySelectorAll('span')]).forEach(s =>
-          expect(s.getBoundingClientRect().height).withContext(`${s.textContent} on one line`).toBeLessThan(30));
-
-        expect(page.querySelectorAll('.grid p.truncate').length).toBe(2);
-        const cut = [...page.querySelectorAll('.grid p.truncate')].filter(p => p.scrollWidth > p.clientWidth);
-        if (width >= 1024) expect(cut.map(p => p.textContent)).withContext('amounts cut off').toEqual([]);
-
-        const settle = [...page.querySelectorAll('button')].filter(visible).map(label).filter(l => l === 'Settle Up');
-        expect(settle.length).toBe(1);
-        expect(inHeader.map(label).map(l => l.toLowerCase())).toEqual(jasmine.arrayContaining(
-          ['go back', 'add expense', '3 members', 'members']));
-      } finally {
-        page.defaultView!.frameElement!.remove();
-      }
+    localStorage.setItem('userId', '7');
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(), provideHttpClientTesting(), { provide: RouteReuseStrategy, useClass: PageReuseStrategy },
+        provideRouter([{ path: 'group/:userId/:groupId', component: GroupsComponent }, ...['dashboard', 'recent-activity', 'all-groups'].map(path => ({ path, component: OtherPage }))])
+      ]
     });
-  }
+    http = TestBed.inject(HttpTestingController);
+    show = spyOn(TestBed.inject(SplitzService), 'show');
+    harness = await RouterTestingHarness.create();
+    document.body.append(harness.fixture.nativeElement);
+  });
+  afterEach(() => {
+    http.match(api('/api/Expense/capabilities'));
+    http.verify();
+    localStorage.clear();
+  });
 
-  // The bottom bar is not on this page: the arrow must always lead somewhere in the app
-  for (const [from, how, extras, expected] of [
-    ['/recent-activity', 'a link', {}, '/recent-activity'],
-    ['/recent-activity', 'an address that replaced the one before', { replaceUrl: true }, '/all-groups'],
-    [null, 'the first page', {}, '/all-groups']
+  it('shows the balance, the expenses, who pays whom and the spending', async () => {
+    await open();
+    expect(text('h1')).toBe('Trip');
+    expect(text()).toContain('You owe₹100.00');
+    expect(text('ul')).toContain('Expense 1');
+    expect(text('app-group-balances')).toContain('You pay P8₹100.00');
+    expect(text('app-group-spending')).toContain('Spent since the start₹100.00');
+  });
+
+  for (const [balances, label] of [
+    [[5950, -5950], "You're owed₹5,950.00"], [[0, 0], 'Everyone is settled₹0.00'], [[0, 5, -5], "You're settled₹0.00"]
   ] as const) {
-    it(`goes back to ${expected} when the group was opened by ${how}`, async () => {
-      const router = TestBed.inject(Router);
-      const location = TestBed.inject(Location);
-      router.resetConfig(['recent-activity', 'all-groups', 'group'].map(path => ({ path, children: [] })));
-      if (from) await router.navigateByUrl(from);
-      await router.navigateByUrl('/group', extras);
-      router.initialNavigation(); // listens to Back
-      component.goBack();
-      await until(() => router.url === expected);
-      expect(location.path()).toBe(expected);
+    it(`says "${label}"`, async () => {
+      await open(group({ userSummaries: balances.map((balance, i) => ({ userId: 7 + i, name: 'x', balance })) }));
+      expect(text()).toContain(label);
+      expect(buttons('Settle up').filter(b => b.closest('.fixed'))).withContext('in the bar only for someone who owes').toEqual([]);
     });
   }
 
-  const OVERVIEW = `${environment.apiBaseUrl}${environment.endpoints.GROUP}/1`;
-  const text = () => {
-    fixture.componentRef.changeDetectorRef.markForCheck();
-    fixture.detectChanges();
-    return fixture.nativeElement.textContent as string;
-  };
-  const showGroup = () => {
-    component.groupId = 1;
-    component.userId = '7'; // from localStorage: a string
-    component.groupData = { id: 1, name: 'Trip', balance: 0, memberCount: 2 };
-    component.members = [{ memberId: 7, memberName: 'Me', memberEmail: '' }, { memberId: 8, memberName: 'Bob <b>', memberEmail: '' }];
-    component.overview = { groupId: 1, name: 'Trip', members: component.members, userSummaries: [{ userId: 8, name: 'Bob <b>', balance: -5 }] };
-    text();
-  };
-  // #164
-  it('shortens names, but not "Deleted user"', () => {
-    expect(component.formatName('Ann Sharma')).toBe('Ann S.');
-    expect(component.formatName('Deleted user')).toBe('Deleted user');
+  it('does not fill the page with undefined from an older API', async () => {
+    const { category, yourShare, payerCount, ...old } = expense(1);
+    const { debts, ...rest } = group({ expenses: [old] });
+    await open(rest);
+    expect(text()).toContain('You borrowed');
+    expect(text()).not.toMatch(/undefined|null|NaN/);
   });
 
-  // #268
-  describe('the members dialog', () => {
-    const button = (label: string) => ([...fixture.nativeElement.querySelectorAll('button')] as HTMLButtonElement[])
-      .find(b => (b.getAttribute('aria-label') ?? b.textContent!.trim().replace(/\s+/g, ' ')) === label)!;
-    const dialog = () => fixture.debugElement.query(By.directive(MembersDialogComponent))?.componentInstance as MembersDialogComponent;
-    const settle = () => new Promise(resolve => setTimeout(resolve));
-    const answer = (members: any[]) => ({ groupId: 1, name: 'Trip', membersCount: members.length, members, expenses: [], settlements: [], userSummaries: [] });
+  describe('a new group', () => {
+    const fresh = (members: [string, boolean?][]) => group({
+      expenses: [], debts: [], userSummaries: [], members: members.map(([memberName, isRegistered], i) => ({ memberId: 7 + i, memberName, memberEmail: '', isRegistered }))
+    });
 
-    for (const label of ['2 members', 'Members']) {
-      it(`opens with "${label}" and closes again`, () => {
-        showGroup();
-        button(label).click();
-        text();
-        expect(dialog().overview).toBe(component.overview!);
-        expect(dialog().currentUserId).toBe(7);
-        dialog().close.emit();
-        text();
-        expect(dialog()).toBeUndefined();
+    it('offers the first expense and to invite people', async () => {
+      await open(fresh([['Me', true], ['Kabir', false], ['Meera', false]]));
+      expect(text('h2')).toBe('Ready for the first expense');
+      expect(text('h2 + p')).toBe('Kabir and Meera have been invited by email. You can add expenses before they join.');
+      expect(text()).not.toContain('Spending');
+      press('Add an expense');
+      (await opened(ExpenseModalComponent)).close.emit();
+      press('Invite more people');
+      await opened(MembersDialogComponent);
+    });
+
+    for (const [members, expected] of [
+      [[['Me'], ['Bob']], 'Add what someone paid, and Splitzy works out who owes whom.'],
+      [[['Me', true], ['Bob', false]], 'Bob has been invited by email. You can add expenses before they join.'],
+      [[['A', false], ['B', false], ['C', false], ['D', false]], 'A, B and 2 others have been invited by email. You can add expenses before they join.']
+    ] as [[string, boolean?][], string][]) {
+      it(`says "${expected}"`, async () => {
+        await open(fresh(members));
+        expect(text('h2 + p')).toBe(expected);
+      });
+    }
+  });
+
+  describe('many expenses', () => {
+    const names = () => [...page().querySelectorAll('li[data-row]')].map(row => /Expense \d+/.exec(row.textContent!)![0]);
+    const drawn = async (count: number) => {
+      await until(() => (refresh(), names().length >= count));
+      await soon();
+      expect(names().length).toBe(count);
+    };
+    const list = (count: number) => group({ expenses: Array.from({ length: count }, (_, i) => expense(i + 1)) });
+
+    it('draws 30, then more, and moves the focus to the first new one', async () => {
+      await open(list(100));
+      expect(names().length).withContext('the first ones at once').toBe(6);
+      await drawn(30);
+      press('Show earlier expenses');
+      expect(document.activeElement!.textContent).toContain('Expense 31');
+      await drawn(60);
+      expect(document.activeElement!.textContent).toContain('Expense 31');
+      press('Show earlier expenses');
+      await drawn(100);
+      expect(buttons('Show earlier expenses')).toEqual([]);
+      expect(text('dl')).withContext('all of them count').toContain('₹10,000.00');
+    });
+
+    it('keeps them when the group is loaded again', async () => {
+      await open(list(100));
+      await drawn(30);
+      press('Show earlier expenses');
+      await drawn(60);
+      TestBed.inject(SplitzService).paymentChanged.next(1);
+      await reloaded(list(101));
+      expect(names().length).toBe(60);
+    });
+  });
+
+  describe('loading', () => {
+    it('asks once, without a limit', async () => {
+      await open(null);
+      const request = http.expectOne(r => r.url === OVERVIEW);
+      expect(request.request.params.keys()).toEqual([]);
+      expect(text('[role=status]')).toBe('Loading the group');
+      request.flush(group());
+      expect(text('[role=status]')).toBeUndefined();
+    });
+
+    // Opening such an address: app.routes.spec.ts
+    for (const status of [403, 404]) {
+      it(`${status} after a change: only says that the group is not there`, async () => {
+        await open();
+        TestBed.inject(SplitzService).paymentChanged.next(1);
+        await soon();
+        http.expectOne(OVERVIEW).flush('no', { status, statusText: 'No' });
+        expect(text()).toBe("We can't find that groupIt was deleted, or you're no longer a member.Go to home");
+        expect(show).not.toHaveBeenCalled();
       });
     }
 
-    it('replaces the menu and the tab', () => {
-      showGroup();
-      const labels = [...fixture.nativeElement.querySelectorAll('nav button')].map((b: any) => b.textContent.trim());
-      expect(labels).toEqual(['Expenses', 'Chart', 'Balances']);
-      expect(button('More options')).toBeUndefined();
+    it('may be replaced by "Splitzy isn\'t responding" only while it is empty', async () => {
+      await open(null);
+      const first = http.expectOne(OVERVIEW);
+      expect(first.request.context.get(FILLS_PAGE)).toBeTrue();
+      first.flush(group());
+      TestBed.inject(SplitzService).paymentChanged.next(1);
+      await soon();
+      expect(http.expectOne(OVERVIEW).request.context.get(FILLS_PAGE)).toBeFalse();
     });
 
-    it('loads the group again after a change, and stays open', async () => {
-      const http = TestBed.inject(HttpTestingController);
-      showGroup();
-      button('2 members').click();
-      text();
-      dialog().changed.emit();
-      http.expectOne(OVERVIEW).flush(answer([...component.members, { memberId: 9, memberName: 'Cara', memberEmail: '' }]));
-      await settle();
-      expect(text()).toContain('Cara');
-      expect(button('3 members')).toBeTruthy();
+    it('another error: can be tried again', async () => {
+      await open(null);
+      http.expectOne(OVERVIEW).error(new ProgressEvent('error'));
+      expect(text('[role=alert]')).toBe("Couldn't load this group.");
+      press('Try again');
+      await reloaded();
+      expect(text('h1')).toBe('Trip');
+      expect(text('[role=alert]')).toBeUndefined();
     });
 
-    it('does not show an answer from before the last change', async () => {
-      const http = TestBed.inject(HttpTestingController);
-      showGroup();
-      component.fetchGroupData(1);
-      component.fetchGroupData(1);
-      const [before, after] = http.match(OVERVIEW);
-      after.flush(answer([{ memberId: 7, memberName: 'Me', memberEmail: '' }]));
-      before.flush(answer([]));
-      await settle();
-      expect(component.groupData!.memberCount).toBe(1);
+    it('an error after a change keeps the page', async () => {
+      await open();
+      TestBed.inject(SplitzService).paymentChanged.next(1);
+      await soon();
+      http.expectOne(OVERVIEW).error(new ProgressEvent('error'));
+      expect(text('h1')).toBe('Trip');
+      expect(text('[role=alert]')).toBe("Couldn't update this group. The numbers here may be old.");
     });
 
-    it('keeps the page and the dialog when loading again fails', async () => {
-      showGroup();
-      button('2 members').click();
-      text();
-      dialog().changed.emit();
-      TestBed.inject(HttpTestingController).expectOne(OVERVIEW).error(new ProgressEvent('error'));
-      await settle();
-      text();
-      expect(fixture.nativeElement.querySelector('h1').textContent).toBe('Trip');
-      expect(dialog()).toBeTruthy();
+    it('drops an answer from before the last change', async () => {
+      await open();
+      const { paymentChanged } = TestBed.inject(SplitzService);
+      paymentChanged.next(1);
+      await soon();
+      const before = http.expectOne(OVERVIEW);
+      paymentChanged.next(1);
+      await soon();
+      expect(before.cancelled).toBeTrue();
+      http.expectOne(OVERVIEW).flush(group({ name: 'New name' }));
+      expect(text('h1')).toBe('New name');
     });
 
-    it('"See balances" closes it and opens the balances', () => {
-      showGroup();
-      button('2 members').click();
-      text();
-      const { showBalances, close } = dialog();
-      showBalances.emit();
-      close.emit();
-      text();
-      expect(dialog()).toBeUndefined();
-      expect(component.activeTab).toBe('balances');
+    it('drops an answer that comes after leaving, also a refusal', async () => {
+      await open(null);
+      const request = http.expectOne(OVERVIEW);
+      await harness.navigateByUrl('/recent-activity');
+      expect(request.cancelled).toBeTrue();
+      TestBed.inject(SplitzService).paymentChanged.next(1);
+      await soon();
+      expect(show).not.toHaveBeenCalled();
+    });
+
+    it('never mixes two groups', async () => {
+      await open(null, '/group/7/2');
+      const other = http.expectOne(overviewOf(2));
+      await open(null);
+      expect(other.cancelled).toBeTrue();
+      expect(text('h1')).withContext('nothing of the other one').toBeUndefined();
+      http.expectOne(OVERVIEW).flush(group());
+      expect(text('h1')).toBe('Trip');
+      await harness.navigateByUrl('/group/7/2');
+      expect(text('h1')).toBeUndefined();
+      http.expectOne(overviewOf(2)).flush(group({ groupId: 2, name: 'Flat' }));
+      expect(text('h1')).toBe('Flat');
     });
   });
 
-  it('shows an expense name as text in the delete question', () => {
-    component.openDeleteExpenseModal(5, `<a href='x'>Dinner</a>`);
-    expect(component.confirmModalConfig.message).toContain('&#60;a href=&#39;x&#39;&#62;Dinner');
+  describe('tabs on a phone', () => {
+    const url = () => TestBed.inject(Router).url;
+    const visible = () => [...page().querySelectorAll('section')].filter(s => !s.classList.contains('max-lg:hidden')).map(s => s.getAttribute('aria-labelledby'));
+    const tab = async (label: string) => { press(label); await until(() => (refresh(), buttons(label)[0].ariaPressed === 'true')); };
+
+    it('are in the address, without a step in the history', async () => {
+      await open();
+      expect(visible()).toEqual(['expenses-title']);
+      const steps = history.length;
+      await tab('Spending');
+      expect([url(), visible()]).toEqual(['/group/7/1?tab=spending', ['spending-title']]);
+      await tab('Expenses');
+      expect([url(), visible()]).toEqual(['/group/7/1', ['expenses-title']]);
+      expect(history.length).toBe(steps);
+    });
+
+    it('open from the address, and stay open when the group is loaded again', async () => {
+      await open(group(), '/group/7/1?tab=balances');
+      expect(visible()).toEqual(['balances-title']);
+      TestBed.inject(SplitzService).paymentChanged.next(1);
+      await reloaded();
+      expect(visible()).toEqual(['balances-title']);
+    });
+
+    it('unknown: expenses', async () => {
+      await open(group(), '/group/7/1?tab=chart');
+      expect(visible()).toEqual(['expenses-title']);
+    });
   });
 
-  // An expense that cannot be saved (e.g. offline) must keep the form
-  describe('saving an expense', () => {
-    const url = `${environment.apiBaseUrl}${environment.endpoints.EXPENSE}`;
-    let http: HttpTestingController;
-    let show: jasmine.Spy;
-    const refresh = () => {
-      fixture.componentRef.changeDetectorRef.markForCheck();
-      fixture.detectChanges();
-    };
-    const modal = () => fixture.debugElement.query(By.directive(ExpenseModalComponent))?.componentInstance as ExpenseModalComponent;
-    const saveButton = () => fixture.nativeElement.querySelector('app-expense-modal button[form]') as HTMLButtonElement;
+  // The bottom bar is not on this page: the arrow must always lead somewhere in the app
+  for (const [name, from, extras, expected] of [
+    ['a link', '/recent-activity', {}, '/recent-activity'],
+    ['an address that replaced the one before', '/recent-activity', { replaceUrl: true }, '/all-groups'],
+    ['the first page', null, {}, '/all-groups']
+  ] as const) {
+    it(`goes back to ${expected} when the group was opened by ${name}, also after changing the tab`, async () => {
+      const router = TestBed.inject(Router);
+      if (from) await router.navigateByUrl(from);
+      await router.navigateByUrl('/group/7/1', extras);
+      router.initialNavigation(); // listens to Back
+      http.match(OVERVIEW).filter(r => !r.cancelled).forEach(r => r.flush(group()));
+      refresh();
+      press('Balances');
+      await until(() => router.url === '/group/7/1?tab=balances');
+      http.match(OVERVIEW);
+      press('Back');
+      await until(() => router.url === expected);
+      http.match(OVERVIEW);
+    });
+  }
+
+  describe('adding an expense', () => {
+    const SAVE = api(environment.endpoints.EXPENSE);
+    const form = () => dialog(ExpenseModalComponent);
+    const saveButton = () => page().querySelector('app-expense-modal button[form]') as HTMLButtonElement;
+    const submit = () => { saveButton().click(); refresh(); };
 
     beforeEach(async () => {
-      http = TestBed.inject(HttpTestingController);
-      show = spyOn(TestBed.inject(SplitzService), 'show');
-      showGroup();
-      component.openExpenseModal();
-      await until(() => (refresh(), !!modal())); // loaded when it is opened
-      modal().description = 'Dinner';
-      modal().amount = 100;
-      modal().paidBy = 7;
-      modal().splitMembers.forEach(m => (m.isSelected = true));
+      TestBed.inject(DashboardStore).load();
+      http.expectOne(api(environment.endpoints.DASHBOARD)).flush({});
+      await open();
+      press('Add expense');
+      await opened(ExpenseModalComponent);
+      Object.assign(form(), { description: 'Dinner', amount: 100, paidBy: 7 });
+      form().splitMembers.forEach(m => (m.isSelected = true));
       refresh();
     });
 
-    it('offline: shows the error and keeps what was typed', () => {
-      spyOnProperty(navigator, 'onLine').and.returnValue(false);
-      saveButton().click();
+    it('sends it once, closes, and loads the group and the sidebar once', async () => {
+      submit();
+      expect(saveButton().disabled).toBeTrue();
+      submit();
+      http.expectOne(SAVE).flush({});
       refresh();
-      http.expectOne(url).error(new ProgressEvent('error'));
-      refresh();
+      expect(form()).toBeUndefined();
+      expect(show.calls.allArgs()).toEqual([['Expense added', 'success']]);
+      http.expectOne(api(environment.endpoints.DASHBOARD)).flush({});
+      await reloaded(group({ expenses: [expense(1), expense(2)], debts: [debt(7, 8, 150)] }));
+      expect(text('ul')).toContain('Expense 1');
+      expect(text()).toContain('Expense 2');
+      expect(text('app-group-balances')).toContain('₹150.00');
+      expect(text('app-group-spending')).toContain('₹200.00');
+    });
 
-      expect(fixture.nativeElement.querySelector('app-expense-modal [role=alert]').textContent).toBe('Could not add the expense. Please try again.');
+    it('offline: shows the error, keeps what was typed and can try again', async () => {
+      submit();
+      http.expectOne(SAVE).error(new ProgressEvent('error'));
+      refresh();
+      const error = () => page().querySelector('app-expense-modal [role=alert]')?.textContent;
+      expect(error()).toBe('Could not add the expense. Please try again.');
       expect(show).not.toHaveBeenCalled();
-      expect(modal().description).toBe('Dinner');
-      expect(modal().amount).toBe(100);
-      expect(saveButton().disabled).withContext('can try again').toBeFalse();
+      expect([form().description, form().amount, saveButton().disabled]).toEqual(['Dinner', 100, false]);
+      submit();
+      expect(error()).withContext('while trying again').toBeUndefined();
+      http.expectOne(SAVE).error(new ProgressEvent('error'));
+      form().close.emit();
+      refresh();
+      press('Add expense');
+      await opened(ExpenseModalComponent);
+      expect(error()).withContext('in a new form').toBeUndefined();
     });
 
     it('cannot be closed while saving, so the answer never reaches another form', async () => {
       const close = async () => {
-        const backdrop = fixture.nativeElement.querySelector('app-expense-modal dialog') as HTMLDialogElement;
-        const x = backdrop.querySelector('button')!;
-        [x, backdrop].forEach(e => e.click());
-        await new Promise(resolve => setTimeout(resolve, 20)); // the browser reports the closing a moment later
+        const backdrop = page().querySelector('app-expense-modal dialog') as HTMLDialogElement;
+        [backdrop.querySelector('button')!, backdrop].forEach(e => e.click());
+        await soon(); // the browser reports the closing a moment later
         refresh();
       };
-      saveButton().click();
+      submit();
+      await close();
+      expect(form()?.description).toBe('Dinner');
+      http.expectOne(SAVE).error(new ProgressEvent('error'));
       refresh();
       await close();
-      expect(modal()?.description).toBe('Dinner');
-
-      http.expectOne(url).error(new ProgressEvent('error'));
-      refresh();
-      await close();
-      expect(modal()).toBeUndefined();
-    });
-
-    it('sends it once when the button is pressed twice, and closes when it is saved', () => {
-      saveButton().click();
-      refresh();
-      expect(saveButton().disabled).toBeTrue();
-      saveButton().click();
-      http.expectOne(url).flush({});
-      refresh();
-
-      expect(show.calls.allArgs()).toEqual([['Expense added', 'success']]);
-      expect(modal()).toBeUndefined();
+      expect(form()).toBeUndefined();
     });
   });
 
-  it('saves an edited expense once', async () => {
-    const http = TestBed.inject(HttpTestingController);
-    const api = `${environment.apiBaseUrl}${environment.endpoints.GET_EXPENSE_DETAILS}`;
-    spyOn(TestBed.inject(SplitzService), 'show');
-    showGroup();
-    component.openEditExpenseModal(5);
-    const form = () => fixture.debugElement.query(By.directive(ExpenseModalComponent))?.componentInstance as ExpenseModalComponent;
-    await until(() => (fixture.componentRef.changeDetectorRef.markForCheck(), fixture.detectChanges(), !!form()));
-    http.expectOne(`${api}/5`).flush({ success: true, data: {
-      expenseId: 5, name: 'Dinner', amount: 100, category: 1, paidBy: { userId: 8 }, payments: [{ userId: 8, amount: 100 }],
-      splits: [{ userId: 7, amount: 50 }, { userId: 8, amount: 50 }]
-    } });
+  describe('an expense', () => {
+    const DETAILS = api(`${environment.endpoints.GET_EXPENSE_DETAILS}/2`);
+    const three = () => group({ expenses: [expense(1), expense(2, { payerCount: 3 }), expense(3)] });
+    const details = { expenseId: 2, name: 'Dinner', amount: 100, category: 1, paidBy: { userId: 8, userName: 'Bob' }, splits: [{ userId: 7, userName: 'Me', amount: 50 }, { userId: 8, userName: 'Bob', amount: 50 }] };
+    const show2 = async (answer = three()) => {
+      await open(answer);
+      page().querySelector<HTMLElement>('[data-expense="2"]')!.click();
+      await opened(ExpenseDetailsComponent);
+      http.expectOne(DETAILS).flush({ data: details });
+      refresh();
+    };
+    const focused = async () => { await soon(); refresh(); return (document.activeElement as HTMLElement).dataset['expense'] ?? document.activeElement!.tagName; };
 
-    expectSavedOnce(fixture, http, 'app-expense-modal', `${environment.apiBaseUrl}${environment.endpoints.UPDATE_EXPENSE}`,
-      'Save changes', () => (form().amount = 120));
-  });
-
-  // #262
-  describe('settling up', () => {
-    const overview = `${environment.apiBaseUrl}${environment.endpoints.GROUP}/1`;
-    const settleUrl = `${environment.apiBaseUrl}${environment.endpoints.SETTLEUP}`;
-    const line = (fromUserId: number, toUserId: number, amount: number) =>
-      ({ fromUserId, fromName: `P${fromUserId}`, toUserId, toName: `P${toUserId}`, amount });
-    const button = (label: string) => ([...fixture.nativeElement.querySelectorAll('button')] as HTMLButtonElement[])
-      .find(b => b.textContent!.trim() === label)!;
-    const field = () => fixture.nativeElement.querySelector('#settle-amount') as HTMLInputElement;
-    let http: HttpTestingController;
-
-    beforeEach(() => {
-      http = TestBed.inject(HttpTestingController);
-      showGroup();
-      component.groupData!.balance = 100;
-      component.balanceSummary = [{ userId: 7, name: 'Me', balance: -100 }, { userId: 8, name: 'Bob', balance: 100 }];
-      text();
+    it('opens its details, and closing gives the focus back to its row', async () => {
+      await show2();
+      expect(text('app-expense-details h3')).toBe('Dinner');
+      press('Close');
+      expect(await focused()).toBe('2');
+      expect(dialog(ExpenseDetailsComponent)).toBeUndefined();
     });
 
-    for (const [name, debts, title] of [
-      ['what you owe', [line(9, 10, 5), line(9, 7, 6), line(7, 8, 4)], 'You pay P8, in Trip'],
-      ['what you are owed', [line(9, 10, 5), line(9, 7, 6)], 'P9 paid you, in Trip'],
-      ['a debt between others', [line(9, 10, 5)], 'P9 paid P10, in Trip'],
-      ['the people selects with an older API', [], 'You pay Bob, in Trip'],
+    it('says how many paid', async () => {
+      await open(three());
+      expect(text('[data-expense="2"]')).toContain('Bob +2 paid ₹100.00');
+    });
+
+    it("the group's name in the details only closes them", async () => {
+      await show2();
+      const { url } = TestBed.inject(Router);
+      press('Trip');
+      expect(await focused()).toBe('2');
+      expect(TestBed.inject(Router).url).toBe(url);
+    });
+
+    it('edit: opens without another request for the group, and one reload follows', async () => {
+      await show2();
+      press('Edit expense');
+      await opened(ExpenseModalComponent);
+      expect(dialog(ExpenseModalComponent).members!.length).toBe(2);
+      http.expectOne(DETAILS).flush({ data: details });
+      dialog(ExpenseModalComponent).edit.emit({ expenseId: 2 });
+      http.expectOne(api(environment.endpoints.UPDATE_EXPENSE)).flush({});
+      http.expectOne(DETAILS).flush({ data: { ...details, amount: 700 } });
+      await reloaded(group({ expenses: [expense(1), expense(2, { amount: 700 }), expense(3)], debts: [debt(7, 8, 400)] }));
+      expect(text('app-expense-details')).toContain('₹700.00');
+      expect(text('[data-expense="2"]')).toContain('₹700.00');
+      expect(text('app-group-balances')).toContain('₹400.00');
+      expect(text('app-group-spending')).toContain('₹900.00');
+    });
+
+    for (const [name, before, after, next] of [
+      ['the next row', [1, 2, 3], [1, 3], '3'], ['the one above when it was the last', [1, 2], [1], '1'], ['the heading when it was the only one', [2], [], 'H1']
     ] as const) {
-      it(`opens with ${name}`, () => {
-        spyOn(TestBed.inject(SplitzService), 'getUserId').and.returnValue('7');
-        component.debts = [...debts];
-        text();
-        button('Settle Up').click();
-        expect(text()).toContain(title);
-        expect(fixture.nativeElement.querySelectorAll('app-settleup select').length).toBe(debts.length ? 0 : 2);
+      it(`delete: one reload follows, and the focus is on ${name}`, async () => {
+        await show2(group({ expenses: before.map(id => expense(id)) }));
+        press('Delete');
+        press('Delete expense');
+        http.expectOne(api(`${environment.endpoints.DELETE_EXPENSE}/2`)).flush({});
+        refresh();
+        expect(dialog(ExpenseDetailsComponent)).toBeUndefined();
+        await reloaded(group({ expenses: after.map(id => expense(id)), debts: [], userSummaries: [] }));
+        expect(page().querySelector('[data-expense="2"]')).toBeNull();
+        expect(await focused()).toBe(next);
+        if (after.length) expect(text('app-group-spending')).toContain(`Spent since the start₹${after.length}00.00`);
       });
     }
 
-    it('records a payment once, also when the answer is lost and it is saved again', () => {
-      component.openSettleModal();
-      text();
-      expectSavedOnce(fixture, http, 'app-settleup', settleUrl, 'Record payment', () => {
-        field().value = '60';
-        field().dispatchEvent(new Event('input'));
+    it('a payment is not a button', async () => {
+      await open(group({ settlements: [{ settlementId: 1, paidByUserId: 8, paidByName: 'Bob', paidToUserId: 7, paidToName: 'Me', amount: 5, createdAt: '2026-01-01T00:00:00' }] }));
+      const row = [...page().querySelectorAll('li[data-row]')].find(li => li.textContent!.includes('Bob paid you'))!;
+      expect(row.querySelector('button')).toBeNull();
+    });
+  });
+
+  describe('settling up', () => {
+    const SETTLE = api(environment.endpoints.SETTLEUP);
+    const title = () => text('app-settleup');
+
+    for (const [name, debts, button, expected] of [
+      ['what you owe', [debt(9, 7, 6), debt(7, 8, 4)], 'Settle up', 'You pay P8, in Trip'],
+      ['what you are owed', [debt(9, 10, 5), debt(9, 7, 6)], 'Got paid', 'P9 paid you, in Trip'],
+      ['a debt between others', [debt(9, 10, 5)], 'Record payment', 'P9 paid P10, in Trip'],
+      ['the people selects with an older API', undefined, 'Settle up', 'You pay Bob <b>, in Trip']
+    ] as const) {
+      it(`opens with ${name}`, async () => {
+        await open(group({ debts: debts && [...debts] }));
+        press(button);
+        await opened(SettleupComponent);
+        expect(title()).toContain(expected);
+        expect(page().querySelectorAll('app-settleup select').length).toBe(debts ? 0 : 2);
       });
+    }
+
+    it('from the bar at the bottom: opens the only debt, or the balances to choose one', async () => {
+      const bar = () => buttons('Settle up').find(b => b.closest('.fixed'));
+      await open();
+      bar()!.click();
+      await opened(SettleupComponent);
+      dialog(SettleupComponent).close.emit();
+      TestBed.inject(SplitzService).paymentChanged.next(1);
+      await reloaded(group({ debts: [debt(7, 8, 60), debt(7, 9, 40)] }));
+      bar()!.click();
+      await until(() => (refresh(), !bar()));
+      expect(dialog(SettleupComponent)).toBeUndefined();
+      expect(TestBed.inject(Router).url).toBe('/group/7/1?tab=balances');
     });
 
-    it('takes two clicks for a full debt, and reloads after it and after Undo', () => {
-      const show = spyOn(TestBed.inject(SplitzService), 'show');
-      component.debts = [line(7, 8, 100)];
-      text();
-      button('Settle Up').click();
-      text();
-      button('Record payment').click();
-      const request = http.expectOne(settleUrl);
+    it('records a payment once, also when the answer is lost and it is saved again', async () => {
+      await open();
+      press('Settle up');
+      await opened(SettleupComponent);
+      expectSavedOnce(harness.fixture, http, 'app-settleup', SETTLE, 'Record payment', () => {
+        const field = page().querySelector('#settle-amount') as HTMLInputElement;
+        field.value = '60';
+        field.dispatchEvent(new Event('input'));
+      });
+      await soon();
+    });
+
+    it('loads the group once after the payment, and once after Undo', async () => {
+      await open();
+      press('Settle up');
+      await opened(SettleupComponent);
+      press('Record payment');
+      const request = http.expectOne(SETTLE);
       expect(request.request.body).toEqual({ groupId: 1, paidByUserId: 7, paidToUserId: 8, amount: 100 });
       request.flush({ success: true, settlementId: 55 });
-      http.expectOne(overview);
-      text();
-      expect(component.showSettleModal).toBeFalse();
+      refresh();
+      expect(dialog(SettleupComponent)).toBeUndefined();
+      await reloaded(group({ debts: [], userSummaries: [] }));
+      expect(text()).toContain('Nobody owes anything in this group.');
 
-      show.calls.mostRecent().args[3]!.run();
-      http.expectNone(overview);
-      http.expectOne(`${environment.apiBaseUrl}/api/Settleup/55`).flush({ success: true });
-      http.expectOne(overview);
+      show.calls.mostRecent().args[3].run();
+      http.expectOne(api('/api/Settleup/55')).flush({ success: true });
+      await reloaded();
+      expect(text()).toContain('You pay P8');
     });
 
-    it('does not reload for a payment in another group, or after leaving the page', () => {
-      const { paymentChanged } = TestBed.inject(SplitzService);
-      paymentChanged.next(2);
-      fixture.destroy();
-      paymentChanged.next(1);
-      expect(http.match(overview).length).toBe(0);
+    it('does not load for a payment in another group', async () => {
+      await open();
+      TestBed.inject(SplitzService).paymentChanged.next(2);
+      await soon();
     });
   });
 
-  it('offline: a failed edit keeps the form open', () => {
-    const http = TestBed.inject(HttpTestingController);
-    const show = spyOn(TestBed.inject(SplitzService), 'show');
-    component.showExpenseModal = true;
-    component.handleExpenseEdit({ expenseId: 5 });
-    component.handleExpenseEdit({ expenseId: 5 }); // a double click
-    http.expectOne(r => r.method === 'PUT').error(new ProgressEvent('error'));
-    expect(component.saveError).toBe('Could not save the changes. Please try again.');
-    expect(component.showExpenseModal).toBeTrue();
+  describe('the members dialog', () => {
+    beforeEach(async () => {
+      await open();
+      press('2 members');
+      await opened(MembersDialogComponent);
+      http.match(r => r.url.includes('invite-link'));
+    });
 
-    component.handleExpenseEdit({ expenseId: 5 });
-    expect(component.saveError).withContext('while trying again').toBe('');
-    fixture.destroy(); // e.g. the browser's Back
-    http.expectOne(r => r.method === 'PUT').error(new ProgressEvent('error'));
-    expect(show).toHaveBeenCalledOnceWith('Could not save the changes. Please try again.', 'error');
+    it('gets the whole overview', () => {
+      expect(dialog(MembersDialogComponent).overview.expenses!.length).toBe(1);
+      expect(dialog(MembersDialogComponent).currentUserId).toBe(7);
+    });
+
+    it('stays open while the group is loaded once after adding someone', async () => {
+      TestBed.inject(SplitzService).onAddMemeber({ groupId: 1, userEmails: ['c@x.in'] }).subscribe(() => dialog(MembersDialogComponent).changed.emit());
+      http.expectOne(r => r.url.includes(environment.endpoints.ADDUSERTOGROUP)).flush({});
+      await reloaded(group({ membersCount: 3, members: [...group().members, { memberId: 9, memberName: 'Cara', memberEmail: '' }] }));
+      expect(text('app-members-dialog')).toContain('Cara');
+      expect(buttons('3 members').length).toBe(1);
+    });
+
+    it('does not ask for a group that was just left, while the next page is loaded', async () => {
+      TestBed.inject(SplitzService).leaveGroup(1).subscribe();
+      http.expectOne(api('/api/Group/1/leave')).flush({});
+      await soon();
+      http.expectNone(OVERVIEW);
+    });
+
+    it('"See balances" closes it and opens the balances', async () => {
+      const { showBalances, close } = dialog(MembersDialogComponent);
+      showBalances.emit();
+      close.emit();
+      refresh();
+      expect(dialog(MembersDialogComponent)).toBeUndefined();
+      await until(() => TestBed.inject(Router).url === '/group/7/1?tab=balances');
+    });
   });
+
+  for (const width of [360, 412, 1023, 1024, 1299, 1300, 1920]) {
+    it(`fits ${width}px, with long names and large amounts`, async () => {
+      const long = 'Venkatanarasimharajuvaripeta'.repeat(2);
+      await open(group({
+        name: long, debts: [{ ...debt(7, 8, 999999999.99), toName: long }], userSummaries: [{ userId: 7, name: 'Me', balance: -999999999.99 }],
+        expenses: [expense(1, { name: long, paidBy: long, amount: 999999999.99, yourShare: 999999999.99 })]
+      }));
+      const copy = renderAtWidth(page(), width);
+      try {
+        const box = (selector: string) => copy.querySelector(selector)!.getBoundingClientRect();
+        expect(copy.documentElement.scrollWidth).withContext('no sideways scrolling').toBeLessThanOrEqual(width);
+        const [expenses, balances, spending] = ['expenses', 'balances', 'spending'].map(id => box(`[aria-labelledby=${id}-title]`));
+        if (width < 1024) expect([balances.width, spending.width]).toEqual([0, 0]);
+        else {
+          expect(balances.left).toBeGreaterThan(expenses.right);
+          expect(balances.top).toBe(expenses.top);
+          if (width < 1300) expect(spending.top).withContext('below').toBeGreaterThanOrEqual(balances.bottom);
+          else expect(spending.left).withContext('next to it').toBeGreaterThan(balances.right);
+        }
+        for (const line of copy.querySelectorAll('.\\@container p')) expect(line.scrollWidth).withContext('balance').toBeLessThanOrEqual(line.clientWidth);
+      } finally {
+        copy.defaultView!.frameElement!.remove();
+      }
+    });
+  }
 });
