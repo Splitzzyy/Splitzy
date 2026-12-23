@@ -2,13 +2,11 @@ import { HttpClient, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { RouteReuseStrategy, Router, provideRouter } from '@angular/router';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { By } from '@angular/platform-browser';
 import { asyncScheduler } from 'rxjs';
 import { environment } from '../environments/environment';
 import { AppComponent } from './app.component';
 import { appConfig } from './app.config';
 import { PageReuseStrategy } from './app.routes';
-import { DashboardComponent } from './splitz/dashboard/dashboard.component';
 import { SplitzService } from './splitz/services/splitz.service';
 import { sentRequests, until } from './testing/http-testing';
 
@@ -303,18 +301,19 @@ describe('when the server does not answer', () => {
       expect(unavailable()).toBeFalse();
     });
 
-    it('Home, when the people of a group can\'t be loaded for the form', async () => {
+    it('Home, when the activity and the people of a group for the form can\'t be loaded', async () => {
       await go('/dashboard');
       dashboard();
+      http.expectOne(r => r.url === API + environment.endpoints.RECENT).flush(null, DOWN);
       await settled();
-      const show = spyOn(TestBed.inject(SplitzService), 'show');
-      TestBed.inject(SplitzService).onFetchGroupData(1).subscribe({ error: () => { } });
-      http.expectOne(group(1)).flush(null, DOWN);
-      fixture.debugElement.query(By.directive(DashboardComponent)).componentInstance.openAddExpenseModal(1);
+      expect(unavailable()).toBeFalse();
+      expect(page().querySelector('main')!.textContent).toContain("Couldn't load activity");
+      page().querySelector<HTMLElement>('app-dashboard .btn-main')!.click();
+      await until(() => (fixture.detectChanges(), !!page().querySelector('app-expense-modal')), 3000);
       http.expectOne(group(1)).flush(null, DOWN);
       await settled();
       expect(unavailable()).toBeFalse();
-      expect(show).toHaveBeenCalledOnceWith('Could not load the group. Please try again.', 'error');
+      expect(page().querySelector('app-expense-modal [role=alert]')).not.toBeNull();
     });
 
     it('the next page: the one before it cancels its request when it is left', async () => {

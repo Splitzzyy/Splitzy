@@ -1,5 +1,5 @@
 import { ExpenseCategory } from '../splitz/splitz.model';
-import { groupLook } from './group-look';
+import { groupBalance, groupLook } from './group-look';
 import { LOOKS } from './tile.component';
 
 describe('groupLook', () => {
@@ -24,4 +24,9 @@ describe('groupLook', () => {
     expect(groupLook('Trip home by car')).toBe(LOOKS[Travel]);
     expect(groupLook('House food')).toBe(LOOKS[Housing]);
   });
+});
+
+it('groupBalance says what a balance means', () => {
+  expect([5950, -2180.5, 0].map(groupBalance)).toEqual([
+    { balance: 'You get ₹5,950.00', color: 'text-get' }, { balance: 'You owe ₹2,180.50', color: 'text-owe' }, { balance: 'Settled', color: 'text-mute' }]);
 });

@@ -1,197 +1,154 @@
-import { Component, OnDestroy, OnInit, effect, inject } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { Router, RouterModule } from '@angular/router';
-import { finalize } from 'rxjs';
+import { Component, DestroyRef, ElementRef, Injector, OnInit, ViewChild, afterNextRender, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router, RouterLink } from '@angular/router';
+import { Subscription, takeUntil } from 'rxjs';
+
+import { MainLayoutComponent } from '../../layout/main-layout/main-layout.component';
+import { AvatarComponent } from '../../shared/avatar.component';
+import { groupBalance, groupLook } from '../../shared/group-look';
+import { IconComponent } from '../../shared/icon.component';
+import { IconName } from '../../shared/icons';
+import { MoneyPipe } from '../../shared/money.pipe';
+import { StartWithGroupComponent } from '../../shared/start-with-group.component';
+import { TileComponent } from '../../shared/tile.component';
+import { ExpenseDetailsComponent } from '../expense-details/expense-details.component';
+import { ExpenseDetailsStore } from '../expense-details/expense-details.store';
+import { ActivityRowComponent } from '../recentactivity/activity-row.component';
+import { ActivityRow, activityRows } from '../recentactivity/activity-rows';
 import { DashboardStore } from '../services/dashboard.store';
 import { SplitzService } from '../services/splitz.service';
-import { ExpenseModalComponent } from './expense-modal/expense-modal.component';
-import { GroupModalComponent } from './group-modal/group-modal.component';
-import { LoaderComponent } from '../loader/loader.component';
-import { MobileDashboardComponent } from '../mobile-dashboard/mobile-dashboard.component';
-import { DialogComponent } from '../../shared/dialog.component';
-import { OwedFrom, ReminderRequest } from '../splitz.model';
+import { Debt, PersonAmount } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
+import { SettleupComponent } from './settleup/settleup.component';
 
-export interface Group {
-  groupId: number;
-  groupName: string;
-  netBalance: number;
-}
+const LATEST = 4;
+const people = (count: number, word: string) => !count ? 'All settled' : `${word} ${count} ${count === 1 ? 'person' : 'people'}`;
 
+/** Home: what the signed-in person owes and is owed, with whom, what happened last, and on a phone the groups. */
 @Component({
   selector: 'app-dashboard',
-  imports: [
-    CommonModule,
-    RouterModule,
-    DialogComponent,
-    ExpenseModalComponent,
-    GroupModalComponent,
-    LoaderComponent,
-    MobileDashboardComponent
-  ],
-  templateUrl: './dashboard.component.html',
-  styleUrl: './dashboard.component.css'
+  imports: [ActivityRowComponent, AvatarComponent, ExpenseDetailsComponent, IconComponent, MoneyPipe, RouterLink, SettleupComponent, StartWithGroupComponent, TileComponent],
+  providers: [ExpenseDetailsStore],
+  templateUrl: './dashboard.component.html'
 })
-export class DashboardComponent implements OnInit, OnDestroy {
-
-  public userName: string = '';
-  public totalBalance: number = 0;
-  public youOwe: number = 0;
-  public youAreOwed: number = 0;
-  public oweTo: any[] = [];
-  public owedFrom: OwedFrom[] = [];
-  public groups: Group[] = [];
-  public userId: number | null = null;
-  public showExpenseModal: boolean = false;
-  public savingExpense: boolean = false;
-  public selectedGroupId: number | null = null;
-  public selectedGroupMembers: any[] = [];
-  public showGroupModal: boolean = false;
-  public showLoader: boolean = true;
-  public userEmail: string = '';
-  addOrEdit: 'Add' | 'Edit' | null = null;
+export class DashboardComponent implements OnInit {
   readonly store = inject(DashboardStore);
+  /** Opens the forms for an expense and a group */
+  readonly frame = inject(MainLayoutComponent);
+  private readonly splitzService = inject(SplitzService);
+  private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
 
-  constructor(
-    private router: Router,
-    private splitzService: SplitzService,
-  ) {
-    effect(() => {
-      const data = this.store.data();
-      this.showLoader = !data;
-      if (!data) return;
-      this.userName = data.userName;
-      this.totalBalance = data.totalBalance;
-      this.youOwe = data.youOwe;
-      this.youAreOwed = data.youAreOwed;
-      this.oweTo = data.oweTo;
-      this.owedFrom = data.owedFrom;
-      this.groups = data.groupWiseSummary;
-      this.userId = data.userId;
-    });
+  /** Null until they are loaded */
+  readonly groups = computed(() => this.store.data() && (this.store.data()!.groupWiseSummary ?? []).map(group =>
+    ({ ...group, look: groupLook(group.groupName), ...groupBalance(group.netBalance) })));
+  /** Whom the person owes first, then by amount */
+  readonly people = computed(() => {
+    const byAmount = (list: PersonAmount[] | undefined, owe: boolean) =>
+      [...list ?? []].sort((a, b) => b.amount - a.amount).map(person => ({ ...person, owe }));
+    return [...byAmount(this.store.data()?.oweTo, true), ...byAmount(this.store.data()?.owedFrom, false)];
+  });
+  /** Not when debts in different groups cancel out: those are still to be paid. */
+  readonly settled = computed(() => !this.people().length && !this.groups()?.some(group => group.netBalance));
+  readonly cards = computed((): { label: string; icon: IconName; amount: number; note: string; look: string }[] => {
+    const { totalBalance = 0, youOwe = 0, youAreOwed = 0, oweTo, owedFrom } = this.store.data() ?? {};
+    return [
+      {
+        label: totalBalance > 0 ? "Overall, you're owed" : totalBalance < 0 ? 'Overall, you owe' : this.settled() ? "You're all settled" : "Overall, you're even",
+        icon: 'wallet', amount: Math.abs(totalBalance), note: 'Across all your groups', look: 'bg-hero text-on-hero'
+      },
+      { label: 'You owe', icon: 'arrow-up', amount: youOwe, note: people(oweTo?.length ?? 0, 'to'), look: 'bg-owe-bg text-owe' },
+      { label: "You're owed", icon: 'arrow-down', amount: youAreOwed, note: people(owedFrom?.length ?? 0, 'by'), look: 'bg-get-bg text-get' }
+    ];
+  });
+
+  /** What the open settle-up form was opened with */
+  readonly settling = signal<Debt[] | null>(null);
+  readonly reminders = signal<Record<number, 'sending' | 'sent' | undefined>>({});
+
+  /** The newest activity, null until the first answer */
+  readonly latest = signal<ActivityRow[] | null>(null);
+  readonly latestFailed = signal(false);
+  private latestRequest?: Subscription;
+  /** The row whose expense is open */
+  readonly opened = signal<ActivityRow | null>(null);
+  private opener?: HTMLElement;
+  @ViewChild('latestTitle') private latestTitle?: ElementRef<HTMLElement>;
+
+  /** Read each time: known before the balances are, and a new name shows at once. */
+  get firstName(): string | undefined {
+    return localStorage.getItem('userName')?.trim().split(/\s+/)[0];
+  }
+
+  constructor() {
+    const { changed$, paymentChanged, session$ } = this.splitzService;
+    changed$.pipe(takeUntil(session$), takeUntilDestroyed()).subscribe(() => this.loadLatest());
+    paymentChanged.pipe(takeUntil(session$), takeUntilDestroyed()).subscribe(() => this.refresh());
   }
 
   ngOnInit(): void {
-    this.userEmail = localStorage.getItem('userEmail') ?? '';
     this.store.load();
+    this.loadLatest();
   }
 
-  openAddExpenseModal(groupId: number): void {
-    this.selectedGroupId = groupId;
-    this.addOrEdit = 'Add';
-    this.splitzService.onFetchGroupData(groupId).subscribe({
-      next: (data: any) => {
-        this.selectedGroupMembers = data.members || [];
-        this.showExpenseModal = true;
-      },
-      error: (error: any) => this.splitzService.show(apiErrorMessage(error, 'Could not load the group. Please try again.'), 'error')
-    });
+  /** Something may have changed. After a change sent from here, this joins the requests that are running. */
+  refresh(): void {
+    this.store.load();
+    if (this.latestRequest!.closed) this.loadLatest();
   }
 
-  closeExpenseModal(): void {
-    this.showExpenseModal = false;
-    this.selectedGroupId = null;
-    this.addOrEdit = null;
-    this.selectedGroupMembers = [];
+  loadLatest(): void {
+    this.latestRequest?.unsubscribe();
+    this.latestFailed.set(false);
+    this.latestRequest = this.splitzService.getRecentActivity(false, LATEST)
+      .pipe(takeUntil(this.splitzService.session$), takeUntilDestroyed(this.injector.get(DestroyRef))).subscribe({
+        next: items => this.latest.set(activityRows((items ?? []).slice(0, LATEST))),
+        error: () => this.latestFailed.set(true)
+      });
   }
 
-  onExpenseSaved(expense: any): void {
-    if (this.savingExpense) return; // a double click, before the button is disabled
-    this.savingExpense = true;
-    this.splitzService.onSaveExpense(expense).pipe(finalize(() => this.savingExpense = false)).subscribe({
-      next: (response: any) => {
-        this.closeExpenseModal();
-        this.splitzService.show('Expense Added Successfully!', 'success');
-      },
-      error: (error: any) => {
-        console.error('Error saving expense:', error);
-        this.splitzService.show(apiErrorMessage(error, 'Failed to add expense. Please try again.'), 'error')
-      }
-    });
+  open(row: ActivityRow, opener: HTMLElement): void {
+    this.opener = opener;
+    this.opened.set(row);
   }
 
-  openCreateGroupModal(): void {
-    this.showGroupModal = true;
+  /** `gone`: this expense was deleted. Its rows go at once, the new list is on its way. */
+  closeExpense(gone?: number): void {
+    if (gone) this.latest.update(rows => rows!.filter(row => row.expenseId !== gone));
+    this.opened.set(null);
+    afterNextRender(() => (this.opener?.isConnected ? this.opener : this.latestTitle?.nativeElement)?.focus(), { injector: this.injector });
   }
 
-  closeGroupModal(): void {
-    this.showGroupModal = false;
-  }
-
-  navigateToAllGroups(): void {
-    this.router.navigate(['/all-groups']);
-  }
-
-  sendReminder( owedUserId: number, amount: number) {
-    this.splitzService.show('Sending reminder...', 'info');
-    const currentUserId = Number(this.userId);
-
-    const reminderRequest: ReminderRequest = {
-      owedUserId: owedUserId,
-      owedToUserId: currentUserId,
-      amount: amount,
-    };
-
-    this.splitzService.sendReminder(reminderRequest).subscribe({
-      next: (response) => {
-        if (response.success) {
-          this.splitzService.show(
-            `Reminder sent successfully! Amount: ₹${response.amount}`,
-            'success',
-          );
-        } else {
-          this.splitzService.show(
-            response.message || 'Failed to send reminder',
-            'error',
-          );
-        }
-      },
-      error: (error) => {
-        console.error('Error sending reminder:', error);
-        this.splitzService.show(
-          apiErrorMessage(error, 'Failed to send reminder. Please try again.'),
-          'error',
-        );
-      },
-    });
-  }
-
-  getCurrentDate(): string {
-    return new Date().toLocaleDateString('en-IN', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric'
-    });
-  }
-
-  getInitials(name: string): string {
-    return name
-      .split(' ')
-      .map(word => word.charAt(0).toUpperCase())
-      .join('')
-      .substring(0, 2);
-  }
-
-  getGroupStatus(netBalance: number): string {
-    if (netBalance > 0) {
-      return 'You are owed';
-    } else if (netBalance < 0) {
-      return 'You owe';
-    } else {
-      return 'Settled up';
+  settle({ id, name, groups }: PersonAmount): void {
+    const { userId, userName, groupWiseSummary } = this.store.data()!;
+    if (groups?.length) {
+      const [me, person] = [{ id: userId, name: userName }, { id, name }];
+      this.settling.set([...groups].sort((a, b) => a.amount - b.amount).map(({ groupId, groupName, amount }) => ({
+        groupId, groupName, amount: Math.abs(amount), from: amount < 0 ? me : person, to: amount < 0 ? person : me
+      })));
+      return;
     }
+    // An older API doesn't say in which group. The debt can only be in one where the person owes something.
+    const owing = groupWiseSummary?.filter(group => group.netBalance < 0) ?? [];
+    this.router.navigate(owing.length === 1 ? ['/group', userId, owing[0].groupId] : ['/all-groups']);
   }
 
-  trackByPersonName(index: number, person: any): string {
-    return person.name;
-  }
-
-  trackByGroupId(index: number, group: any): string {
-    return group.groupId;
-  }
-
-  ngOnDestroy(): void {
-    console.clear();
+  remind({ id, name, amount }: PersonAmount): void {
+    if (this.reminders()[id]) return;
+    const set = (state?: 'sending' | 'sent') => this.reminders.update(all => ({ ...all, [id]: state }));
+    const refused = (message: string) => {
+      set();
+      this.splitzService.show(message, 'error', 5000);
+    };
+    const fallback = "The reminder wasn't sent. Please try again.";
+    set('sending');
+    this.splitzService.sendReminder({ owedUserId: id, owedToUserId: this.store.data()!.userId, amount }).subscribe({
+      next: answer => {
+        if (!answer?.success) return refused(answer?.message || fallback);
+        set('sent');
+        this.splitzService.show(`Reminder sent to ${name}`, 'success');
+      },
+      error: error => refused(apiErrorMessage(error, fallback))
+    });
   }
 }

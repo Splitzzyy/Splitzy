@@ -63,15 +63,7 @@
   </div>
   }
   } @else {
-  <div class="flex max-w-[560px] flex-col gap-5">
-    <div class="rounded-card border border-line bg-card p-6">
-      <h2 class="text-[28px] leading-tight font-bold tracking-[-.03em]">Start with a group</h2>
-      <p class="mt-3 text-mute">Make one for a trip, a flat or a regular lunch. Add what people paid, and Splitzy works out who owes whom.</p>
-    </div>
-    <button type="button" class="btn btn-main" (click)="creating.set(true)">
-      <app-icon name="plus" [size]="18" [stroke]="2.4" />Create a group</button>
-    <p class="text-mute">Has someone already made one? Open the invite link they sent you.</p>
-  </div>
+  <app-start-with-group class="max-w-[560px]" (create)="creating.set(true)" />
   }
   } @else if (store.failed()) {
   <div role="alert" class="flex flex-col items-center gap-3 rounded-card border border-line bg-card px-6 py-7 text-center">

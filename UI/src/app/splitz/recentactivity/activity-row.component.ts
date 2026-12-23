@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
+import { booleanAttribute, ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
 import { IconComponent } from '../../shared/icon.component';
 import { MoneyPipe } from '../../shared/money.pipe';
 import { TileComponent } from '../../shared/tile.component';
@@ -25,8 +25,8 @@ import { ActivityRow } from './activity-rows';
       <app-tile [category]="row.category" [icon]="row.icon" />
       <span class="min-w-0 flex-1">
         <span class="line-clamp-3 font-semibold wrap-anywhere">{{ row.text }}</span>
-        @if (row.groupName) {
-        <span class="line-clamp-2 text-sm text-mute wrap-anywhere">@if (row.paid) {<span class="hidden lg:inline">{{ row.paid }}, </span>}{{ row.groupName }}</span>
+        @if (row.groupName || showDay) {
+        <span class="line-clamp-2 text-sm text-mute wrap-anywhere">@if (showDay) {{{ row.day }}{{ row.groupName && ', ' }}} @else if (row.paid) {<span class="hidden lg:inline">{{ row.paid }}, </span>}{{ row.groupName }}</span>
         }
       </span>
       @if (row.amount) {
@@ -44,6 +44,8 @@ export class ActivityRowComponent {
   @Input({ required: true }) row!: ActivityRow;
   /** Its expense is shown next to the list */
   @Input() current = false;
+  /** For a list without days as headings: the day instead of who paid */
+  @Input({ transform: booleanAttribute }) showDay = false;
   /** The person wants to see row.expenseId; sends the button, to give the focus back later */
   @Output() open = new EventEmitter<HTMLElement>();
 }

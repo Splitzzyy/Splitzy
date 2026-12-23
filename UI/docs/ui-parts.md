@@ -85,6 +85,8 @@ Groups have no type, so their icon and colors come from the name, everywhere the
 <app-tile [look]="look(group.groupName)" />      <!-- readonly look = groupLook; from shared/group-look.ts -->
 ```
 
+`groupBalance(group.netBalance)` from the same file gives the words and the color: "You get ₹5,950.00", "You owe ₹2,180.50" or "Settled". `<app-start-with-group (create)="..." />` is what someone without a group sees.
+
 ## Person: `app-avatar`
 
 ```html
@@ -158,6 +160,8 @@ providers: [ExpenseDetailsStore],  // of the page: keeps what was opened until s
 ```
 
 It loads, edits and deletes by itself. Reload your own data on `changed$` as usual, there is no output for an edit. `group` is only needed with an older API; with its `members` Edit opens without a request. On the page of the group itself add `[onGroupPage]="true"`, so that the group's name closes the details instead of leading there.
+
+In a list without days as headings, `showDay` on the row shows the day before the group; Home does that, with `getRecentActivity(false, 4)`.
 
 `dayLabel(serverTime)` from `utils/day-label.util.ts` gives "Today", "Yesterday", "Sat 12 Dec" or "Sat 13 Dec 2025", in India's calendar. Don't use `new Date(...)` on a server time: it has no `Z`.
 ## When the server doesn't answer
