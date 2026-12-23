@@ -378,5 +378,23 @@ namespace spllitzy_dotnet_tests
 
             Assert.That(feed.Select(a => a.ExpenseName), Is.EqualTo(expected.Take(rows)));
         }
+
+        [TestCase(1500, "a payment of ₹1,500.00")]
+        [TestCase(1234567.5, "a payment of ₹12,34,567.50")]
+        public async Task RecentActivity_AfterAnUndo_ShowsTheRemovalInsteadOfThePayment(decimal amount, string text)
+        {
+            var (me, friend, _) = await SeedGroupAsync();
+            var trip = await AddGroupAsync("Trip", me, friend, amount);
+            await SettleAsync(friend, trip, friend, me, amount);
+            var settle = new SettleupController(_context);
+            TestHelper.SetCaller(settle, friend);
+            Assert.That(await settle.UndoSettleUp(_context.Settlements.Single().Id), Is.TypeOf<OkObjectResult>());
+
+            var row = (await RecentAsync()).Single();
+
+            Assert.That((row.Actor, row.Action, row.ExpenseName, row.GroupName, row.Impact.Type, row.Impact.Amount), Is.EqualTo(("Friend", "removed", text, "Trip", "info", amount)));
+            Assert.That((row.ExpenseId, row.SettlementId, row.PaidToName, row.Category, row.YourShare),
+                Is.EqualTo(((int?)null, (int?)null, (string?)null, (int?)null, (decimal?)null)));
+        }
     }
 }

@@ -82,8 +82,8 @@ namespace splitzy_dotnet.Controllers
             if (paymentsError != null)
                 return BadRequest(paymentsError);
 
-            if (!await TryApplyBalanceChangesAsync(dto.GroupId, Changes(payments, splits)))
-                return BadRequest(BalanceLimitError);
+            if (!await _context.TryApplyBalanceChangesAsync(dto.GroupId, Changes(payments, splits)))
+                return BadRequest(Helper.BalanceLimitError);
 
             var expense = new Expense
             {
@@ -159,11 +159,11 @@ namespace splitzy_dotnet.Controllers
             if (!memberIds.Contains(userId))
                 return Forbid();
 
-            if (await FormerMembersErrorAsync(expense, memberIds) is { } formerError)
+            if (await _context.FormerMembersErrorAsync("expense", Reversal(expense).Select(c => c.UserId), memberIds) is { } formerError)
                 return BadRequest(formerError);
 
-            if (!await TryApplyBalanceChangesAsync(expense.GroupId, Reversal(expense)))
-                return BadRequest(BalanceLimitError);
+            if (!await _context.TryApplyBalanceChangesAsync(expense.GroupId, Reversal(expense)))
+                return BadRequest(Helper.BalanceLimitError);
 
             _context.ExpensePayers.RemoveRange(expense.Payers);
             _context.ExpenseSplits.RemoveRange(expense.ExpenseSplits);
@@ -222,7 +222,7 @@ namespace splitzy_dotnet.Controllers
             if (!memberIds.Contains(userId))
                 return Forbid();
 
-            if (await FormerMembersErrorAsync(expense, memberIds) is { } formerError)
+            if (await _context.FormerMembersErrorAsync("expense", Reversal(expense).Select(c => c.UserId), memberIds) is { } formerError)
                 return BadRequest(formerError);
 
             if (dto.Payments == null && expense.Payers.Count > 1)
@@ -247,8 +247,8 @@ namespace splitzy_dotnet.Controllers
             if (paymentsError != null)
                 return BadRequest(paymentsError);
 
-            if (!await TryApplyBalanceChangesAsync(expense.GroupId, Reversal(expense).Concat(Changes(payments, splits))))
-                return BadRequest(BalanceLimitError);
+            if (!await _context.TryApplyBalanceChangesAsync(expense.GroupId, Reversal(expense).Concat(Changes(payments, splits))))
+                return BadRequest(Helper.BalanceLimitError);
 
             // Everyone involved before or after the change hears about it, including people taken off the expense
             var involved = expense.ExpenseSplits.Select(s => s.UserId)
@@ -484,41 +484,10 @@ namespace splitzy_dotnet.Controllers
             : !Enum.IsDefined(category) ? "Invalid category"
             : null;
 
-        private const string BalanceLimitError = "This would take a balance past 99,999,999.99";
-
         /// <summary>Balance changes an expense makes: every payer is owed what they paid, every share is owed by its user.</summary>
         private static IEnumerable<(int UserId, decimal Change)> Changes(
             IEnumerable<SplitDetailDto> payments, IEnumerable<SplitDetailDto> splits) =>
             payments.Select(p => (p.UserId, p.Amount)).Concat(splits.Select(s => (s.UserId, -s.Amount)));
-
-        /// <summary>
-        /// Applies the changes to the group's balances, loading every affected balance in one query. Returns false,
-        /// changing nothing, when a balance would go past what its column can store (a 500 from the database
-        /// otherwise). Call after locking the group, before changing anything else.
-        /// </summary>
-        private async Task<bool> TryApplyBalanceChangesAsync(int groupId, IEnumerable<(int UserId, decimal Change)> changes)
-        {
-            var totals = changes.GroupBy(c => c.UserId).ToDictionary(g => g.Key, g => g.Sum(c => c.Change));
-            var userIds = totals.Keys.ToList();
-            var balances = await _context.GroupBalances
-                .Where(b => b.GroupId == groupId && userIds.Contains(b.UserId))
-                .ToDictionaryAsync(b => b.UserId);
-
-            if (totals.Any(t => Math.Abs((balances.GetValueOrDefault(t.Key)?.NetBalance ?? 0) + t.Value) > Helper.MaxAmount))
-                return false;
-
-            foreach (var (userId, change) in totals)
-            {
-                if (!balances.TryGetValue(userId, out var balance))
-                {
-                    balance = new GroupBalance { GroupId = groupId, UserId = userId, NetBalance = 0 };
-                    _context.GroupBalances.Add(balance);
-                }
-                balance.NetBalance = Helper.Normalize(balance.NetBalance + change);
-            }
-
-            return true;
-        }
 
         /// <summary>
         /// Who paid the expense. An expense written by an API older than #187 (an old pod during a rolling deploy,
@@ -533,24 +502,6 @@ namespace splitzy_dotnet.Controllers
         private static IEnumerable<(int UserId, decimal Change)> Reversal(Expense expense) =>
             expense.ExpenseSplits.Select(s => (s.UserId, s.OwedAmount))
                 .Concat(PayersOf(expense).Select(p => (p.UserId, -p.PaidAmount)));
-
-        /// <summary>
-        /// People leave a group with a settled balance (#236). Changing or deleting an expense they were part of would
-        /// give them a balance again, in a group they can't open. Null when everyone involved is still a member.
-        /// </summary>
-        private async Task<string?> FormerMembersErrorAsync(Expense expense, HashSet<int> memberIds)
-        {
-            var former = Reversal(expense).Select(c => c.UserId).Where(id => !memberIds.Contains(id)).Distinct().ToList();
-            if (former.Count == 0)
-                return null;
-
-            var users = await _context.Users.Where(u => former.Contains(u.UserId)).OrderBy(u => u.UserId).Select(u => new { u.Name, u.Email }).ToListAsync();
-            if (users.Any(u => Models.User.IsDeletedEmail(u.Email)))
-                return "Someone in this expense has deleted their account, so it can't be changed.";
-
-            var names = users.Select(u => u.Name).ToList();
-            return $"{string.Join(", ", names)} {(names.Count == 1 ? "is" : "are")} no longer in this group. Add them back to change this expense.";
-        }
 
         private async Task<HashSet<int>> GetMemberIdsAsync(int groupId)
         {

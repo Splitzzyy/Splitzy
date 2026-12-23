@@ -6,6 +6,7 @@ using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using splitzy_dotnet.Services.Push;
+using System.Globalization;
 
 namespace splitzy_dotnet.Controllers
 {
@@ -92,14 +93,15 @@ namespace splitzy_dotnet.Controllers
             payer.NetBalance = Helper.Normalize(payer.NetBalance + amount);
             receiver.NetBalance = Helper.Normalize(receiver.NetBalance - amount);
 
-            _context.Settlements.Add(new Settlement
+            var settlement = new Settlement
             {
                 GroupId = dto.GroupId,
                 PaidBy = dto.PaidByUserId,
                 PaidTo = dto.PaidToUserId,
                 Amount = amount,
                 CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
-            });
+            };
+            _context.Settlements.Add(settlement);
 
             _context.ActivityLogs.Add(new ActivityLog
             {
@@ -129,10 +131,72 @@ namespace splitzy_dotnet.Controllers
             {
                 success = true,
                 message = "Settlement successful",
-                amount
+                amount,
+                settlementId = settlement.Id
             });
         }
 
+        /// <summary>
+        /// Takes back a recorded payment: its two balances go back by the amount. Any member of the group can, like
+        /// deleting an expense.
+        /// </summary>
+        [HttpDelete("{settlementId:int}")]
+        [Idempotent]
+        public async Task<IActionResult> UndoSettleUp(int settlementId)
+        {
+            var groupId = await _context.Settlements
+                .Where(s => s.Id == settlementId)
+                .Select(s => (int?)s.GroupId)
+                .FirstOrDefaultAsync();
+            if (groupId == null)
+                return NotFound("Payment not found");
 
+            // Before the lock, so outsiders can't hold up a group
+            var callerId = HttpContext.GetCurrentUserId();
+            if (!await _context.GroupMembers.AnyAsync(gm => gm.GroupId == groupId && gm.UserId == callerId))
+                return Forbid();
+
+            using var tx = await _context.Database.BeginTransactionAsync();
+            await _context.LockGroupAsync(groupId.Value);
+
+            // Read under the lock: of two undos at once, the second finds nothing
+            var settlement = await _context.Settlements.FirstOrDefaultAsync(s => s.Id == settlementId);
+            if (settlement == null)
+                return NotFound("Payment not found");
+
+            var memberIds = await _context.GroupMembers
+                .Where(gm => gm.GroupId == groupId)
+                .Select(gm => gm.UserId)
+                .ToHashSetAsync();
+            if (!memberIds.Contains(callerId))
+                return Forbid();
+
+            if (await _context.FormerMembersErrorAsync("payment", [settlement.PaidBy, settlement.PaidTo], memberIds) is { } formerError)
+                return BadRequest(formerError);
+
+            if (!await _context.TryApplyBalanceChangesAsync(settlement.GroupId,
+                [(settlement.PaidBy, -settlement.Amount), (settlement.PaidTo, settlement.Amount)]))
+                return BadRequest(Helper.BalanceLimitError);
+
+            _context.Settlements.Remove(settlement);
+
+            _context.ActivityLogs.Add(new ActivityLog
+            {
+                GroupId = settlement.GroupId,
+                UserId = callerId,
+                ActionType = "UndoSettleUp",
+                Description = $"a payment of ₹{settlement.Amount.ToString("N2", IndianNumbers)}",
+                Amount = settlement.Amount,
+                CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
+            });
+
+            await _context.SaveChangesAsync();
+            await tx.CommitAsync();
+
+            return Ok(new { success = true, message = "Payment taken back" });
+        }
+
+        /// <summary>1,23,456.00, whatever cultures the machine has.</summary>
+        private static readonly NumberFormatInfo IndianNumbers = new() { NumberGroupSizes = [3, 2] };
     }
 }

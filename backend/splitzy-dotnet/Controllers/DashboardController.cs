@@ -274,6 +274,8 @@ namespace splitzy_dotnet.Controllers
                             "JoinGroup" => "joined",
                             "LeaveGroup" => "left",
                             "RemoveMember" => "removed",
+                            // Ann removed "a payment of ₹1,500.00"
+                            "UndoSettleUp" => "removed",
                             _ => log.ActionType.ToLower()
                         },
                         ExpenseName = log.ActionType == "RemoveMember" && ActivityLog.RemovedUserId(log.Description) is int removedId

@@ -281,5 +281,166 @@ namespace spllitzy_dotnet_tests
             Assert.That(commands, Has.Count.EqualTo(4), "groups, expenses, logs, payments");
             Assert.That(string.Join('\n', commands), Does.Not.Contain("password_hash").And.Not.Contain("split_per"));
         }
+
+        // ---------- #259: taking a payment back ----------
+
+        private static SettleupController Settle(SplitzyContext db, int caller) => As(new SettleupController(db), caller);
+
+        private async Task<int> SettleAsync(int group, int from, int to, decimal amount)
+        {
+            await using var db = NewContext();
+            return Json(await Settle(db, from).SettleUp(Settlement(group, from, to, amount))).GetProperty("settlementId").GetInt32();
+        }
+
+        /// <summary>
+        /// The group's balances add up to 0, and each is what the stored expenses and payments say: paid minus share, plus
+        /// payments made, minus payments received. A lost or doubled update breaks the second also when the first holds.
+        /// </summary>
+        private async Task AssertBalancesMatchTheRowsAsync(int group)
+        {
+            await using var db = NewContext();
+            var balances = await db.GroupBalances.Where(b => b.GroupId == group).ToDictionaryAsync(b => b.UserId, b => b.NetBalance);
+            Assert.That(balances.Values.Sum(), Is.Zero);
+            var changes = (await db.ExpensePayers.Where(p => p.Expense.GroupId == group).Select(p => new { p.UserId, Amount = p.PaidAmount }).ToListAsync())
+                .Concat(await db.ExpenseSplits.Where(s => s.Expense.GroupId == group).Select(s => new { s.UserId, Amount = -s.OwedAmount }).ToListAsync())
+                .Concat(await db.Settlements.Where(s => s.GroupId == group).Select(s => new { UserId = s.PaidBy, s.Amount }).ToListAsync())
+                .Concat(await db.Settlements.Where(s => s.GroupId == group).Select(s => new { UserId = s.PaidTo, Amount = -s.Amount }).ToListAsync())
+                .ToLookup(c => c.UserId, c => c.Amount);
+            foreach (var (user, balance) in balances)
+                Assert.That(balance, Is.EqualTo(changes[user].Sum()), $"user {user}");
+        }
+
+        [Test]
+        public async Task UndoingTheSamePaymentAtOnce_TakesItBackOnce()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            await AddExpenseAsync(group, ann, bob, 100);
+            var payment = await SettleAsync(group, bob, ann, 30);
+
+            var results = await AtOnce(8, (db, i) => Settle(db, i % 2 == 0 ? ann : bob).UndoSettleUp(payment));
+
+            Assert.That((results.Count(r => r is OkObjectResult), results.Count(r => r is NotFoundObjectResult)), Is.EqualTo((1, 7)));
+            Assert.That((await BalanceAsync(group, ann), await BalanceAsync(group, bob)), Is.EqualTo((50m, -50m)));
+            await AssertBalancesMatchTheRowsAsync(group);
+            await using var check = NewContext();
+            Assert.That(await check.ActivityLogs.CountAsync(a => a.GroupId == group && a.ActionType == "UndoSettleUp"), Is.EqualTo(1));
+        }
+
+        [Test]
+        public async Task UndoWhileOthersWriteInTheGroup_LosesNoUpdate()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            await AddExpenseAsync(group, ann, bob, 5000); // so that Bob always owes enough
+            var random = new Random(259);
+            for (var round = 0; round < 12; round++)
+            {
+                var expense = await AddExpenseAsync(group, ann, bob, 100 + round);
+                int[] payments = [await SettleAsync(group, bob, ann, 7.35m), await SettleAsync(group, bob, ann, 0.01m), await SettleAsync(group, bob, ann, 20)];
+
+                var calls = new List<Func<SplitzyContext, Task<IActionResult>>>
+                {
+                    db => Settle(db, ann).UndoSettleUp(payments[0]),
+                    db => Settle(db, bob).UndoSettleUp(payments[1]),
+                    db => Settle(db, bob).UndoSettleUp(payments[1]),
+                    db => Settle(db, bob).SettleUp(Settlement(group, bob, ann, 3.33m)),
+                    db => Settle(db, ann).SettleUp(Settlement(group, bob, ann, 1.5m)),
+                    db => Expenses(db, bob).AddExpense(new CreateExpenseDto { GroupId = group, Name = "Tea", Amount = 0.05m, PaidByUserId = bob, SplitDetails = Halves(0.05m, ann, bob) }),
+                    db => Expenses(db, ann).DeleteExpense(expense)
+                };
+                var order = calls.ToArray();
+                random.Shuffle(order);
+                var results = await AtOnce(order.Length, (db, i) => order[i](db));
+
+                Assert.That(results.Select(r => Status(r)), Is.All.AnyOf(200, 400, 404));
+                Assert.That(results.Count(r => r is NotFoundObjectResult), Is.EqualTo(1), "the second undo of the same payment");
+                await AssertBalancesMatchTheRowsAsync(group);
+            }
+        }
+
+        [Test]
+        public async Task UndoThatWaitsWhileThePayerLeaves_IsRefused()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            await AddExpenseAsync(group, ann, bob, 100);
+            var payment = await SettleAsync(group, bob, ann, 50);
+
+            var result = await WhileWaitingForTheGroup(group,
+                $"DELETE FROM group_members WHERE group_id = {group} AND user_id = {bob}; DELETE FROM group_balances WHERE group_id = {group} AND user_id = {bob}",
+                db => Settle(db, ann).UndoSettleUp(payment));
+
+            Assert.That((result as BadRequestObjectResult)?.Value, Is.EqualTo("Bob is no longer in this group. Add them back to change this payment."));
+            await using var check = NewContext();
+            Assert.That(await check.Settlements.AnyAsync(s => s.Id == payment), Is.True);
+            Assert.That(await check.GroupBalances.Where(b => b.GroupId == group).Select(b => new { b.UserId, b.NetBalance }).SingleAsync(), Is.EqualTo(new { UserId = ann, NetBalance = 0m }));
+        }
+
+        [Test]
+        public async Task UndoThatWaitsWhileTheCallerIsRemoved_IsRefused()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            await AddExpenseAsync(group, ann, bob, 100);
+            var payment = await SettleAsync(group, bob, ann, 50);
+
+            var result = await WhileWaitingForTheGroup(group, $"DELETE FROM group_members WHERE group_id = {group} AND user_id = {bob}",
+                db => Settle(db, bob).UndoSettleUp(payment));
+
+            Assert.That(result, Is.InstanceOf<ForbidResult>());
+            Assert.That(await BalanceAsync(group, ann), Is.Zero);
+        }
+
+        [Test]
+        public async Task UndoAfterTheReceiverDeletedTheirAccount_IsRefused()
+        {
+            var (cara, dan, eve) = (await AddAccountAsync(), await AddAccountAsync("Dan"), await AddAccountAsync("Eve"));
+            var group = await AddGroupAsync(dan.UserId, dan.UserId, cara.UserId, eve.UserId);
+            await AddExpenseAsync(group, cara.UserId, dan.UserId, 100);
+            var payment = await SettleAsync(group, dan.UserId, cara.UserId, 50);
+            await using (var db = NewContext())
+                Assert.That(Status(await Delete(db, cara.UserId)), Is.EqualTo(200));
+
+            await using var check = NewContext();
+            var result = await Settle(check, eve.UserId).UndoSettleUp(payment);
+
+            Assert.That((result as BadRequestObjectResult)?.Value, Is.EqualTo("Someone in this payment has deleted their account, so it can't be changed."));
+            Assert.That(await check.Settlements.AnyAsync(s => s.Id == payment), Is.True);
+            Assert.That(await check.GroupBalances.Where(b => b.GroupId == group).OrderBy(b => b.UserId).Select(b => b.NetBalance).ToListAsync(), Is.EqualTo(new[] { 0m, 0m }));
+        }
+
+        [Test]
+        public async Task SettleAndUndo_ThroughTheRealPipeline_WithIdempotencyKeys()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            await AddExpenseAsync(group, ann, bob, 100);
+            await using var factory = Api();
+            using var client = Client(factory);
+            async Task<(int Status, string Body)> Send(HttpMethod method, string path, int? caller, string? key = null, object? body = null)
+            {
+                using var request = new HttpRequestMessage(method, "/api/Settleup/" + path) { Content = body == null ? null : JsonContent.Create(body) };
+                if (caller is int id)
+                    request.Headers.Authorization = new("Bearer", AccessToken(id, DateTime.UtcNow));
+                if (key != null)
+                    request.Headers.Add(IdempotentAttribute.HeaderName, key);
+                using var response = await client.SendAsync(request);
+                return ((int)response.StatusCode, await response.Content.ReadAsStringAsync());
+            }
+            var body = new { groupId = group, paidByUserId = bob, paidToUserId = ann, amount = 20 };
+
+            var first = await Send(HttpMethod.Post, "settle-up", bob, "pay", body);
+            var again = await Send(HttpMethod.Post, "settle-up", bob, "pay", body);
+
+            var payment = JsonDocument.Parse(first.Body).RootElement.GetProperty("settlementId").GetInt32();
+            Assert.That(first, Is.EqualTo((200, $$"""{"success":true,"message":"Settlement successful","amount":20,"settlementId":{{payment}}}""")));
+            Assert.That(again, Is.EqualTo(first));
+            Assert.That(await BalanceAsync(group, ann), Is.EqualTo(30m), "settled once");
+
+            Assert.That((await Send(HttpMethod.Delete, $"{payment}", null)).Status, Is.EqualTo(401));
+            var undo = await Send(HttpMethod.Delete, $"{payment}", ann, "undo");
+            Assert.That(undo, Is.EqualTo((200, """{"success":true,"message":"Payment taken back"}""")));
+            Assert.That(await Send(HttpMethod.Delete, $"{payment}", ann, "undo"), Is.EqualTo(undo), "a retry gets the same answer");
+            Assert.That((await Send(HttpMethod.Delete, $"{payment}", ann, "other")).Status, Is.EqualTo(404));
+            Assert.That((await Send(HttpMethod.Delete, $"{payment}", ann)).Status, Is.EqualTo(404));
+            Assert.That((await BalanceAsync(group, ann), await BalanceAsync(group, bob)), Is.EqualTo((50m, -50m)));
+            Assert.That(await GetAsync(client, bob, "/api/Dashboard/recent"), Does.Contain("\"actor\":\"Ann\",\"action\":\"removed\",\"expenseName\":\"a payment of ₹20.00\""));
+        }
     }
 }
