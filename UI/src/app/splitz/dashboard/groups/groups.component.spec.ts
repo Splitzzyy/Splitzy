@@ -8,6 +8,7 @@ import { GroupsComponent } from './groups.component';
 import { SplitzService } from '../../services/splitz.service';
 import { ExpenseModalComponent } from '../expense-modal/expense-modal.component';
 import { SettleupComponent } from '../settleup/settleup.component';
+import { until } from '../../../testing/http-testing';
 import { expectSavedOnce } from '../../../testing/save-once';
 import { renderAtWidth } from '../../../testing/render-at-width';
 import { MainLayoutComponent } from '../../../layout/main-layout/main-layout.component';
@@ -215,15 +216,14 @@ describe('GroupsComponent', () => {
       fixture.detectChanges();
     };
     const modal = () => fixture.debugElement.query(By.directive(ExpenseModalComponent))?.componentInstance as ExpenseModalComponent;
-    const saveButton = () => ([...fixture.nativeElement.querySelectorAll('app-expense-modal button')] as HTMLButtonElement[])
-      .find(b => b.textContent!.includes('Add Expense'))!;
+    const saveButton = () => fixture.nativeElement.querySelector('app-expense-modal button[form]') as HTMLButtonElement;
 
-    beforeEach(() => {
+    beforeEach(async () => {
       http = TestBed.inject(HttpTestingController);
       show = spyOn(TestBed.inject(SplitzService), 'show');
       showMembers(false);
       component.openExpenseModal();
-      refresh();
+      await until(() => (refresh(), !!modal())); // loaded when it is opened
       modal().description = 'Dinner';
       modal().amount = 100;
       modal().paidBy = 7;
@@ -244,21 +244,22 @@ describe('GroupsComponent', () => {
       expect(saveButton().disabled).withContext('can try again').toBeFalse();
     });
 
-    it('cannot be closed while saving, so the answer never reaches another form', () => {
-      const close = () => {
-        const backdrop = fixture.nativeElement.querySelector('app-expense-modal > div') as HTMLElement;
-        const [x, cancel] = [backdrop.querySelector('button')!, saveButton().previousElementSibling as HTMLButtonElement];
-        [x, cancel, backdrop].forEach(e => e.click());
+    it('cannot be closed while saving, so the answer never reaches another form', async () => {
+      const close = async () => {
+        const backdrop = fixture.nativeElement.querySelector('app-expense-modal dialog') as HTMLDialogElement;
+        const x = backdrop.querySelector('button')!;
+        [x, backdrop].forEach(e => e.click());
+        await new Promise(resolve => setTimeout(resolve, 20)); // the browser reports the closing a moment later
         refresh();
       };
       saveButton().click();
       refresh();
-      close();
+      await close();
       expect(modal()?.description).toBe('Dinner');
 
       http.expectOne(url).error(new ProgressEvent('error'));
       refresh();
-      close();
+      await close();
       expect(modal()).toBeUndefined();
     });
 
@@ -273,6 +274,23 @@ describe('GroupsComponent', () => {
       expect(show.calls.allArgs()).toEqual([['Expense Added Successfully!', 'success']]);
       expect(modal()).toBeUndefined();
     });
+  });
+
+  it('saves an edited expense once', async () => {
+    const http = TestBed.inject(HttpTestingController);
+    const api = `${environment.apiBaseUrl}${environment.endpoints.GET_EXPENSE_DETAILS}`;
+    spyOn(TestBed.inject(SplitzService), 'show');
+    showMembers(false);
+    component.openEditExpenseModal(5);
+    const form = () => fixture.debugElement.query(By.directive(ExpenseModalComponent))?.componentInstance as ExpenseModalComponent;
+    await until(() => (fixture.componentRef.changeDetectorRef.markForCheck(), fixture.detectChanges(), !!form()));
+    http.expectOne(`${api}/5`).flush({ success: true, data: {
+      expenseId: 5, name: 'Dinner', amount: 100, category: 1, paidBy: { userId: 8 }, payments: [{ userId: 8, amount: 100 }],
+      splits: [{ userId: 7, amount: 50 }, { userId: 8, amount: 50 }]
+    } });
+
+    expectSavedOnce(fixture, http, 'app-expense-modal', `${environment.apiBaseUrl}${environment.endpoints.UPDATE_EXPENSE}`,
+      'Save changes', () => (form().amount = 120));
   });
 
   it('offline: settling up and adding members show an error and keep their forms', () => {

@@ -9,6 +9,7 @@ import { AddMemberModalComponent } from '../add-member-modal/add-member-modal.co
 import { InviteLinkModalComponent } from '../invite-link-modal/invite-link-modal.component';
 import { LoaderComponent } from '../../loader/loader.component';
 import { ConfirmationModalComponent } from '../confirmation-modal/confirmation-modal.component';
+import { DialogComponent } from '../../../shared/dialog.component';
 import { apiErrorMessage } from '../../utils/api-error.util';
 
 /** Names go into the confirmation modal's HTML; people joining by link choose their own. */
@@ -36,6 +37,7 @@ export interface MonthlyChartData {
   selector: 'app-groups',
   imports: [
     CommonModule,
+    DialogComponent,
     ExpenseModalComponent,
     SettleupComponent,
     AddMemberModalComponent,

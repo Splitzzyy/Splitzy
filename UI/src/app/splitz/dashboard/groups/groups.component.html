@@ -796,9 +796,15 @@
 
 <!-- Modals -->
 @if (showExpenseModal) {
-<app-expense-modal [groupId]="groupId" [expenseId]="expenseId" [members]="members" [addOrEdit]="addOrEdit" [saving]="savingExpense"
+@defer (on immediate) {
+<app-expense-modal [groupId]="groupId" [groups]="groupData ? [{ groupId, groupName: groupData.name }] : []" [expenseId]="expenseId" [members]="members" [addOrEdit]="addOrEdit" [saving]="savingExpense"
   (close)="closeExpenseModal()" (save)="handleExpenseSave($event)"
   (edit)="handleExpenseEdit($event)"></app-expense-modal>
+} @error {
+<app-dialog [title]="addOrEdit === 'Edit' ? 'Edit expense' : 'Add expense'" (closed)="closeExpenseModal()">
+  <p role="alert">This form couldn't be loaded. Check your connection and reload the page.</p>
+</app-dialog>
+}
 }
 
 @if (showSettleModal) {

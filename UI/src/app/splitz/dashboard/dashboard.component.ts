@@ -7,6 +7,7 @@ import { ExpenseModalComponent } from './expense-modal/expense-modal.component';
 import { GroupModalComponent } from './group-modal/group-modal.component';
 import { LoaderComponent } from '../loader/loader.component';
 import { MobileDashboardComponent } from '../mobile-dashboard/mobile-dashboard.component';
+import { DialogComponent } from '../../shared/dialog.component';
 import { OwedFrom, ReminderRequest } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 
@@ -21,6 +22,7 @@ export interface Group {
   imports: [
     CommonModule,
     RouterModule,
+    DialogComponent,
     ExpenseModalComponent,
     GroupModalComponent,
     LoaderComponent,

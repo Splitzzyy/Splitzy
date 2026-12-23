@@ -1,30 +1,28 @@
+/* No arrows in amounts: they change by one paisa and take the room of a digit */
+input[type="number"] { appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button { appearance: none; }
 
-  .animate-fadeIn {
-    animation: fadeIn 0.3s ease-out;
-  }
-  .animate-slideUp {
-    animation: slideUp 0.3s ease-out;
-  }
-  .animate-slideIn {
-    animation: slideIn 0.3s ease-out;
-  }
+/* In a group of 100 only the people in view are laid out and painted while typing. Not for rows whose fields change
+   with the total: writing into a field that is out of view makes the browser lay it out alone. */
+.only-in-view { content-visibility: auto; contain-intrinsic-height: auto 52px; }
 
-
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+.money-field {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--field-edge);
+  border-radius: 14px;
+  color: var(--mute);
 }
-
-@keyframes slideUp {
-  from { opacity: 0; transform: translateY(20px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes slideIn {
-  from { opacity: 0; transform: translateY(-10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.members-list-scroll::-webkit-scrollbar {
-  width: 6px;
+.money-field:focus-within { outline: 2px solid var(--brand); outline-offset: -2px; }
+.money-field input {
+  width: 108px; /* 99999999.99 */
+  color: var(--ink);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  outline: none;
 }
