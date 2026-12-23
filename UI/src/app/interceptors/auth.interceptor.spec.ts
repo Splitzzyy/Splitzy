@@ -58,7 +58,7 @@ describe('authInterceptor', () => {
     expect(splitz.logout).not.toHaveBeenCalled();
   });
 
-  for (const url of ['/api/Auth/login', '/api/Auth/google-login']) {
+  for (const url of ['/api/Auth/login', '/api/Auth/google-login', '/api/Auth/verify']) {
     it(`passes on the reason when ${url} is refused, without a refresh`, () => {
       let message = '';
       client.post(url, {}).subscribe({ error: e => (message = e.error.message) });
