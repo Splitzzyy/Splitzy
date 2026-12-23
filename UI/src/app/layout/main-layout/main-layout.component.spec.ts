@@ -247,13 +247,26 @@ describe('MainLayoutComponent', () => {
   });
 
   describe('+', () => {
-    it('opens the expense form with the groups to choose from', async () => {
+    it('opens the expense form with the groups to choose from, and saves to the first one', async () => {
       await open('/recent-activity');
       dashboard([GOA, FLAT]);
       button('Add expense', bar()!).click();
       const modal = await form(ExpenseModalComponent);
       expect(modal.groups.map(g => [g.groupId, g.groupName])).toEqual([[1, 'Goa trip'], [2, 'Flat 302']]);
-      expect([modal.currentUserId, modal.addOrEdit, modal.groupId ?? null]).toEqual([7, 'Add', null]);
+      expect([modal.currentUserId, modal.addOrEdit, modal.groupId]).toEqual([7, 'Add', 1]);
+      http.expectOne(`${GROUP}/1`).flush({ members: [{ memberId: 7, memberName: 'Ann' }, { memberId: 8, memberName: 'Bob' }] });
+      modal.amount = 100;
+      modal.description = 'Dinner';
+      modal.saveExpense();
+      const { body } = http.expectOne(EXPENSE).request;
+      expect([body.groupId, body.paidByUserId, body.splitDetails]).toEqual([1, 7, [{ userId: 7, amount: 50 }, { userId: 8, amount: 50 }]]);
+    });
+
+    it('closes the expense form again', async () => {
+      await open('/recent-activity');
+      dashboard([GOA]);
+      button('Add expense', bar()!).click();
+      const modal = await form(ExpenseModalComponent);
       modal.close.emit();
       fixture.detectChanges();
       expect(component(ExpenseModalComponent)).toBeUndefined();
