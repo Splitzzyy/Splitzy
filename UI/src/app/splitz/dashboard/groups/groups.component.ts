@@ -230,7 +230,12 @@ export class GroupsComponent implements OnInit, OnDestroy {
   }
   // ===================== END CHART LOGIC =====================
 
-  goBack(): void { this.location.back(); }
+  /** To the page before, if that was one of this app: after an invite link or a reload it may not be. */
+  goBack(): void {
+    const opened = this.router.lastSuccessfulNavigation;
+    if (opened?.previousNavigation && opened.trigger !== 'popstate' && !opened.extras.replaceUrl) this.location.back();
+    else this.router.navigate(['/all-groups']);
+  }
 
   navigateToExpenses(): void {
     if (this.groupData) this.router.navigate(['/group', this.groupData.id, 'expenses']);

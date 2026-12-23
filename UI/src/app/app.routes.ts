@@ -1,6 +1,14 @@
-import { Routes, RedirectCommand } from '@angular/router';
-import { inject } from '@angular/core';
+import { ActivatedRouteSnapshot, BaseRouteReuseStrategy, Routes, RedirectCommand } from '@angular/router';
+import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
+
+/** Going from one group to another opens a new page, so nothing of the first one stays or arrives late. */
+@Injectable()
+export class PageReuseStrategy extends BaseRouteReuseStrategy {
+    override shouldReuseRoute(next: ActivatedRouteSnapshot, current: ActivatedRouteSnapshot): boolean {
+        return super.shouldReuseRoute(next, current) && next.params['groupId'] === current.params['groupId'];
+    }
+}
 
 export const routes: Routes = [
     {
