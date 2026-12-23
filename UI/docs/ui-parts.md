@@ -1,0 +1,136 @@
+# Shared parts of the web app
+
+Colors, font and button classes are in `src/styles.css`, the components in `src/app/shared`. Import a component in `imports: [...]`.
+
+**One breakpoint: 1024px.** Below it is the phone layout, from it the desktop layout: `flex-col lg:flex-row`. Dark mode follows the device, and the color names below switch by themselves: no `dark:` and no hex values in new templates.
+
+## Colors, corners, text
+
+Use the names as Tailwind classes: `bg-card`, `text-owe`, `border-line`. In component CSS: `var(--card)`.
+
+| Name | For |
+|---|---|
+| `bg` `card` `soft` | page, cards, inputs and row hover |
+| `ink` `mute` | text, secondary text |
+| `line` `edge` `field-edge` | dividers and card borders, outline buttons, input borders |
+| `brand` `on-brand` | main button and links, text on it |
+| `tint` `on-tint` | active item, soft button |
+| `hero` `on-hero` `on-hero-2` | balance card |
+| `get` `get-bg` / `owe` `owe-bg` | money you get / money you owe |
+| `err` `on-err` `err-bg` | errors, delete |
+| `track` `segment` `bar` `scrim` | bar background, selected option, chart bars, behind dialogs |
+| `food` `travel` `transport` `utilities` `housing`, each also with `-bg` | category colors, e.g. for a chart; `app-tile` uses them |
+
+Corners: `rounded-card` (26px), `rounded-field` (14px), `rounded-dialog` (32px), balance card `rounded-[26px_26px_64px_26px]`.
+
+```html
+<section class="rounded-card border border-line bg-card p-5 text-[15px] text-ink">
+  <h2 class="text-lg font-bold tracking-[-.03em]">People</h2>
+  <label for="name" class="font-medium">Name</label>
+  <input id="name" class="h-[50px] w-full rounded-field border border-field-edge bg-soft px-4 aria-[invalid=true]:border-2 aria-[invalid=true]:border-err">
+</section>
+```
+
+The font is Inter in the weights 400 to 800 (`font-normal` to `font-extrabold`), with ₹ − → • … and accented Latin letters.
+
+## Buttons
+
+`btn` plus one of `btn-main`, `btn-outline`, `btn-soft`, `btn-text`, `btn-danger`. 50px high, `btn-sm` 44px. They also work on `<a>`. Long texts wrap; add `flex-none` if a neighbour should shrink instead.
+
+```html
+<button type="button" class="btn btn-main"><app-icon name="plus" [size]="18" />Add expense</button>
+<button type="button" class="btn btn-soft btn-sm">Remind</button>
+<button type="button" class="btn btn-text text-err"><app-icon name="trash-2" />Delete group</button>
+<!-- While saving: disabled, busy, and the text says so -->
+<button class="btn btn-main" [disabled]="saving" [attr.aria-busy]="saving">{{ saving ? 'Saving expense' : 'Add expense' }}</button>
+```
+
+## Icons: `app-icon`
+
+```html
+<app-icon name="search" />                       <!-- 20px, line width 1.8 -->
+<app-icon name="check" [size]="18" [stroke]="2.6" class="text-get" />
+<button type="button" aria-label="Copy link"><app-icon name="copy" /></button>
+```
+
+Always hidden from screen readers, so a button with only an icon needs an `aria-label`. Names, checked by the compiler:
+
+chevron-left, chevron-right, x, plus, house, activity, arrow-up, arrow-down, arrow-right, arrow-left-right, wallet, user-round, users, user-plus, search, search-x, utensils, luggage, car, zap, shopping-bag, receipt-text, cloud-off, link, unlink, refresh-cw, download, bell, check, circle-check, info, trash-2, pencil, log-out, copy, share-2, hand-coins, mail, key-round, eye, eye-off.
+
+Another one: add its Lucide path to `src/app/shared/icons.ts`. Don't use `app-icon` in what is always loaded (`app.component`, toast): all icons would move into the first download.
+
+## Category icon: `app-tile`
+
+```html
+<app-tile [category]="expense.category" />       <!-- ExpenseCategory -->
+<app-tile category="payment" />
+<app-tile [category]="ExpenseCategory.Travel" [size]="36" />
+<app-tile icon="users" />                        <!-- own icon, common color -->
+```
+
+| `ExpenseCategory` | Icon | Colors |
+|---|---|---|
+| Food | utensils | `food` |
+| Travel | luggage | `travel` |
+| Transportation | car | `transport` |
+| Utilities | zap | `utilities` |
+| Housing | house | `housing` |
+| Shopping | shopping-bag | `tint` |
+| Uncategorized, Entertainment, Healthcare, Education, Personal, Other, missing or unknown | receipt-text | `tint` |
+| `'payment'` | arrow-left-right | `get` |
+
+## Person: `app-avatar`
+
+```html
+<app-avatar [name]="member.memberName" [userId]="member.memberId" [size]="36" />
+```
+
+The color comes from the user id: always pass it, so a person looks the same everywhere. Hidden from screen readers: show the name next to it.
+
+## Money: `money` pipe
+
+```html
+<span class="tabular-nums">{{ amount | money }}</span>            <!-- ₹1,23,456.00, −₹2,180.50 -->
+<span class="tabular-nums">{{ balance | money:'signed' }}</span>  <!-- +₹5,950.00, −₹2,180.50, ₹0.00 -->
+```
+
+`null` and `undefined` give an empty text. The minus is `−` (U+2212), not the hyphen: mind that in tests. In TypeScript: `new MoneyPipe().transform(amount)`.
+
+## Dialog: `app-dialog`
+
+A card of at most `maxWidth` from 1024px, full screen below. It is open as long as it exists: show it with `@if`, remove it on `(closed)`.
+
+```html
+@if (settling) {
+  <app-dialog title="Settle up" maxWidth="460px" [busy]="saving" (closed)="settling = false" #dialog>
+    <form id="settle-form" [formGroup]="form" (ngSubmit)="save()">
+      <label for="amount">Amount</label>
+      <input id="amount" formControlName="amount" autofocus>
+      @if (error) { <p role="alert" class="text-err">{{ error }}</p> }
+    </form>
+    <div footer class="flex flex-col gap-3">
+      <button form="settle-form" class="btn btn-main" [disabled]="saving" [attr.aria-busy]="saving">
+        {{ saving ? 'Recording payment' : 'Record payment' }}</button>
+      <button type="button" class="btn btn-outline" [disabled]="saving" (click)="dialog.close()">Cancel</button>
+    </div>
+  </app-dialog>
+}
+```
+
+- **Body and footer:** everything goes into the scrolling body, except the element with the attribute `footer`, which stays at the bottom. No such element, no footer. The footer is outside the `<form>`, so its button needs `form="id of the form"`; then Enter works too.
+- **Closing:** Escape, Back on Android, a click next to the card, the close button and `close()` send `(closed)` once. After saving, just set your flag to false; that doesn't send `(closed)`.
+- **`busy`:** while true none of these closes it. The button that was disabled gets the focus back when `busy` ends.
+- **Focus** starts on the element with `autofocus`, otherwise on the close button, and returns to what opened the dialog.
+- **Errors** belong into the dialog, with `role="alert"`. A toast is shown above it, but it can't be clicked, isn't read out while the dialog is open, and covers the footer on a phone.
+- **In tests:** `(closed)` arrives a moment after the click (`await until(...)`). `expectSavedOnce` works with an `app-dialog`.
+
+## Toast
+
+```ts
+splitzService.show('Expense added', 'success');                      // 2.5 seconds
+splitzService.show('Payment recorded', 'success', undefined, {       // 8 seconds, with Undo and Dismiss
+  label: 'Undo', run: () => this.undo(settlementId)
+});
+```
+
+It stays while the pointer or the focus is on it. `run` is called at most once, and the toast is gone by then.
