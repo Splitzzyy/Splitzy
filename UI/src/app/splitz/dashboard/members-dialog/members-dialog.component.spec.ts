@@ -310,6 +310,18 @@ describe('MembersDialogComponent', () => {
       expect(events).toEqual(['changed']);
     });
 
+    it('is busy at once, and shows a refusal also after the page was left', () => {
+      open(overview(MEMBER), link('one', false));
+      type('riya@example.com');
+      const dialog = find('dialog');
+      find('form').dispatchEvent(new Event('submit'));
+      expect(dialog.getAttribute('closedby')).toBe('none');
+      const request = http.expectOne(ADD);
+      fixture.destroy();
+      request.flush('A group can have at most 100 members.', { status: 400, statusText: 'Bad Request' });
+      expect(show).toHaveBeenCalledOnceWith('A group can have at most 100 members.', 'error', 5000);
+    });
+
     it('offline: says so, and can be sent again', () => {
       spyOnProperty(navigator, 'onLine').and.returnValue(false);
       open(overview(MEMBER), link('one', false));
@@ -452,6 +464,25 @@ describe('MembersDialogComponent', () => {
     expect(box()).toBeUndefined();
     http.expectOne(`${API}/leave`).error(new ProgressEvent('error'));
     expect(question().text).toContain('Something went wrong. Please try again.');
+  });
+
+  it('is busy at once, not only when the page is drawn again', () => {
+    open(overview(MEMBER));
+    click('Leave group');
+    const [dialog, question] = fixture.nativeElement.querySelectorAll('dialog');
+    button('Leave group', question).click();
+    expect([dialog, question].map(d => d.getAttribute('closedby'))).toEqual(['none', 'none']);
+    http.expectOne(`${API}/leave`);
+  });
+
+  it('shows a refusal also to someone who left the page before the answer', () => {
+    open(overview(MEMBER));
+    click('Leave group');
+    answerYes('Leave group');
+    const request = http.expectOne(`${API}/leave`);
+    fixture.destroy();
+    request.flush(...refusal('BALANCE_NOT_SETTLED', 'You owe ₹50.00 in this group. Settle up first.'));
+    expect(show).toHaveBeenCalledOnceWith('You owe ₹50.00 in this group. Settle up first.', 'error', 5000);
   });
 
   it('deletes the group and goes to the dashboard', () => {

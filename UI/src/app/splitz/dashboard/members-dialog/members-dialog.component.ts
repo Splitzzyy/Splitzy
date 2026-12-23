@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, DestroyRef, ElementRef, EventEmitter, Input, OnChanges, OnInit, Output, ViewChild, inject, numberAttribute } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, ElementRef, EventEmitter, Input, OnChanges, OnInit, Output, ViewChild, inject, numberAttribute } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { finalize, Observable } from 'rxjs';
@@ -87,6 +87,7 @@ export class MembersDialogComponent implements OnInit, OnChanges {
   private readonly destroyRef = inject(DestroyRef);
   private readonly splitzService = inject(SplitzService);
   private readonly router = inject(Router);
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   constructor() {
     this.destroyRef.onDestroy(() => this.destroyed = true);
@@ -183,6 +184,7 @@ export class MembersDialogComponent implements OnInit, OnChanges {
     if (this.emailError) return;
 
     this.adding = true;
+    this.changeDetector.detectChanges(); // busy before the next key: Escape would still close the dialog
     this.splitzService.onAddMemeber({ groupId: this.overview.groupId, userEmails: [email] })
       .pipe(finalize(() => this.adding = false)).subscribe({
         next: answer => {
@@ -197,6 +199,7 @@ export class MembersDialogComponent implements OnInit, OnChanges {
         },
         error: error => {
           this.emailError = this.reason(error);
+          this.showIfLeft(this.emailError);
           if (this.isRefusal(error)) this.changed.emit(); // e.g. someone else added them already
         }
       });
@@ -297,6 +300,7 @@ export class MembersDialogComponent implements OnInit, OnChanges {
     }
     this.sending = true;
     this.questionError = '';
+    this.changeDetector.detectChanges(); // as in add()
     request().pipe(finalize(() => this.sending = false)).subscribe({
       next: answer => {
         this.question = null;
@@ -304,6 +308,7 @@ export class MembersDialogComponent implements OnInit, OnChanges {
       },
       error: error => {
         const reason = this.reason(error);
+        this.showIfLeft(reason);
         if (!this.isRefusal(error)) {
           this.question = question; // it may have been closed in the moment before it was busy
           this.questionError = reason;
@@ -322,6 +327,10 @@ export class MembersDialogComponent implements OnInit, OnChanges {
   /** The server understood and said no: asking again gives the same answer. */
   private isRefusal({ status }: { status?: number }): boolean {
     return !!status && status >= 400 && status < 500 && ![401, 408, 429].includes(status);
+  }
+
+  private showIfLeft(reason: string): void {
+    if (this.destroyed) this.splitzService.show(reason, 'error', 5000);
   }
 
   private reason(error: any): string {
