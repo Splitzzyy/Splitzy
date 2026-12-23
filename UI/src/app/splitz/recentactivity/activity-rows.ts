@@ -9,8 +9,8 @@ export interface ActivityRow {
   /** For the filters: people joining or leaving are only under All */
   kind: 'expense' | 'payment' | 'other';
   text: string;
-  /** "Riya added", shown before the group where there is room */
-  added?: string;
+  /** "Riya paid", shown before the group where there is room: the API names the payer, not who added it */
+  paid?: string;
   groupId?: number;
   /** Empty when the text names it already */
   groupName: string;
@@ -42,7 +42,7 @@ function content(item: ActivityItem): Partial<ActivityRow> & Pick<ActivityRow, '
     case 'added':
       // "info" is the log of an expense that is gone, or older than the ones an older API sends
       return impact.type === 'info' ? { kind: 'expense', text: `${actor} added "${what}"` }
-        : { kind: 'expense', text: what, added: `${actor} added`, ...share(item) };
+        : { kind: 'expense', text: what, paid: `${actor} paid`, ...share(item) };
     case 'updated': return { kind: 'expense', text: `${actor} edited "${what}"` };
     case 'deleted': return { kind: 'expense', text: `${actor} deleted "${what}"`, icon: 'trash-2' };
     case 'settleup': {

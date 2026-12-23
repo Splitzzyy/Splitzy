@@ -23,9 +23,9 @@ import { ActivityRow } from './activity-rows';
     <ng-template #content>
       <app-tile [category]="row.category" [icon]="row.icon" />
       <span class="min-w-0 flex-1">
-        <span class="block font-semibold wrap-anywhere">{{ row.text }}</span>
+        <span class="line-clamp-3 font-semibold wrap-anywhere">{{ row.text }}</span>
         @if (row.groupName) {
-        <span class="block text-sm text-mute wrap-anywhere">@if (row.added) {<span class="hidden lg:inline">{{ row.added }}, </span>}{{ row.groupName }}</span>
+        <span class="line-clamp-2 text-sm text-mute wrap-anywhere">@if (row.paid) {<span class="hidden lg:inline">{{ row.paid }}, </span>}{{ row.groupName }}</span>
         }
       </span>
       @if (row.amount) {
