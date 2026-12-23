@@ -1,9 +1,9 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
-import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, tap } from 'rxjs';
+import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, skip, Subject, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { AddMembersRequest, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
+import { AddMembersRequest, Dashboard, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 import { Idempotent } from '../utils/idempotency.util';
 import { pendingInviteToken } from '../utils/pending-invite.util';
@@ -21,6 +21,12 @@ export class SplitzService {
   private tokenSubject = new BehaviorSubject<string | null>(null);
   private toasts$ = new BehaviorSubject<Toast[]>([]);
   private id = 0;
+  private changedSubject = new Subject<void>();
+
+  /** Balances, groups or members changed: sent by every request here that does so, before its answer is handled. */
+  readonly changed$ = this.changedSubject.asObservable();
+  /** Someone signed in or out in this tab. */
+  readonly session$ = this.userIdSubject.pipe(skip(1));
 
   constructor(
     private http: HttpClient,
@@ -110,25 +116,30 @@ export class SplitzService {
     const invite = pendingInviteToken();
     this.router.navigateByUrl(invite ? `/join/${invite}` : '/dashboard', { replaceUrl: true });
   }
+  /** Pages read DashboardStore instead, which asks once for all of them. */
   onFetchDashboardData() {
     const url = `${this.BASE_URL}${this.ENDPOINTS.DASHBOARD}`;
-    return this.http.get<any>(url);
+    return this.http.get<Dashboard>(url);
   }
   onFetchGroupData(groupId: any) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.GROUP}/${groupId}`;
     return this.http.get<any>(url);
   }
+  private changing<T>(request: Observable<T>): Observable<T> {
+    return request.pipe(tap(() => this.changedSubject.next()));
+  }
+
   /** The API does a request with the same key and body once, and answers a repeat with the first result. */
   private postOnce(endpoint: string, { idempotencyKey, ...body }: Idempotent<object>) {
     return this.http.post<any>(`${this.BASE_URL}${endpoint}`, body, { headers: { 'Idempotency-Key': idempotencyKey } });
   }
 
   onSaveExpense(expense: any) {
-    return this.postOnce(this.ENDPOINTS.EXPENSE, expense);
+    return this.changing(this.postOnce(this.ENDPOINTS.EXPENSE, expense));
   }
 
   onCreateGroup(group: any) {
-    return this.postOnce(this.ENDPOINTS.CREATE_GROUP, group);
+    return this.changing(this.postOnce(this.ENDPOINTS.CREATE_GROUP, group));
   }
 
   getRecentActivity() {
@@ -193,16 +204,16 @@ export class SplitzService {
     return this.http.post<any>(url, resetData);
   }
   onSettleExpense(request: Idempotent<SettleUpRequest>) {
-    return this.postOnce(this.ENDPOINTS.SETTLEUP, request);
+    return this.changing(this.postOnce(this.ENDPOINTS.SETTLEUP, request));
   }
   onAddMemeber(request: AddMembersRequest) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.ADDUSERTOGROUP}/${request.groupId}`;
-    return this.http.post<any>(url, request);
+    return this.changing(this.http.post<any>(url, request));
   }
 
   onDeleteGroup(groupId: number): Observable<any> {
     const url = `${this.BASE_URL}${this.ENDPOINTS.DELETE_GROUP}/${groupId}`;
-    return this.http.delete<any>(url);
+    return this.changing(this.http.delete<any>(url));
   }
 
   // #236. Not in environment.endpoints: production gets that file from a deploy secret, which would lack them.
@@ -225,15 +236,15 @@ export class SplitzService {
   }
 
   joinGroup(token: string): Observable<JoinedGroup> {
-    return this.http.post<JoinedGroup>(`${this.GROUP_API}/join`, { token });
+    return this.changing(this.http.post<JoinedGroup>(`${this.GROUP_API}/join`, { token }));
   }
 
   leaveGroup(groupId: number): Observable<any> {
-    return this.http.post<any>(`${this.GROUP_API}/${groupId}/leave`, {});
+    return this.changing(this.http.post<any>(`${this.GROUP_API}/${groupId}/leave`, {}));
   }
 
   removeMember(groupId: number, userId: number): Observable<any> {
-    return this.http.delete<any>(`${this.GROUP_API}/${groupId}/members/${userId}`);
+    return this.changing(this.http.delete<any>(`${this.GROUP_API}/${groupId}/members/${userId}`));
   }
 
   private readonly USER_API = `${this.BASE_URL}/api/User`; // not in environment.endpoints either, see GROUP_API
@@ -259,7 +270,7 @@ export class SplitzService {
 
   onDeleteExpense(expenseId: number): Observable<any> {
     const url = `${this.BASE_URL}${this.ENDPOINTS.DELETE_EXPENSE}/${expenseId}`;
-    return this.http.delete<any>(url);
+    return this.changing(this.http.delete<any>(url));
   }
 
   get stream() {
@@ -339,7 +350,7 @@ export class SplitzService {
 
   onUpdateExpense(expense: any) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.UPDATE_EXPENSE}`;
-    return this.http.put<any>(url, expense);
+    return this.changing(this.http.put<any>(url, expense));
   }
 
   onGetExpenseDetails(expenseId: number) {
