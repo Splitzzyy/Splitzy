@@ -137,6 +137,7 @@
       <span class="tabular-nums" [class]="line.color">{{ line.amount | money }}</span>
       }
     </p>
+    @if (error) { <p role="alert" class="font-medium text-err wrap-anywhere">{{ error }}</p> }
     <button form="expense-form" class="btn btn-main" [disabled]="saving || !isValid()" [attr.aria-busy]="saving">
       {{ addOrEdit === 'Edit' ? (saving ? 'Saving changes' : 'Save changes') : (saving ? 'Saving expense' : 'Add expense') }}</button>
   </div>

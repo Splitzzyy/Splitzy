@@ -59,7 +59,7 @@ export class RecentactivityComponent implements OnInit {
 
   async loadActivityData(): Promise<any> {
     try {
-      this.activityData = await firstValueFrom(this.splitzService.getRecentActivity());
+      this.activityData = await firstValueFrom(this.splitzService.getRecentActivity(this.showLoader));
       this.showLoader = false;
     } catch (error) {
       console.error('Error loading activity data:', error);

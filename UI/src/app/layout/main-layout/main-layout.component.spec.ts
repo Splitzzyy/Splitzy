@@ -315,7 +315,8 @@ describe('MainLayoutComponent', () => {
       expect(modal.saving).toBeTrue();
       http.expectOne(EXPENSE).flush({ message: 'Dev is not in this group' }, { status: 400, statusText: 'Bad Request' });
       fixture.detectChanges();
-      expect(show).toHaveBeenCalledOnceWith('Dev is not in this group', 'error');
+      expect(page.querySelector('app-expense-modal [role=alert]')!.textContent).toBe('Dev is not in this group');
+      expect(show).not.toHaveBeenCalled();
       expect(component(ExpenseModalComponent)).toBe(modal);
       expect([modal.saving, modal.description]).toEqual([false, 'Dinner']);
       http.expectNone(DASHBOARD);

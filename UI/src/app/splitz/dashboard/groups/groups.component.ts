@@ -1,5 +1,5 @@
 import { Component, OnDestroy, OnInit, HostListener } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { CommonModule, Location } from '@angular/common';
 import { SplitzService } from '../../services/splitz.service';
 import { finalize, firstValueFrom, Subscription } from 'rxjs';
@@ -11,6 +11,7 @@ import { IconComponent } from '../../../shared/icon.component';
 import { LoaderComponent } from '../../loader/loader.component';
 import { ConfirmationModalComponent } from '../confirmation-modal/confirmation-modal.component';
 import { DialogComponent } from '../../../shared/dialog.component';
+import { MessagePageComponent } from '../../../shared/message-page.component';
 import { apiErrorMessage } from '../../utils/api-error.util';
 
 /** Names go into the confirmation modal's HTML; people joining by link choose their own. */
@@ -41,7 +42,9 @@ export interface MonthlyChartData {
     MembersDialogComponent,
     IconComponent,
     LoaderComponent,
-    ConfirmationModalComponent
+    ConfirmationModalComponent,
+    MessagePageComponent,
+    RouterLink
   ],
   templateUrl: './groups.component.html',
   styleUrls: ['./groups.component.css']
@@ -49,6 +52,7 @@ export interface MonthlyChartData {
 export class GroupsComponent implements OnInit, OnDestroy {
   groupId: number = 0;
   groupData: Group | null = null;
+  notFound = false;
   overview: MembersOverview | null = null;
   activeTab: string = 'expenses'; // Default active tab
   userId: any;
@@ -58,6 +62,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
   debts: any[] = []; // stays empty with an older API
   showExpenseModal: boolean = false;
   savingExpense = false;
+  saveError = '';
   showSettleModal: boolean = false;
   settleDebt?: Debt;
   showMembers = false;
@@ -115,7 +120,8 @@ export class GroupsComponent implements OnInit, OnDestroy {
       this.userId = this.splitzService.getUserId(); // not the one in the URL: the link may come from someone else
       this.groupId = +params['groupId'];
 
-      if (!this.groupData) {
+      if (!this.groupId) this.notFound = true;
+      else if (!this.groupData) {
         this.fetchGroupData(this.groupId);
       }
     });
@@ -125,7 +131,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
   async fetchGroupData(groupId: number): Promise<void> {
     const load = ++this.loads;
     try {
-      const data: any = await firstValueFrom(this.splitzService.onFetchGroupData(groupId));
+      const data: any = await firstValueFrom(this.splitzService.onFetchGroupData(groupId, !this.groupData));
       if (load !== this.loads) return; // asked for again since: this answer may be from before the last change
       this.overview = data;
       this.groupData = {
@@ -152,11 +158,8 @@ export class GroupsComponent implements OnInit, OnDestroy {
     } catch (error: any) {
       console.error('Error fetching group data:', error);
       if (load !== this.loads) return;
-      if ((error?.status === 403 || error?.status === 404) && !this.destroyed) {
-        this.groupData = null;
-        this.splitzService.show('This group no longer exists, or you are not in it.', 'error');
-        this.router.navigate(['/dashboard'], { replaceUrl: true });
-      }
+      this.notFound = [400, 403, 404].includes(error?.status); // 400: the number in the address can't be a group's
+      if (this.notFound) this.groupData = null;
     }
   }
 
@@ -270,26 +273,27 @@ export class GroupsComponent implements OnInit, OnDestroy {
   }
 
   handleExpenseSave(expense: any) {
+    if (this.savingExpense) return; // a double click, before the button is disabled
     this.savingExpense = true;
+    this.saveError = '';
     this.splitzService.onSaveExpense(expense).pipe(finalize(() => this.savingExpense = false)).subscribe({
       next: () => {
         this.closeExpenseModal();
         this.fetchGroupData(this.groupId);
-        this.splitzService.show('Expense Added Successfully!', 'success');
+        this.splitzService.show('Expense added', 'success');
       },
-      error: (error) => {
-        console.error('Error saving expense:', error);
-        this.splitzService.show(apiErrorMessage(error, 'Failed to add expense. Please try again.'), 'error');
-      }
+      error: (error) => this.saveFailed(apiErrorMessage(error, 'Could not add the expense. Please try again.'))
     });
   }
 
   handleExpenseEdit(expense: any) {
+    if (this.savingExpense) return;
     this.savingExpense = true;
+    this.saveError = '';
     this.splitzService.onUpdateExpense(expense).pipe(finalize(() => this.savingExpense = false)).subscribe({
       next: () => {
         this.closeExpenseModal();
-        this.splitzService.show('Expense Updated Successfully!', 'success');
+        this.splitzService.show('Changes saved', 'success');
         this.expenseDetailsCache.delete(expense.expenseId);
         this.fetchGroupData(this.groupId);
       },
@@ -302,10 +306,15 @@ export class GroupsComponent implements OnInit, OnDestroy {
           this.fetchGroupData(this.groupId);
           return;
         }
-        this.splitzService.show(apiErrorMessage(error, 'Failed to update expense'), 'error');
-        console.error('Error updating expense', error.error);
+        this.saveFailed(apiErrorMessage(error, 'Could not save the changes. Please try again.'));
       }
     });
+  }
+
+  /** In the form, or as a toast when the person has left the page. */
+  private saveFailed(message: string): void {
+    if (this.destroyed) this.splitzService.show(message, 'error');
+    else this.saveError = message;
   }
 
   openDeleteExpenseModal(expenseId: number, expenseName: string): void {
@@ -327,12 +336,12 @@ export class GroupsComponent implements OnInit, OnDestroy {
   private deleteExpense(expenseId: number): void {
     this.splitzService.onDeleteExpense(expenseId).subscribe({
       next: () => {
-        this.splitzService.show('Expense deleted successfully', 'success');
+        this.splitzService.show('Expense deleted', 'success');
         this.showConfirmModal = false;
         this.expandedExpenseMenu = null;
         this.fetchGroupData(this.groupId);
       },
-      error: (error) => this.splitzService.show(apiErrorMessage(error, 'Failed to delete expense'), 'error')
+      error: (error) => this.splitzService.show(apiErrorMessage(error, 'Could not delete the expense. Please try again.'), 'error')
     });
   }
 
@@ -369,7 +378,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
     return totalAmount;
   }
 
-  closeExpenseModal(): void { this.showExpenseModal = false; this.addOrEdit = null; }
+  closeExpenseModal(): void { this.showExpenseModal = false; this.addOrEdit = null; this.saveError = ''; }
 
   toggleExpenseOverview(expenseId: number, event: Event): void {
     event.stopPropagation();
@@ -388,7 +397,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
             }
           },
           error: (error) => {
-            this.splitzService.show(error.error, 'error');
+            this.splitzService.show(apiErrorMessage(error, 'Could not load the expense. Please try again.'), 'error');
             this.expandedExpenseOverview = null;
           }
         });
