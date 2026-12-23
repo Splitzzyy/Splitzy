@@ -18,6 +18,15 @@ namespace splitzy_dotnet.DTO
         public int Id { get; set; }
         public string Name { get; set; } = string.Empty;
         public decimal Amount { get; set; }
+        /// <summary>Where the net amount comes from. Positive: this person owes the caller; negative: the caller owes them.</summary>
+        public List<GroupAmount> Groups { get; set; } = new();
+    }
+
+    public class GroupAmount
+    {
+        public int GroupId { get; set; }
+        public string GroupName { get; set; } = string.Empty;
+        public decimal Amount { get; set; }
     }
 
     public class GroupSummary
@@ -25,6 +34,8 @@ namespace splitzy_dotnet.DTO
         public int GroupId { get; set; }
         public string GroupName { get; set; } = string.Empty;
         public decimal NetBalance { get; set; }
+        /// <summary>Everyone in the group, including invited people who haven't signed up.</summary>
+        public int MembersCount { get; set; }
     }
     public class LoginUserDTO
     {
