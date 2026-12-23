@@ -197,5 +197,63 @@ namespace spllitzy_dotnet_tests
 
             Assert.That(added.Select(a => a.GroupName), Is.EquivalentTo(new[] { "Flat", "Trip" }));
         }
+
+        // ---------- #256: amounts per group for each person, and member counts ----------
+
+        /// <summary>A group of these two with this balance of the first one; the second has the opposite.</summary>
+        private async Task<int> AddGroupAsync(string name, int me, int other, decimal myBalance)
+        {
+            var group = TestHelper.CreateTestGroup(name);
+            _context.Add(group);
+            await _context.SaveChangesAsync();
+            _context.AddRange(
+                TestHelper.CreateTestGroupMember(group.GroupId, me), TestHelper.CreateTestGroupMember(group.GroupId, other),
+                TestHelper.CreateTestGroupBalance(group.GroupId, me, myBalance), TestHelper.CreateTestGroupBalance(group.GroupId, other, -myBalance));
+            await _context.SaveChangesAsync();
+            return group.GroupId;
+        }
+
+        private async Task<UserDTO> DashboardAsync() => (UserDTO)((OkObjectResult)(await _controller.GetDashboard()).Result!).Value!;
+
+        private static IEnumerable<(int, string, decimal)> GroupsOf(PersonAmount person) => person.Groups.Select(g => (g.GroupId, g.GroupName, g.Amount));
+
+        // Balances of the caller in Trip and Office; the friend has the opposite
+        [TestCase(-20.5, 0, -20.5)] // one group
+        [TestCase(30, 12.25, 42.25)] // two in the same direction
+        [TestCase(-50, 20, -30)] // opposite directions: the net, with both groups listed
+        [TestCase(20, -50, -30)]
+        [TestCase(10, -10, 0)] // they cancel out: in neither list
+        public async Task Dashboard_ListsWhatEachPersonOwesPerGroup(decimal trip, decimal office, decimal net)
+        {
+            var (me, friend, flat) = await SeedGroupAsync(); // a third group, with nothing open
+            var ids = new[] { await AddGroupAsync("Trip", me, friend, trip), await AddGroupAsync("Office", me, friend, office) };
+
+            var home = await DashboardAsync();
+
+            Assert.That((home.OweTo.Count, home.OwedFrom.Count), Is.EqualTo((net < 0 ? 1 : 0, net > 0 ? 1 : 0)));
+            if (net != 0)
+            {
+                var person = home.OweTo.Concat(home.OwedFrom).Single();
+                Assert.That((person.Id, person.Name, person.Amount), Is.EqualTo((friend, "Friend", Math.Abs(net))));
+                Assert.That(GroupsOf(person), Is.EqualTo(new[] { (ids[0], "Trip", trip), (ids[1], "Office", office) }.Where(g => g.Item3 != 0)));
+                Assert.That(person.Groups.Sum(g => g.Amount), Is.EqualTo(net), "positive: they owe me");
+            }
+        }
+
+        [Test]
+        public async Task Dashboard_CountsMembers_AlsoThoseWhoHaveNotSignedUp_OrHaveNoBalance()
+        {
+            var (me, friend, flat) = await SeedGroupAsync(); // without balance rows
+            var trip = await AddGroupAsync("Trip", me, friend, 0);
+            var invited = TestHelper.CreatePlaceholderUser("invited@example.com");
+            _context.Add(invited);
+            await _context.SaveChangesAsync();
+            _context.Add(TestHelper.CreateTestGroupMember(trip, invited.UserId));
+            await _context.SaveChangesAsync();
+
+            var home = await DashboardAsync();
+
+            Assert.That(home.GroupWiseSummary.Select(g => (g.GroupId, g.GroupName, g.MembersCount)), Is.EquivalentTo(new[] { (flat, "Flat", 2), (trip, "Trip", 3) }));
+        }
     }
 }

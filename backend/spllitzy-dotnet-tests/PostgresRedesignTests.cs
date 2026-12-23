@@ -204,5 +204,25 @@ namespace spllitzy_dotnet_tests
             Assert.That(overview.GetProperty("debts").GetRawText(), Is.EqualTo(
                 $$"""[{"fromUserId":{{cara}},"fromName":"Cara","toUserId":{{ann}},"toName":"Ann","amount":78.33},{"fromUserId":{{bob}},"fromName":"Bob","toUserId":{{ann}},"toName":"Ann","amount":18.33}]"""));
         }
+
+        [Test]
+        public async Task Dashboard_NeedsNoMoreQueries_ForGroupsAndMemberCounts()
+        {
+            var (group, ann, bob, cara, _, _, _) = await SeedTripAsync();
+            var other = await AddGroupAsync(bob, bob, ann);
+            await AddExpenseAsync(other, bob, ann, 25);
+            var commands = new List<string>();
+            await using var db = NewContext(commands);
+
+            var home = Json((await Dashboards(db, ann).GetDashboard()).Result!);
+
+            Assert.That(commands, Has.Count.EqualTo(4), "user, groups, balances, names");
+            Assert.That(home.GetProperty("groupWiseSummary").EnumerateArray().Select(g => (g.GetProperty("groupId").GetInt32(), g.GetProperty("membersCount").GetInt32())),
+                Is.EquivalentTo(new[] { (group, 3), (other, 2) }));
+            Assert.That(home.GetProperty("oweTo").GetArrayLength(), Is.Zero);
+            Assert.That(home.GetProperty("owedFrom").GetRawText(), Is.EqualTo(
+                $$"""[{"id":{{cara}},"name":"Cara","amount":78.33,"groups":[{"groupId":{{group}},"groupName":"Goa trip","amount":78.33}]}""" +
+                $$""",{"id":{{bob}},"name":"Bob","amount":5.83,"groups":[{"groupId":{{group}},"groupName":"Goa trip","amount":18.33},{"groupId":{{other}},"groupName":"Goa","amount":-12.50}]}]"""));
+        }
     }
 }

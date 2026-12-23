@@ -47,9 +47,8 @@ namespace splitzy_dotnet.Controllers
 
             // Get user's group memberships
             var groupMemberships = await _context.GroupMembers
-                .AsNoTracking()
-                .Include(gm => gm.Group)
                 .Where(gm => gm.UserId == userId)
+                .Select(gm => new { gm.GroupId, GroupName = gm.Group.Name, MembersCount = gm.Group.GroupMembers.Count })
                 .ToListAsync();
 
             var userGroupIds = groupMemberships.Select(gm => gm.GroupId).ToList();
@@ -77,12 +76,23 @@ namespace splitzy_dotnet.Controllers
             var oweTo = new List<PersonAmount>();
             var owedFrom = new List<PersonAmount>();
 
-            foreach (var (personId, net) in NetWithEachPerson(userId, allGroupBalances))
+            var groupNames = groupMemberships.ToDictionary(gm => gm.GroupId, gm => gm.GroupName);
+
+            foreach (var debts in DebtsWithEachPerson(userId, allGroupBalances).GroupBy(d => d.PersonId))
             {
-                if (net > 0)
-                    owedFrom.Add(new PersonAmount { Id = personId, Name = users[personId], Amount = net });
-                else if (net < 0)
-                    oweTo.Add(new PersonAmount { Id = personId, Name = users[personId], Amount = Math.Abs(net) });
+                var net = debts.Sum(d => d.Amount);
+                if (net == 0)
+                    continue;
+
+                (net > 0 ? owedFrom : oweTo).Add(new PersonAmount
+                {
+                    Id = debts.Key,
+                    Name = users[debts.Key],
+                    Amount = Math.Abs(net),
+                    Groups = debts.OrderBy(d => d.GroupId)
+                        .Select(d => new GroupAmount { GroupId = d.GroupId, GroupName = groupNames[d.GroupId], Amount = d.Amount })
+                        .ToList()
+                });
             }
 
             var groupWiseSummary = groupMemberships
@@ -92,8 +102,9 @@ namespace splitzy_dotnet.Controllers
                     return new GroupSummary
                     {
                         GroupId = gm.GroupId,
-                        GroupName = gm.Group.Name,
-                        NetBalance = balance?.NetBalance ?? 0
+                        GroupName = gm.GroupName,
+                        NetBalance = balance?.NetBalance ?? 0,
+                        MembersCount = gm.MembersCount
                     };
                 })
                 .ToList();
@@ -116,13 +127,13 @@ namespace splitzy_dotnet.Controllers
         }
 
         /// <summary>
-        /// What each person owes the user (positive) or is owed by the user (negative), netted across all
-        /// groups: debts are simplified per group, then summed per person.
+        /// What each person owes the user (positive) or is owed by the user (negative) in each group, after
+        /// simplifying the group's debts. The sum per person is their net across all groups.
         /// </summary>
         /// <param name="balances">Balances of every member of the user's groups.</param>
-        private static Dictionary<int, decimal> NetWithEachPerson(int userId, IEnumerable<GroupBalance> balances)
+        private static List<(int PersonId, int GroupId, decimal Amount)> DebtsWithEachPerson(int userId, IEnumerable<GroupBalance> balances)
         {
-            var net = new Dictionary<int, decimal>();
+            var debts = new List<(int, int, decimal)>();
 
             foreach (var group in balances.GroupBy(b => b.GroupId))
             {
@@ -132,13 +143,13 @@ namespace splitzy_dotnet.Controllers
                 foreach (var s in ExpenseSimplifier.Simplify(netMap))
                 {
                     if (s.FromUser == userId)
-                        net[s.ToUser] = net.GetValueOrDefault(s.ToUser) - s.Amount;
+                        debts.Add((s.ToUser, group.Key, -s.Amount));
                     else if (s.ToUser == userId)
-                        net[s.FromUser] = net.GetValueOrDefault(s.FromUser) + s.Amount;
+                        debts.Add((s.FromUser, group.Key, s.Amount));
                 }
             }
 
-            return net;
+            return debts;
         }
 
 
@@ -345,7 +356,7 @@ namespace splitzy_dotnet.Controllers
                 .Where(b => groupIds.Contains(b.GroupId))
                 .ToListAsync();
 
-            var amountOwed = NetWithEachPerson(userId, balances).GetValueOrDefault(request.OwedUserId);
+            var amountOwed = DebtsWithEachPerson(userId, balances).Where(d => d.PersonId == request.OwedUserId).Sum(d => d.Amount);
 
             if (amountOwed <= 0)
                 return BadRequest(new { success = false, message = "This person does not owe you anything" });
