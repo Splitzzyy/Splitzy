@@ -81,7 +81,7 @@
 
 @defer (when form() === 'group') {
 @if (form() === 'group') {
-<app-group-modal [saving]="saving" (close)="open.set(null)" (save)="saveGroup($event)" />
+<app-group-modal #groupForm (close)="open.set(null)" />
 }
 } @error {
 @if (form() === 'group') { <ng-container [ngTemplateOutlet]="notLoaded" /> }

@@ -128,6 +128,7 @@ A card of at most `maxWidth` from 1024px, full screen below. It is open as long 
 - **`busy`:** while true none of these closes it. The button that was disabled gets the focus back when `busy` ends.
 - **Focus** starts on the element with `autofocus`, otherwise on the close button, and returns to what opened the dialog.
 - **Errors** belong into the dialog, with `role="alert"`. A toast is shown above it, but it can't be clicked, isn't read out while the dialog is open, and may cover the form on a phone.
+- **A question:** `small` makes it a box in the middle at every width, without a close button: put `autofocus` on the safe button. It can be shown over another `app-dialog`; Escape closes only the box. While the box is busy, make the dialog behind it busy too, otherwise Escape closes that one. Example: `members-dialog`.
 - **In tests:** `(closed)` arrives a moment after the click (`await until(...)`). `expectSavedOnce` works with an `app-dialog`.
 
 ## Frame, balances and groups
@@ -154,3 +155,5 @@ splitzService.show('Payment recorded', 'success', undefined, {       // 8 second
 ```
 
 It stays while the pointer or the focus is on it. `run` is called at most once, and the toast is gone by then.
+
+With an action, the next Tab goes to its button. Signing out removes toasts with an action.

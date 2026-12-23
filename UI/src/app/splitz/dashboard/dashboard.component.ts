@@ -8,6 +8,7 @@ import { ExpenseModalComponent } from './expense-modal/expense-modal.component';
 import { GroupModalComponent } from './group-modal/group-modal.component';
 import { LoaderComponent } from '../loader/loader.component';
 import { MobileDashboardComponent } from '../mobile-dashboard/mobile-dashboard.component';
+import { DialogComponent } from '../../shared/dialog.component';
 import { OwedFrom, ReminderRequest } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 
@@ -22,6 +23,7 @@ export interface Group {
   imports: [
     CommonModule,
     RouterModule,
+    DialogComponent,
     ExpenseModalComponent,
     GroupModalComponent,
     LoaderComponent,
@@ -45,7 +47,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
   public selectedGroupId: number | null = null;
   public selectedGroupMembers: any[] = [];
   public showGroupModal: boolean = false;
-  public savingGroup: boolean = false;
   public showLoader: boolean = true;
   public userEmail: string = '';
   addOrEdit: 'Add' | 'Edit' | null = null;
@@ -111,20 +112,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   closeGroupModal(): void {
     this.showGroupModal = false;
-  }
-
-  onGroupSaved(group: any): void {
-    this.savingGroup = true;
-    this.splitzService.onCreateGroup(group).pipe(finalize(() => this.savingGroup = false)).subscribe({
-      next: (response: any) => {
-        this.closeGroupModal();
-        this.splitzService.show('Group created successfully!', 'success');
-      },
-      error: (error: any) => {
-        console.error('Error creating group:', error);
-        this.splitzService.show(apiErrorMessage(error, 'Failed to create group. Please try again.'), 'error');
-      }
-    });
   }
 
   navigateToAllGroups(): void {

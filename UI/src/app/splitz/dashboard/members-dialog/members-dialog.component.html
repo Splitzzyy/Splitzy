@@ -1,0 +1,112 @@
+<app-dialog [title]="overview.name" maxWidth="880px" [busy]="adding || sending" (closed)="close.emit()">
+  <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[repeat(2,minmax(0,1fr))] lg:gap-9">
+    <div class="flex flex-col gap-6">
+      @if (hasInviteLink) {
+        <section class="flex flex-col gap-3 rounded-[20px] border border-line bg-card p-[18px]">
+          <h3 #linkTitle tabindex="-1" class="text-lg font-bold tracking-[-.03em] outline-none">Invite link</h3>
+          @if (link?.enabled) {
+            <p class="text-mute">Anyone with this link can join after signing in.
+              @if (link!.expiresAt) { Expires on {{ link!.expiresAt | date:'d MMM yyyy':'+0530' }}. }</p>
+            <input #field readonly aria-label="Invite link" [value]="link!.url" (focus)="field.select()"
+              class="h-[50px] w-full rounded-field border border-field-edge bg-bg px-4 text-ellipsis select-text!">
+            <div class="flex gap-2.5">
+              <button type="button" (click)="copy(field)" class="btn btn-main btn-sm flex-1">
+                <app-icon [name]="copied ? 'check' : 'copy'" [size]="18" /><span aria-live="polite">{{ copied ? 'Copied' : 'Copy link' }}</span></button>
+              @if (canShare) {
+                <button type="button" (click)="share()" class="btn btn-outline btn-sm flex-1"><app-icon name="share-2" [size]="18" />Share</button>
+              }
+            </div>
+            @if (link!.canManage) {
+              <div class="flex flex-wrap gap-x-6">
+                <button type="button" (click)="askReset()" class="btn btn-text btn-sm"><app-icon name="refresh-cw" [size]="18" />Reset link</button>
+                <button type="button" (click)="askTurnOff()" class="btn btn-text btn-sm"><app-icon name="unlink" [size]="18" />Turn off</button>
+              </div>
+            } @else {
+              <p class="text-sm text-mute">Only the person who created this group can reset it or turn it off.</p>
+            }
+          } @else if (link) {
+            <p class="text-mute">The link is off. Nobody can join with it.
+              @if (!link.canManage) { Only the person who created this group can turn it on. }</p>
+            @if (link.canManage) {
+              <button type="button" (click)="createLink()" [disabled]="loadingLink" [attr.aria-busy]="loadingLink" class="btn btn-outline btn-sm">
+                {{ loadingLink ? 'Creating a new link' : 'Create a new link' }}</button>
+            }
+          } @else if (loadingLink) {
+            <p class="min-h-[206px] text-mute">Loading the link</p>
+          }
+          @if (linkError) {
+            <p role="alert" class="font-medium text-err">{{ linkError }}</p>
+            @if (!link) { <button type="button" (click)="loadLink()" class="btn btn-outline btn-sm">Try again</button> }
+          }
+        </section>
+      }
+
+      <form (submit)="$event.preventDefault(); add()" novalidate class="flex flex-col gap-2">
+        <label for="member-email" class="text-lg font-semibold tracking-[-.03em]">Add by email</label>
+        <div class="flex gap-2.5">
+          <input #address id="member-email" type="email" autocomplete="off" placeholder="name@example.com" [value]="email"
+            (input)="email = address.value; emailError = ''" [readonly]="adding" aria-describedby="member-email-note" [attr.aria-invalid]="!!emailError"
+            class="h-[50px] min-w-0 flex-1 rounded-field border border-field-edge bg-soft px-4 select-text! placeholder:text-mute aria-[invalid=true]:border-2 aria-[invalid=true]:border-err">
+          <button class="btn btn-outline flex-none" [disabled]="adding" [attr.aria-busy]="adding">{{ adding ? 'Adding' : 'Add' }}</button>
+        </div>
+        <div id="member-email-note" class="wrap-anywhere">
+          @if (emailError) { <p role="alert" class="font-medium text-err">{{ emailError }}</p> }
+          <p role="status" class="text-mute">{{ added }}</p>
+        </div>
+      </form>
+    </div>
+
+    <div class="flex flex-col gap-5">
+      <section class="flex flex-col gap-2">
+        <h3 #membersTitle tabindex="-1" class="text-lg font-bold tracking-[-.03em] outline-none">
+          {{ members.length }} {{ members.length === 1 ? 'member' : 'members' }}</h3>
+        <ul class="rounded-card border border-line bg-card px-[18px] py-1">
+          @for (member of members; track member.memberId) {
+            <li class="flex min-h-[60px] items-center gap-3 border-b border-line py-1.5 last:border-b-0">
+              <app-avatar [name]="member.memberName" [userId]="member.memberId" />
+              <div class="min-w-0 flex-1 wrap-anywhere">
+                <p class="font-semibold">{{ member.memberId === currentUserId ? 'You' : member.memberName }}
+                  @if (member.isRegistered === false) {
+                    <span class="ml-1 inline-block rounded-full bg-tint px-2 text-xs/5 font-semibold text-on-tint">Pending</span>
+                  }</p>
+                <p class="text-sm text-mute">{{ member.memberEmail }}</p>
+              </div>
+              @if (canRemove(member)) {
+                <button type="button" (click)="askRemove(member)" [attr.aria-label]="'Remove ' + member.memberName"
+                  class="btn btn-text btn-sm flex-none">Remove</button>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+
+      <div class="flex flex-col items-start">
+        @if (overview.expenses?.length) {
+          <button type="button" (click)="exportCsv()" class="btn btn-text btn-sm"><app-icon name="download" />Export expenses as CSV</button>
+        } @else {
+          <p class="flex min-h-11 items-center gap-2 text-mute"><app-icon name="download" />Nothing to export yet</p>
+        }
+        @if (canLeave) {
+          <button type="button" (click)="askLeave()" class="btn btn-text btn-sm text-err"><app-icon name="log-out" />Leave group</button>
+        }
+        @if (canDelete) {
+          <button type="button" (click)="askDelete()" class="btn btn-text btn-sm text-err"><app-icon name="trash-2" />Delete group</button>
+        }
+      </div>
+    </div>
+  </div>
+</app-dialog>
+
+@if (question; as question) {
+  <app-dialog #box small [title]="question.title" [busy]="sending" (closed)="this.question = null">
+    @if (question.text) { <p class="text-mute">{{ question.text }}</p> }
+    @if (questionError) { <p role="alert" [class]="question.request ? 'mt-2 font-medium text-err' : 'text-mute'">{{ questionError }}</p> }
+    <div footer class="flex flex-wrap gap-2.5">
+      <button #safe type="button" autofocus (click)="box.close()" [disabled]="sending" class="btn btn-outline btn-sm flex-1">{{ question.no }}</button>
+      @if (question.yes) {
+        <button type="button" (click)="confirm(question)" [disabled]="sending" [attr.aria-busy]="sending" class="btn btn-sm flex-1"
+          [class]="question.request ? 'btn-danger' : 'btn-main'">{{ question.yes }}</button>
+      }
+    </div>
+  </app-dialog>
+}

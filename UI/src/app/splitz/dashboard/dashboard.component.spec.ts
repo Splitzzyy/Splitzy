@@ -8,7 +8,7 @@ import { throwError } from 'rxjs';
 import { SplitzService } from '../services/splitz.service';
 import { environment } from '../../../environments/environment';
 import { ExpenseModalComponent } from './expense-modal/expense-modal.component';
-import { GroupModalComponent } from './group-modal/group-modal.component';
+import { until } from '../../testing/http-testing';
 import { expectSavedOnce } from '../../testing/save-once';
 import { DashboardComponent } from './dashboard.component';
 
@@ -50,10 +50,9 @@ describe('DashboardComponent', () => {
       fixture.detectChanges();
     };
     const modal = () => fixture.debugElement.query(By.directive(ExpenseModalComponent))?.componentInstance as ExpenseModalComponent;
-    const saveButton = () => ([...fixture.nativeElement.querySelectorAll('app-expense-modal button')] as HTMLButtonElement[])
-      .find(b => b.textContent!.includes('Add Expense'))!;
+    const saveButton = () => fixture.nativeElement.querySelector('app-expense-modal button[form]') as HTMLButtonElement;
 
-    beforeEach(() => {
+    beforeEach(async () => {
       http = TestBed.inject(HttpTestingController);
       show = spyOn(TestBed.inject(SplitzService), 'show');
       component.showLoader = false;
@@ -62,7 +61,7 @@ describe('DashboardComponent', () => {
       component.addOrEdit = 'Add';
       component.selectedGroupMembers = [{ memberId: 7, memberName: 'Me' }, { memberId: 8, memberName: 'Bob' }];
       component.showExpenseModal = true;
-      refresh();
+      await until(() => (refresh(), !!modal())); // loaded when it is opened
       modal().description = 'Dinner';
       modal().amount = 100;
       modal().paidBy = 7;
@@ -104,21 +103,22 @@ describe('DashboardComponent', () => {
       expect(edited.headers.get('Idempotency-Key')).not.toBe(first.headers.get('Idempotency-Key'));
     });
 
-    it('cannot be closed while saving, so the answer never reaches another form', () => {
-      const close = () => {
-        const backdrop = fixture.nativeElement.querySelector('app-expense-modal > div') as HTMLElement;
-        const [x, cancel] = [backdrop.querySelector('button')!, saveButton().previousElementSibling as HTMLButtonElement];
-        [x, cancel, backdrop].forEach(e => e.click());
+    it('cannot be closed while saving, so the answer never reaches another form', async () => {
+      const close = async () => {
+        const backdrop = fixture.nativeElement.querySelector('app-expense-modal dialog') as HTMLDialogElement;
+        const x = backdrop.querySelector('button')!;
+        [x, backdrop].forEach(e => e.click());
+        await new Promise(resolve => setTimeout(resolve, 20)); // the browser reports the closing a moment later
         refresh();
       };
       saveButton().click();
       refresh();
-      close();
+      await close();
       expect(modal()?.description).toBe('Dinner');
 
       http.expectOne(url).error(new ProgressEvent('error'));
       refresh();
-      close();
+      await close();
       expect(modal()).toBeUndefined();
     });
 
@@ -133,17 +133,26 @@ describe('DashboardComponent', () => {
       expect(show.calls.allArgs()).toEqual([['Expense Added Successfully!', 'success']]);
       expect(modal()).toBeUndefined();
     });
+
+    it('is saved once, also when the answer is lost', () => {
+      expectSavedOnce(fixture, http, 'app-expense-modal', url, 'Add expense', () => (modal().amount = 120));
+    });
   });
 
   it('creates a group once, also when the answer is lost and it is saved again', () => {
     component.openCreateGroupModal();
     fixture.componentRef.changeDetectorRef.markForCheck();
     fixture.detectChanges();
-    const form: GroupModalComponent = fixture.debugElement.query(By.directive(GroupModalComponent)).componentInstance;
-    Object.assign(form, { groupName: 'Trip', userEmails: ['a@example.com'] });
+    const type = (field: string, value: string) => {
+      const input = fixture.nativeElement.querySelector(field) as HTMLInputElement;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    };
+    type('#group-name', 'Trip');
+    type('#group-email', 'a@example.com');
 
     expectSavedOnce(fixture, TestBed.inject(HttpTestingController), 'app-group-modal',
-      `${environment.apiBaseUrl}${environment.endpoints.CREATE_GROUP}`, 'Create Group', () => form.userEmails.push('b@example.com'));
+      `${environment.apiBaseUrl}${environment.endpoints.CREATE_GROUP}`, 'Create group', () => type('#group-email', 'b@example.com'));
   });
 
   it('shows why the API refused a reminder', () => {

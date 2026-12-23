@@ -1,21 +1,28 @@
-import { Component, EventEmitter, Input, Output, OnInit } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Subscription } from 'rxjs';
+import { AvatarComponent } from '../../../shared/avatar.component';
+import { DialogComponent } from '../../../shared/dialog.component';
+import { MoneyPipe } from '../../../shared/money.pipe';
 import { SplitzService } from '../../services/splitz.service';
-import { OcrService } from '../../services/ocr.service';
 import { ExpenseCategory, ExpensePayment, SplitMember } from '../../splitz.model';
+import { apiErrorMessage } from '../../utils/api-error.util';
 import { categorizeExpense } from '../../utils/expense-categorizer.util';
 import { IdempotencyKeys } from '../../utils/idempotency.util';
 import { isSplitTotalAccepted, MAX_AMOUNT, roundToPaise, splitEqually, toPaise } from '../../utils/split-amounts.util';
 
+/** localStorage: the group of the expense saved last in this browser */
+const LAST_GROUP = 'lastGroupId';
+
 @Component({
   selector: 'app-expense-modal',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [NgTemplateOutlet, FormsModule, AvatarComponent, DialogComponent, MoneyPipe],
   templateUrl: './expense-modal.component.html',
   styleUrls: ['./expense-modal.component.css']
 })
-export class ExpenseModalComponent implements OnInit {
+export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
   @Input() groupId!: number;
   /** To choose from when no group is given (opened from Home or +) */
   @Input() groups: { groupId: number; groupName: string }[] = [];
@@ -29,7 +36,7 @@ export class ExpenseModalComponent implements OnInit {
   @Output() save = new EventEmitter<any>();
   @Output() edit = new EventEmitter<any>();
 
-  amount: number = 0;
+  amount: number | null = null;
   description: string = '';
   paidBy: number | null = null;
   /** Several payers, each with an amount (#189); off means paidBy paid it all. */
@@ -39,13 +46,18 @@ export class ExpenseModalComponent implements OnInit {
   /** What each member paid, by member id, while multiplePayers is on. */
   paidAmounts: Record<number, number> = {};
   splitMembers: SplitMember[] = [];
-  selectAllChecked: boolean = false;
   isUnequalSplit: boolean = false;
-  isScanning: boolean = false;
   selectedCategory: ExpenseCategory = ExpenseCategory.Uncategorized;
+  /** The members of the chosen group, or the expense to edit */
+  loading = false;
+  loadError = '';
 
+  private request?: Subscription;
+  /** Shares entered by a person stay when the total or the people change; until then they are kept equal. */
+  private sharesTyped = false;
   private categoryDebounceTimer: any = null;
-  private isManualCategory: boolean = false;
+  /** Only a category guessed from the text changes with the text. */
+  private categoryFrom: 'text' | 'stored' | 'person' = 'text';
   private readonly idempotencyKeys = new IdempotencyKeys();
 
   ExpenseCategory = ExpenseCategory;
@@ -53,118 +65,188 @@ export class ExpenseModalComponent implements OnInit {
     .filter(([, value]) => typeof value === 'number')
     .map(([key, value]) => ({ label: key, value: value as ExpenseCategory }));
 
-  constructor(
-    private splitzService: SplitzService,
-    private ocrService: OcrService
-  ) { }
+  constructor(private splitzService: SplitzService) { }
 
   ngOnInit() {
-    this.splitMembers = this.members.map(member => ({
+    // The group page doesn't say who is signed in
+    this.currentUserId = Number(this.currentUserId || localStorage.getItem('userId'));
+    this.setMembers(this.members);
+
+    this.splitzService.supportsMultiplePayers().subscribe(supported => this.multiplePayersSupported = supported);
+
+    if (this.addOrEdit === 'Edit' && this.expenseId) this.loadExpense();
+    else this.chooseFirstGroup();
+  }
+
+  /** The groups may arrive after the form was opened. */
+  ngOnChanges({ groups }: SimpleChanges) {
+    if (groups && !groups.firstChange) this.chooseFirstGroup();
+  }
+
+  ngOnDestroy() {
+    clearTimeout(this.categoryDebounceTimer);
+    this.request?.unsubscribe();
+  }
+
+  /** The group page may leave out the groups: then there is no name to show. */
+  isGroupKnown(): boolean {
+    return this.groups.some(g => g.groupId === this.groupId);
+  }
+
+  nameOf(member: SplitMember): string {
+    return member.id === this.currentUserId ? 'You' : member.name;
+  }
+
+  isChecked(event: Event): boolean {
+    return (event.target as HTMLInputElement).checked;
+  }
+
+  /** Scrolling with the pointer over a focused amount would change it. */
+  onWheel({ target }: Event) {
+    if (target instanceof HTMLInputElement && target === document.activeElement) target.blur();
+  }
+
+  /** So that typing replaces the amount */
+  selectText(event: Event) {
+    (event.target as HTMLInputElement).select();
+  }
+
+  /** The group used last in this browser, unless one was given. */
+  private chooseFirstGroup() {
+    if (this.groupId != null) return;
+    const last = Number(localStorage.getItem(LAST_GROUP));
+    const group = this.groups.find(g => g.groupId === last) ?? this.groups[0];
+    if (group) this.changeGroup(group.groupId);
+  }
+
+  changeGroup(groupId: number) {
+    this.groupId = groupId;
+    this.load();
+  }
+
+  load() {
+    this.request?.unsubscribe(); // an older answer must not replace the people of the group chosen last
+    if (this.addOrEdit === 'Edit') this.loadExpense();
+    else this.loadMembers();
+  }
+
+  private loadMembers() {
+    this.setMembers([]);
+    this.loading = true;
+    this.loadError = '';
+    this.request = this.splitzService.onFetchGroupData(this.groupId).subscribe({
+      next: group => {
+        this.loading = false;
+        this.setMembers(group.members ?? []);
+      },
+      error: error => this.failed(apiErrorMessage(error, "Couldn't load the people of this group."))
+    });
+  }
+
+  private setMembers(members: any[]) {
+    this.splitMembers = members.map(member => ({
       name: member.memberName || member.name || 'Unknown',
-      avatarLetter: (member.memberName || member.name || 'Unknown').charAt(0).toUpperCase(),
-      isSelected: false,
+      isPending: member.isRegistered === false,
+      isSelected: this.addOrEdit !== 'Edit',
       id: member.memberId || member.id,
       amount: 0,
       customAmount: 0
     }));
+    if (this.currentUserId) this.paidBy = this.currentUserId;
+    this.multiplePayers = false;
+    this.sharesTyped = false;
+    if (this.isUnequalSplit) this.initializeUnequalSplit();
+  }
 
-    if (this.currentUserId) {
-      this.paidBy = this.currentUserId;
-    }
-
-    this.splitzService.supportsMultiplePayers().subscribe(supported => this.multiplePayersSupported = supported);
-
-    if (this.addOrEdit === 'Edit' && this.expenseId) {
-      this.splitzService.onGetExpenseDetails(this.expenseId).subscribe({
-        next: (response) => {
-          if (response.success) {
-            this.expenseId = response.data.expenseId;
-            this.description = response.data.name;
-            this.amount = response.data.amount;
-            this.paidBy = response.data.paidBy.userId;
-            const payments: ExpensePayment[] = response.data.payments ?? [];
-            if (payments.length > 1) {
-              this.multiplePayers = true;
-              this.paidAmounts = Object.fromEntries(this.splitMembers.map(m =>
-                [m.id, payments.find(p => p.userId === m.id)?.amount ?? 0]));
-            }
-            this.selectedCategory = response.data.category ?? ExpenseCategory.Uncategorized;
-            this.isManualCategory = true; // ✅ Lock: preserve API category, typing won't override
-
-            const splits = response.data.splits;
-            const firstSplitAmount = splits[0]?.amount || 0;
-            // Equal shares can differ by one paisa (extra paise go to the first shares)
-            const isUnequal = splits.some((split: any) => Math.abs(toPaise(split.amount) - toPaise(firstSplitAmount)) > 1);
-
-            this.isUnequalSplit = isUnequal;
-
-            splits.forEach((split: any) => {
-              const member = this.splitMembers.find(m => m.id === split.userId);
-              if (member) {
-                member.isSelected = true;
-                member.amount = split.amount;
-                if (this.isUnequalSplit) {
-                  member.customAmount = split.amount;
-                }
-              }
-            });
-
-            this.selectAllChecked = this.splitMembers.every(m => m.isSelected);
-          } else {
-            this.splitzService.show(response.message, 'error');
-          }
-        },
-        error: (error) => {
-          console.error('Error Getting Expense Detail', error);
-          this.splitzService.show(error.error?.message || 'Failed to fetch expense details', 'error');
+  private loadExpense() {
+    this.loading = true;
+    this.loadError = '';
+    this.request = this.splitzService.onGetExpenseDetails(this.expenseId!).subscribe({
+      next: (response) => {
+        if (!response.success) return this.failed(response.message);
+        this.loading = false;
+        this.expenseId = response.data.expenseId;
+        this.description = response.data.name;
+        this.amount = response.data.amount;
+        this.paidBy = response.data.paidBy.userId;
+        const payments: ExpensePayment[] = response.data.payments ?? [];
+        if (payments.length > 1) {
+          this.multiplePayers = true;
+          this.paidAmounts = Object.fromEntries(this.splitMembers.map(m =>
+            [m.id, payments.find(p => p.userId === m.id)?.amount ?? 0]));
         }
-      });
-    }
+        this.selectedCategory = response.data.category ?? ExpenseCategory.Uncategorized;
+        this.categoryFrom = 'stored';
+
+        const splits = response.data.splits;
+        const firstSplitAmount = splits[0]?.amount || 0;
+        // Equal shares can differ by one paisa (extra paise go to the first shares)
+        this.isUnequalSplit = splits.some((split: any) => Math.abs(toPaise(split.amount) - toPaise(firstSplitAmount)) > 1);
+        this.sharesTyped = this.isUnequalSplit;
+
+        splits.forEach((split: any) => {
+          const member = this.splitMembers.find(m => m.id === split.userId);
+          if (member) {
+            member.isSelected = true;
+            member.amount = split.amount;
+            if (this.isUnequalSplit) {
+              member.customAmount = split.amount;
+            }
+          }
+        });
+      },
+      error: error => this.failed(apiErrorMessage(error, 'Failed to fetch expense details'))
+    });
   }
 
-  ngOnDestroy() {
-    clearTimeout(this.categoryDebounceTimer); // ✅ Cleanup on modal destroy
+  private failed(message: string) {
+    this.loading = false;
+    this.loadError = message;
   }
 
-  // ✅ Fixed: removed the old === Uncategorized guard
-  // Now re-detects every time description changes, unless user manually picked
   onDescriptionChange() {
+    if (this.categoryFrom === 'person') return;
     clearTimeout(this.categoryDebounceTimer);
 
     if (!this.description?.trim()) {
       // Description cleared → reset everything
-      this.isManualCategory = false;
+      this.categoryFrom = 'text';
       this.selectedCategory = ExpenseCategory.Uncategorized;
       return;
     }
 
-    if (this.isManualCategory) return; // User picked manually → don't override
-
-    this.categoryDebounceTimer = setTimeout(() => {
-      this.selectedCategory = categorizeExpense(this.description); // ✅ Always re-detect
-    }, 300);
+    if (this.categoryFrom === 'text') this.categoryDebounceTimer = setTimeout(() => this.guessCategory(), 300);
   }
 
-  // ✅ User manually changed dropdown → lock auto-detect
+  private guessCategory() {
+    clearTimeout(this.categoryDebounceTimer);
+    this.categoryDebounceTimer = null;
+    this.selectedCategory = categorizeExpense(this.description);
+  }
+
+  /** Picked by the person: typing doesn't change it any more */
   onCategoryChange() {
-    this.isManualCategory = true;
+    clearTimeout(this.categoryDebounceTimer);
+    this.categoryDebounceTimer = null;
+    this.categoryFrom = 'person';
+  }
+
+  /** The share of everyone selected, by member id. */
+  shares(): Map<number, number> {
+    const selected = this.splitMembers.filter(m => m.isSelected);
+    const amounts = this.isUnequalSplit ? selected.map(m => m.customAmount || 0) : splitEqually(this.amount ?? 0, selected.length);
+    return new Map(selected.map((m, i) => [m.id, amounts[i]]));
   }
 
   getSplitAmount(member: SplitMember): number {
-    if (!member.isSelected) return 0;
-
-    if (this.isUnequalSplit) {
-      return member.customAmount || 0;
-    } else {
-      const selectedMembers = this.splitMembers.filter(m => m.isSelected);
-      return splitEqually(this.amount, selectedMembers.length)[selectedMembers.indexOf(member)];
-    }
+    return this.shares().get(member.id) ?? 0;
   }
 
   setSplitMode(isUnequal: boolean) {
     if (this.isUnequalSplit === isUnequal) return;
 
     this.isUnequalSplit = isUnequal;
+    this.sharesTyped = false;
 
     if (this.isUnequalSplit) {
       this.initializeUnequalSplit();
@@ -175,46 +257,35 @@ export class ExpenseModalComponent implements OnInit {
 
   initializeUnequalSplit() {
     const selectedMembers = this.splitMembers.filter(m => m.isSelected);
-    if (selectedMembers.length === 0 || this.amount === 0) return;
+    if (selectedMembers.length === 0 || !this.amount) return;
 
     const shares = splitEqually(this.amount, selectedMembers.length);
     selectedMembers.forEach((member, i) => member.customAmount = shares[i]);
   }
 
-  toggleSelectAll() {
-    this.splitMembers.forEach(member => member.isSelected = this.selectAllChecked);
+  isEveryoneSelected(): boolean {
+    return this.splitMembers.every(m => m.isSelected);
+  }
+
+  isSomeoneSelected(): boolean {
+    return this.splitMembers.some(m => m.isSelected);
+  }
+
+  selectEveryone(selected: boolean) {
+    this.splitMembers.forEach(member => member.isSelected = selected);
     this.onMemberToggle();
   }
 
   onAmountChange() {
-    if (this.isUnequalSplit && this.amount > 0) {
-      const selectedCount = this.splitMembers.filter(m => m.isSelected).length;
-      if (selectedCount > 0) this.initializeUnequalSplit();
-    }
+    if (this.isUnequalSplit && !this.sharesTyped) this.initializeUnequalSplit();
   }
 
   onMemberToggle() {
-    this.selectAllChecked = this.splitMembers.every(m => m.isSelected);
-
-    if (this.isUnequalSplit && this.amount > 0) {
-      const selectedCount = this.splitMembers.filter(m => m.isSelected).length;
-      if (selectedCount > 0) {
-        this.initializeUnequalSplit();
-      } else {
-        this.splitMembers.forEach(m => m.customAmount = 0);
-      }
-    }
+    if (this.isUnequalSplit && !this.sharesTyped) this.initializeUnequalSplit();
   }
 
   onCustomAmountChange(member: SplitMember) {
-    const totalCustomAmount = this.getTotalCustomAmount();
-    if (totalCustomAmount > this.amount) {
-      const otherAmounts = this.splitMembers
-        .filter(m => m.isSelected && m.id !== member.id)
-        .reduce((sum, m) => sum + (m.customAmount || 0), 0);
-      member.customAmount = Math.max(0, roundToPaise(this.amount - otherAmounts));
-    }
-
+    this.sharesTyped = true;
     if (member.customAmount && member.customAmount < 0) {
       member.customAmount = 0;
     }
@@ -229,21 +300,26 @@ export class ExpenseModalComponent implements OnInit {
   }
 
   getRemainingAmount(): number {
-    return (toPaise(this.amount) - toPaise(this.getTotalCustomAmount())) / 100;
+    return (toPaise(this.amount ?? 0) - toPaise(this.getTotalCustomAmount())) / 100;
   }
 
   isSplitValid(): boolean {
     if (!this.isUnequalSplit) return true;
-    return isSplitTotalAccepted(this.amount, this.splitMembers.filter(m => m.isSelected).map(m => m.customAmount || 0));
+    return isSplitTotalAccepted(this.amount ?? 0, this.splitMembers.filter(m => m.isSelected).map(m => m.customAmount || 0));
   }
 
   /** Starts from the current payer paying it all; turning it off goes back to that single payer. */
   setMultiplePayers(on: boolean) {
-    this.multiplePayers = on;
-    if (on) {
+    if (on && !this.multiplePayers) {
       this.paidAmounts = Object.fromEntries(
-        this.splitMembers.map(m => [m.id, m.id === this.paidBy ? roundToPaise(this.amount) : 0]));
+        this.splitMembers.map(m => [m.id, m.id === this.paidBy ? roundToPaise(this.amount ?? 0) : 0]));
     }
+    this.multiplePayers = on;
+  }
+
+  pickPayer(memberId: number) {
+    this.setMultiplePayers(false);
+    this.paidBy = memberId;
   }
 
   /** Members who paid something, in member order. */
@@ -256,7 +332,7 @@ export class ExpenseModalComponent implements OnInit {
   /** Amount still to assign to payers: negative when the payments go over the total. In paise, no float drift. */
   getPaymentsRemaining(): number {
     const paid = this.enteredPayments().reduce((sum, p) => sum + toPaise(p.amount), 0);
-    return (toPaise(this.amount) - paid) / 100;
+    return (toPaise(this.amount ?? 0) - paid) / 100;
   }
 
   isPaymentsValid(): boolean {
@@ -265,28 +341,55 @@ export class ExpenseModalComponent implements OnInit {
     return payments.length > 0 && payments.every(p => p.amount > 0) && this.getPaymentsRemaining() === 0;
   }
 
-  isValid(): boolean {
-    const basicValid =
-      this.amount > 0 &&
-      this.amount <= MAX_AMOUNT &&
-      this.description.trim() !== '' &&
-      this.description.length <= 255 &&
-      this.splitMembers.some(m => m.isSelected);
+  /** What is missing before it can be saved. */
+  problem(): string | null {
+    const amount = this.amount ?? 0;
+    const what = this.addOrEdit === 'Edit' ? 'the expense' : 'the people';
+    return this.loading ? `Loading ${what}`
+      : this.loadError ? `Couldn't load ${what}`
+      : this.groupId == null ? 'Choose a group'
+      : toPaise(amount) <= 0 ? 'Enter an amount'
+      : amount > MAX_AMOUNT ? 'Enter a smaller amount'
+      : !this.description.trim() ? 'Say what it was for'
+      : this.description.length > 255 ? 'Use a shorter text'
+      : !this.isSomeoneSelected() ? 'Pick who shares it'
+      : !this.isPaymentsValid() ? (this.multiplePayers ? 'Payments must match the total' : 'Pick who paid')
+      : !this.isSplitValid() ? 'Shares must match the total'
+      : null;
+  }
 
-    return basicValid && this.isPaymentsValid() && this.isSplitValid();
+  isValid(): boolean {
+    return this.problem() === null;
+  }
+
+  /** The line above the button: what is missing, or what the expense means for the person. */
+  summary(): { text: string; amount?: number; color?: string } {
+    const problem = this.problem();
+    if (problem) return { text: problem };
+
+    const me = this.splitMembers.find(m => m.id === this.currentUserId);
+    const share = me ? this.getSplitAmount(me) : 0;
+    const paid = this.multiplePayers ? this.paidAmounts[this.currentUserId] : this.paidBy === this.currentUserId ? this.amount! : 0;
+    const change = toPaise(paid) - toPaise(share);
+    if (change > 0) return { text: 'You get back', amount: change / 100, color: 'text-get' };
+    if (change === 0) return { text: 'No change for you' };
+    // An expense that is edited may be settled already
+    return this.addOrEdit === 'Edit' ? { text: 'Your share', amount: share } : { text: 'You owe', amount: -change / 100, color: 'text-owe' };
   }
 
   saveExpense() {
     if (this.saving || !this.isValid()) return;
+    if (this.categoryDebounceTimer) this.guessCategory(); // saved right after typing
+    localStorage.setItem(LAST_GROUP, String(this.groupId));
 
     // Always sent: the API refuses (409) an edit without payments of an expense that has several payers
     const payments = this.multiplePayers
       ? this.enteredPayments()
-      : [{ userId: this.paidBy!, amount: roundToPaise(this.amount) }];
+      : [{ userId: this.paidBy!, amount: roundToPaise(this.amount!) }];
 
     const expense = {
       groupId: this.groupId,
-      amount: roundToPaise(this.amount),
+      amount: roundToPaise(this.amount!),
       name: this.description,
       // Keep the primary payer while they still paid something, so editing other fields doesn't change "Paid by"
       paidByUserId: payments.some(p => p.userId === this.paidBy) ? this.paidBy! : payments[0].userId,
@@ -304,68 +407,6 @@ export class ExpenseModalComponent implements OnInit {
       this.save.emit(this.idempotencyKeys.addTo(expense));
     } else {
       this.edit.emit({ ...expense, expenseId: this.expenseId });
-    }
-  }
-
-  closeModal() {
-    if (this.saving) return; // the answer would close, or unlock, the form opened next
-    this.close.emit();
-  }
-
-  getAvatarColor(letter: string): string {
-    const colors: { [key: string]: string } = {
-      'A': 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
-      'B': 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
-      'C': 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-      'D': 'linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)',
-      'E': 'linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%)',
-      'F': 'linear-gradient(135deg, #ec4899 0%, #db2777 100%)',
-      'G': 'linear-gradient(135deg, #14b8a6 0%, #0d9488 100%)',
-      'H': 'linear-gradient(135deg, #f97316 0%, #ea580c 100%)',
-      'S': 'linear-gradient(135deg, #06b6d4 0%, #0891b2 100%)',
-    };
-    return colors[letter] || 'linear-gradient(135deg, #6b7280 0%, #4b5563 100%)';
-  }
-
-  triggerScan() {
-    const fileInput = document.getElementById('receiptInput') as HTMLInputElement;
-    if (fileInput) fileInput.click();
-  }
-
-  async onFileSelected(event: any) {
-    const file = event.target.files[0];
-    if (!file) return;
-
-    this.isScanning = true;
-    this.splitzService.show('Scanning receipt... Please wait.', 'info');
-
-    try {
-      const result = await this.ocrService.recognizeImage(file);
-
-      if (result.amount) {
-        this.amount = result.amount;
-        this.splitzService.show(`Found amount: ₹${result.amount}`, 'success');
-      } else {
-        this.splitzService.show('Could not detect amount automatically', 'info');
-      }
-
-      if (result.date) {
-        console.log('Detected Date:', result.date);
-      }
-
-      if (result.merchantName) {
-        this.description = result.merchantName;
-        this.onDescriptionChange(); // ✅ Trigger auto-categorize after OCR sets description
-      } else if (!this.description) {
-        this.description = 'Scanned Receipt';
-      }
-
-    } catch (error) {
-      console.error('OCR Error', error);
-      this.splitzService.show('Failed to scan receipt', 'error');
-    } finally {
-      this.isScanning = false;
-      event.target.value = '';
     }
   }
 }

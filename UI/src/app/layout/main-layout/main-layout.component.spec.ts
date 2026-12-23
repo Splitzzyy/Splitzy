@@ -247,13 +247,26 @@ describe('MainLayoutComponent', () => {
   });
 
   describe('+', () => {
-    it('opens the expense form with the groups to choose from', async () => {
+    it('opens the expense form with the groups to choose from, and saves to the first one', async () => {
       await open('/recent-activity');
       dashboard([GOA, FLAT]);
       button('Add expense', bar()!).click();
       const modal = await form(ExpenseModalComponent);
       expect(modal.groups.map(g => [g.groupId, g.groupName])).toEqual([[1, 'Goa trip'], [2, 'Flat 302']]);
-      expect([modal.currentUserId, modal.addOrEdit, modal.groupId ?? null]).toEqual([7, 'Add', null]);
+      expect([modal.currentUserId, modal.addOrEdit, modal.groupId]).toEqual([7, 'Add', 1]);
+      http.expectOne(`${GROUP}/1`).flush({ members: [{ memberId: 7, memberName: 'Ann' }, { memberId: 8, memberName: 'Bob' }] });
+      modal.amount = 100;
+      modal.description = 'Dinner';
+      modal.saveExpense();
+      const { body } = http.expectOne(EXPENSE).request;
+      expect([body.groupId, body.paidByUserId, body.splitDetails]).toEqual([1, 7, [{ userId: 7, amount: 50 }, { userId: 8, amount: 50 }]]);
+    });
+
+    it('closes the expense form again', async () => {
+      await open('/recent-activity');
+      dashboard([GOA]);
+      button('Add expense', bar()!).click();
+      const modal = await form(ExpenseModalComponent);
       modal.close.emit();
       fixture.detectChanges();
       expect(component(ExpenseModalComponent)).toBeUndefined();
@@ -332,20 +345,85 @@ describe('MainLayoutComponent', () => {
     });
   });
 
-  it('New group in the sidebar creates it once, also when the answer is lost, and lists it', async () => {
-    await open('/recent-activity');
-    dashboard([]);
-    button('New group', sidebar()).click();
-    const modal = await form(GroupModalComponent);
-    Object.assign(modal, { groupName: 'Trip', userEmails: ['a@example.com'] });
-    expectSavedOnce(fixture, http, 'app-group-modal', CREATE_GROUP, 'Create Group', () => (modal.groupName = 'Trip 2'));
+  describe('a new group', () => {
+    const type = (value: string) => {
+      const name = page.querySelector<HTMLInputElement>('#group-name')!;
+      name.value = value;
+      name.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+    const create = async (name: string) => {
+      await form(GroupModalComponent);
+      type(name);
+      button('Create group').click();
+      fixture.detectChanges();
+      return http.expectOne(CREATE_GROUP);
+    };
+    const url = () => TestBed.inject(Router).url;
 
-    button('New group', sidebar()).click();
-    (await form(GroupModalComponent)).save.emit({ groupName: 'Trip', idempotencyKey: 'k' });
-    http.expectOne(CREATE_GROUP).flush({});
-    dashboard([{ groupId: 9, groupName: 'Trip', netBalance: 0 }]);
-    expect(component(GroupModalComponent)).toBeUndefined();
-    expect(groupLinks().map(text)).toEqual(['Trip Settled']);
+    it('from the sidebar is saved once, also when the answer is lost', async () => {
+      await open('/recent-activity');
+      dashboard([]);
+      button('New group', sidebar()).click();
+      await form(GroupModalComponent);
+      type('Trip');
+      expectSavedOnce(fixture, http, 'app-group-modal', CREATE_GROUP, 'Create group', () => type('Trip 2'));
+    });
+
+    for (const [place, path, opener] of [
+      ['the sidebar', '/recent-activity', () => button('New group', sidebar())],
+      ['+ without a group', '/recent-activity', () => button('Add expense', bar()!)],
+      ['Groups', '/all-groups', () => button('Create a group')],
+      ['Home', '/dashboard', () => [...page.querySelectorAll('app-dashboard button')].find(b => /Create.*Group/i.test(b.textContent!)) as HTMLElement]
+    ] as const) {
+      it(`from ${place} opens, and is in the sidebar, in Groups and on Home without loading the page again`, async () => {
+        await open(path);
+        dashboard([]);
+        opener().click();
+        (await create('Ladakh')).flush({ groupId: 9, name: 'Ladakh', members: [] });
+        dashboard([{ groupId: 9, groupName: 'Ladakh', netBalance: 0 }]);
+        await fixture.whenStable();
+        fixture.detectChanges();
+        expect(url()).toBe('/group/7/9');
+        expect([component(GroupModalComponent), component(ExpenseModalComponent)]).toEqual([undefined, undefined]);
+        expect(groupLinks().map(text)).toEqual(['Ladakh Settled']);
+        for (const other of ['/all-groups', '/dashboard']) {
+          await harness.navigateByUrl(other);
+          fixture.detectChanges();
+          expect(text(page.querySelector('main'))).withContext(other).toContain('Ladakh');
+        }
+      });
+    }
+
+    it('from + opens the group also when the answer has no id', async () => {
+      await open('/recent-activity');
+      dashboard([]);
+      button('Add expense', bar()!).click();
+      (await create('Ladakh')).flush({});
+      const [forTheStore, forTheForm] = http.match(DASHBOARD);
+      const list = answer([{ groupId: 9, groupName: 'Ladakh', netBalance: 0 }]);
+      forTheStore.flush(list);
+      fixture.detectChanges();
+      expect(component(GroupModalComponent)).withContext('not replaced by the expense form').toBeDefined();
+      forTheForm.flush(list);
+      await fixture.whenStable();
+      expect(url()).toBe('/group/7/9');
+    });
+
+    it('stays open while saving when the person goes back', async () => {
+      await open('/recent-activity');
+      dashboard([]);
+      button('New group', sidebar()).click();
+      const sent = await create('Ladakh');
+      await harness.navigateByUrl('/profile');
+      fixture.detectChanges();
+      sent.error(new ProgressEvent('error'));
+      fixture.detectChanges();
+      expect(page.querySelector<HTMLInputElement>('#group-name')?.value).toBe('Ladakh');
+      await harness.navigateByUrl('/recent-activity');
+      fixture.detectChanges();
+      expect(component(GroupModalComponent)).toBeUndefined();
+    });
   });
 
   describe('layout', () => {

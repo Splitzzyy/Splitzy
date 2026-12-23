@@ -22,7 +22,6 @@
     "postcss": "^8.5.4",
     "rxjs": "~7.8.0",
     "tailwindcss": "^4.1.8",
-    "tesseract.js": "^7.0.0",
     "tslib": "^2.3.0",
     "zone.js": "~0.15.0"
   },

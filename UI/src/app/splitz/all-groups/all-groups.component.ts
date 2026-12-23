@@ -1,75 +1,47 @@
-import { Component, OnInit, effect, inject } from '@angular/core';
-import { CommonModule, CurrencyPipe } from '@angular/common';
-import { RouterModule } from '@angular/router';
-import { finalize } from 'rxjs';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { groupLook } from '../../shared/group-look';
+import { IconComponent } from '../../shared/icon.component';
+import { MoneyPipe } from '../../shared/money.pipe';
+import { GroupModalComponent } from '../dashboard/group-modal/group-modal.component';
 import { DashboardStore } from '../services/dashboard.store';
-import { SplitzService } from '../services/splitz.service';
-import { LoaderComponent } from '../loader/loader.component';
-import { GroupModalComponent } from '../../splitz/dashboard/group-modal/group-modal.component';
-import { GroupSummary } from '../splitz.model';
-import { apiErrorMessage } from '../utils/api-error.util';
+
+const FILTERS = ['All', 'To settle', 'Settled'] as const;
+const money = new MoneyPipe();
 
 @Component({
   selector: 'app-all-groups',
-  imports: [
-    CommonModule,
-    RouterModule,
-    CurrencyPipe,
-    LoaderComponent,
-    GroupModalComponent,
-  ],
-  templateUrl: './all-groups.component.html',
-  styleUrl: './all-groups.component.css'
+  imports: [GroupModalComponent, IconComponent, RouterLink],
+  templateUrl: './all-groups.component.html'
 })
 export class AllGroupsComponent implements OnInit {
-  public groups: GroupSummary[] = [];
-  public userId: number | null = null;
-  public showLoader: boolean = true;
-  public showGroupModal: boolean = false;
-  public savingGroup: boolean = false;
   readonly store = inject(DashboardStore);
+  readonly filters = FILTERS;
+  readonly filter = signal<typeof FILTERS[number]>('All');
+  readonly query = signal('');
+  readonly creating = signal(false);
 
-  constructor(
-    private splitzService: SplitzService
-  ) {
-    effect(() => {
-      const data = this.store.data();
-      this.showLoader = !data;
-      if (!data) return;
-      this.groups = data.groupWiseSummary;
-      this.userId = data.userId;
-    });
-  }
+  /** Null until they are loaded */
+  readonly groups = computed(() => this.store.data() && (this.store.data()!.groupWiseSummary ?? []).map(group => ({
+    ...group,
+    look: groupLook(group.groupName),
+    ...(group.netBalance > 0 ? { balance: `You get ${money.transform(group.netBalance)}`, color: 'text-get' }
+      : group.netBalance < 0 ? { balance: `You owe ${money.transform(-group.netBalance)}`, color: 'text-owe' }
+        : { balance: 'Settled', color: 'text-mute' })
+  })));
+  /** All cards stay in the page and the others are hidden: with 200 groups building them again takes a second on a slow phone. */
+  readonly found = computed(() => {
+    const [filter, query] = [this.filter(), this.query().trim().toLowerCase()];
+    return new Set(this.groups()?.filter(group =>
+      (filter === 'All' || (filter === 'Settled') === !group.netBalance) && group.groupName.toLowerCase().includes(query)));
+  });
 
   ngOnInit(): void {
     this.store.load();
   }
 
-  getGroupStatus(balance: number): string {
-    if (balance > 0) return 'You are owed';
-    if (balance < 0) return 'You owe';
-    return 'Settled up';
-  }
-
-  openCreateGroupModal(): void {
-    this.showGroupModal = true;
-  }
-
-  closeGroupModal(): void {
-    this.showGroupModal = false;
-  }
-
-  onGroupSaved(group: any): void {
-    this.savingGroup = true;
-    this.splitzService.onCreateGroup(group).pipe(finalize(() => this.savingGroup = false)).subscribe({
-      next: (response: any) => {
-        this.closeGroupModal();
-        this.splitzService.show('Group created successfully!', 'success');
-      },
-      error: (error: any) => {
-        console.error('Error creating group:', error);
-        this.splitzService.show(apiErrorMessage(error, 'Failed to create group. Please try again.'), 'error');
-      }
-    });
+  clear(): void {
+    this.filter.set('All');
+    this.query.set('');
   }
 }

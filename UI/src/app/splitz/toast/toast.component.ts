@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild } from '@angular/core';
+import { afterNextRender, AfterViewInit, Component, ElementRef, inject, Injector, OnDestroy, ViewChild } from '@angular/core';
 import { Observable, Subscription } from 'rxjs';
 import { SplitzService } from '../services/splitz.service';
 import { Toast } from '../splitz.model';
@@ -14,6 +14,7 @@ export class ToastComponent implements AfterViewInit, OnDestroy {
   @ViewChild('container') container!: ElementRef<HTMLElement>;
   toasts$!: Observable<Toast[]>;
   private subscription?: Subscription;
+  private readonly injector = inject(Injector);
 
   constructor(private splitzService: SplitzService) {
     this.toasts$ = this.splitzService.stream;
@@ -23,11 +24,27 @@ export class ToastComponent implements AfterViewInit, OnDestroy {
   ngAfterViewInit(): void {
     const container = this.container.nativeElement;
     container.showPopover?.();
-    this.subscription = this.toasts$.subscribe(() => {
+    let newest = 0;
+    this.subscription = this.toasts$.subscribe(toasts => {
+      const last = toasts.at(-1);
+      if (last?.action && last.id > newest) afterNextRender(() => this.followFocus(), { injector: this.injector });
+      newest = Math.max(newest, last?.id ?? 0);
       if (!document.querySelector('dialog:modal')) return;
       container.hidePopover?.();
       container.showPopover?.();
     });
+  }
+
+  /**
+   * After the render, when a closed dialog has given the focus back: with that element as the source, the next Tab goes
+   * to the toast's button instead of through the rest of the page.
+   */
+  private followFocus(): void {
+    const source = document.activeElement;
+    const container = this.container.nativeElement as { hidePopover?(): void; showPopover?(options?: object): void };
+    if (!source || source === document.body) return;
+    container.hidePopover?.();
+    container.showPopover?.({ source });
   }
 
   ngOnDestroy(): void {
