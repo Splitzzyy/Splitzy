@@ -334,11 +334,11 @@ describe('MainLayoutComponent', () => {
     it('shows the new expense on the activity page', async () => {
       await open('/recent-activity');
       dashboard();
-      http.expectOne(RECENT).flush([]);
+      http.expectOne(RECENT + '?limit=50').flush([]);
       button('Add expense', bar()!).click();
       (await form(ExpenseModalComponent)).save.emit({ groupId: 1, idempotencyKey: 'k' });
       http.expectOne(EXPENSE).flush({});
-      http.expectOne(RECENT).flush([{ actor: 'You', action: 'added', expenseName: 'Dinner', groupName: 'Goa trip', createdAt: '2026-12-20T10:00:00', impact: { type: 'info', amount: 0 } }]);
+      http.expectOne(RECENT + '?limit=50').flush([{ actor: 'You', action: 'added', expenseName: 'Dinner', groupName: 'Goa trip', createdAt: '2026-12-20T10:00:00', impact: { type: 'info', amount: 0 } }]);
       await fixture.whenStable();
       fixture.detectChanges();
       expect(text(page.querySelector('app-recentactivity'))).toContain('Dinner');

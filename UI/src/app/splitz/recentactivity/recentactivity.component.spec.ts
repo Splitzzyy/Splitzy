@@ -1,41 +1,424 @@
+import { Location } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideRouter } from '@angular/router';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter, Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 
+import { environment } from '../../../environments/environment';
+import { MainLayoutComponent } from '../../layout/main-layout/main-layout.component';
+import { SplitzService } from '../services/splitz.service';
+import { until } from '../../testing/http-testing';
 import { RecentactivityComponent } from './recentactivity.component';
 
+const url = (endpoint: string) => environment.apiBaseUrl + endpoint;
+const RECENT = url(environment.endpoints.RECENT) + '?limit=50';
+const expenseUrl = (id: number) => `${url(environment.endpoints.GET_EXPENSE_DETAILS)}/${id}`;
+const deleteUrl = (id: number) => `${url(environment.endpoints.DELETE_EXPENSE)}/${id}`;
+
+const NOW = Date.parse('2026-12-23T08:30:00Z'); // Wednesday 23 December 2026, 14:00 in India
+const row = (more: object) => ({
+  actor: 'Riya', action: 'added', expenseName: 'Dinner', groupName: 'Flat 302', createdAt: '2026-12-23T08:00:00', impact: { type: 'owe', amount: 880.5 },
+  groupId: 2, expenseId: null, category: null, yourShare: null, settlementId: null, paidToName: null, ...more
+});
+const BILL = row({ expenseId: 23, expenseName: 'Electricity bill', category: 3, yourShare: 880.5 });
+const PAYMENT = row({ actor: 'Kabir', action: 'settleup', expenseName: 'Paid 1500', settlementId: 5, paidToName: 'You', impact: { type: 'info', amount: 1500 }, createdAt: '2026-12-22T18:20:00' });
+const GROCERIES = row({ expenseId: 22, expenseName: 'Groceries', category: 1, yourShare: 1300, createdAt: '2026-12-21T08:00:00' });
+const FUEL = row({ expenseId: 21, expenseName: 'Fuel', actor: 'You', impact: { type: 'get_back', amount: 855 }, yourShare: 285, createdAt: '2026-12-12T08:00:00' });
+const FEED = [BILL, PAYMENT, GROCERIES, FUEL];
+const details = (id: number, name: string, more = {}) => ({ success: true, data: {
+  expenseId: id, name, amount: 2641.5, category: 3, paidBy: { userId: 8, userName: 'Riya' }, payments: [{ userId: 8, userName: 'Riya', amount: 2641.5 }],
+  splits: [{ userId: 7, userName: 'Ann', amount: 880.5 }, { userId: 8, userName: 'Riya', amount: 1761 }], groupId: 2, groupName: 'Flat 302',
+  createdAt: '2026-12-23T08:00:00', addedBy: { userId: 8, userName: 'Riya' }, ...more
+} });
+
+@Component({ template: 'Another page' })
+class OtherPage { }
+
 describe('RecentactivityComponent', () => {
-  let component: RecentactivityComponent;
-  let fixture: ComponentFixture<RecentactivityComponent>;
+  let harness: RouterTestingHarness;
+  let fixture: ComponentFixture<unknown>;
+  let http: HttpTestingController;
+  let page: HTMLElement;
+  let media: { matches: boolean; change?: () => void };
+  let addExpense: jasmine.Spy;
 
-  beforeEach(async () => {
-    await TestBed.configureTestingModule({
-      imports: [RecentactivityComponent],
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])]
-    })
-    .compileComponents();
-
-    fixture = TestBed.createComponent(RecentactivityComponent);
-    component = fixture.componentInstance;
-    fixture.detectChanges();
+  async function open(address = '/recent-activity', wide = false): Promise<void> {
+    localStorage.setItem('userId', '7');
+    spyOn(Date, 'now').and.returnValue(NOW);
+    media = { matches: wide };
+    spyOn(window, 'matchMedia').and.returnValue({
+      get matches() { return media.matches; }, addEventListener: (_: string, change: () => void) => media.change = change, removeEventListener: () => { }
+    } as unknown as MediaQueryList);
+    addExpense = jasmine.createSpy();
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting(), { provide: MainLayoutComponent, useValue: { addExpense } },
+        provideRouter([{ path: 'recent-activity', component: RecentactivityComponent }, { path: '**', component: OtherPage }])]
+    });
+    http = TestBed.inject(HttpTestingController);
+    harness = await RouterTestingHarness.create('/before');
+    TestBed.inject(Router).setUpLocationChangeListener(); // follows Back, as in the app
+    await harness.navigateByUrl(address);
+    fixture = harness.fixture;
+    page = fixture.nativeElement;
+  }
+  const refresh = async () => {
+    for (let i = 0; i < 3; i++) {
+      await new Promise(resolve => setTimeout(resolve)); // the router follows Back a few moments later
+      await fixture.whenStable();
+      fixture.detectChanges();
+    }
+  };
+  const feed = async (rows: object[] = FEED) => {
+    http.expectOne(RECENT).flush(rows);
+    await refresh();
+  };
+  const answer = async (id: number, name: string, more = {}) => {
+    http.expectOne(expenseUrl(id)).flush(details(id, name, more));
+    await refresh();
+  };
+  const text = (element: Element | null | undefined) => element?.textContent!.replace(/\s+/g, ' ').trim() ?? '';
+  const button = (label: string) => [...page.querySelectorAll('button')].find(b => (b.ariaLabel ?? text(b)) === label)!;
+  const click = async (label: string) => {
+    button(label).click();
+    await refresh();
+  };
+  const rowOf = (id: number) => page.querySelector<HTMLButtonElement>(`button[data-expense="${id}"]`)!;
+  const pick = async (id: number) => {
+    rowOf(id).focus();
+    rowOf(id).click();
+    await refresh();
+  };
+  const dialog = () => page.querySelector('dialog');
+  const panel = () => page.querySelector('app-expense-details > section');
+  const address = () => TestBed.inject(Location).path();
+  const back = async () => {
+    TestBed.inject(Location).back();
+    await refresh();
+  };
+  /** With a space between the parts of a row, as they are read out */
+  const rows = () => [...page.querySelectorAll('app-activity-row')].map(line => {
+    const [texts, walker] = [[] as string[], document.createTreeWalker(line, NodeFilter.SHOW_TEXT)];
+    while (walker.nextNode()) if (walker.currentNode.nodeValue!.trim()) texts.push(walker.currentNode.nodeValue!.trim());
+    return texts.join(' ');
   });
 
-  it('should create', () => {
-    expect(component).toBeTruthy();
+  afterEach(() => {
+    http.verify();
+    localStorage.clear();
   });
 
-  // #236
-  it('quotes expense names, but not who joined, left or was removed', () => {
-    const row = (action: string, expenseName: string) =>
-      ({ actor: 'Ann', action, expenseName, groupName: 'Trip', createdAt: '2026-01-01', impact: { type: 'info' as const, amount: 0 } });
-    component.showLoader = false;
-    component.activityData = [row('added', 'Dinner'), row('joined', 'via link'), row('left', 'the group'), row('removed', 'Bob')];
-    fixture.componentRef.changeDetectorRef.markForCheck();
-    fixture.detectChanges();
+  describe('list', () => {
+    it('groups the rows by day in India, with what each one means for the person', async () => {
+      await open();
+      await feed();
+      expect([...page.querySelectorAll('app-recentactivity section')].map(day => text(day.querySelector('h2')))).toEqual(['Today', 'Yesterday', 'Mon 21 Dec', 'Sat 12 Dec']);
+      expect(rows()).toEqual(['Electricity bill Riya added, Flat 302 Your share ₹880.50', 'Kabir paid you Flat 302 ₹1,500.00',
+        'Groceries Riya added, Flat 302 Your share ₹1,300.00', 'Fuel You added, Flat 302 You lent ₹855.00']);
+      expect(page.querySelectorAll('app-activity-row button').length).withContext('payments open nothing').toBe(3);
+    });
 
-    const text = fixture.nativeElement.textContent.replace(/\s+/g, ' ');
-    for (const line of ['Ann added "Dinner" in', 'Ann joined via link in', 'Ann left the group in', 'Ann removed Bob in'])
-      expect(text).toContain(line);
+    it('filters expenses and payments', async () => {
+      await open();
+      await feed([row({ actor: 'Bob', action: 'joined', expenseName: 'via link', groupName: 'Goa trip' }), ...FEED]);
+      expect(rows()).toContain('Bob joined Goa trip via link');
+      await click('Payments');
+      expect(button('Payments').getAttribute('aria-pressed')).toBe('true');
+      expect(rows()).toEqual(['Kabir paid you Flat 302 ₹1,500.00']);
+      await click('Expenses');
+      expect(rows().map(name => name.split(' ')[0])).toEqual(['Electricity', 'Groceries', 'Fuel']);
+      await click('All');
+      expect(rows().length).toBe(5);
+    });
+
+    it('draws all 50 rows, also after choosing a filter', async () => {
+      await open();
+      await feed(Array.from({ length: 50 }, (_, i) => i % 5 ? { ...GROCERIES, expenseId: 100 + i } : { ...PAYMENT, settlementId: i }));
+      const all = async (count: number) => until(() => (fixture.detectChanges(), rows().length === count));
+      await all(50);
+      await click('Payments');
+      await all(10);
+      await click('All');
+      await all(50);
+    });
+
+    it('says when a filter has nothing', async () => {
+      await open();
+      await feed([BILL]);
+      await click('Payments');
+      expect(text(page)).toContain('No payments yet');
+      await click('All');
+      expect(rows().length).toBe(1);
+    });
+
+    it('shows an unknown action as text, and nothing an older API leaves out', async () => {
+      await open();
+      const old = ({ category, yourShare, settlementId, paidToName, ...rest }: any) => rest;
+      await feed([row({ action: 'renamegroup', expenseName: 'Goa 2027' }), ...FEED].map(old));
+      expect(rows()).toEqual(['Riya renamegroup Goa 2027 Flat 302', 'Electricity bill Riya added, Flat 302 You borrowed ₹880.50', 'Kabir paid Flat 302 ₹1,500.00',
+        'Groceries Riya added, Flat 302 You borrowed ₹880.50', 'Fuel You added, Flat 302 You lent ₹855.00']);
+      expect(text(page)).not.toMatch(/undefined|null|NaN/);
+    });
+
+    it('starts with an expense when nothing happened yet', async () => {
+      await open('/recent-activity', true);
+      await feed([]);
+      expect(text(page)).toContain('Nothing here yet');
+      await click('Add an expense');
+      expect(addExpense).toHaveBeenCalledTimes(1);
+    });
+
+    it('can try again, and keeps the rows when a later request fails', async () => {
+      await open();
+      expect(text(page)).toContain('Loading activity');
+      http.expectOne(RECENT).flush('', { status: 400, statusText: 'Bad' });
+      await refresh();
+      expect(text(page.querySelector('[role=alert]'))).toBe("Couldn't load activity");
+      await click('Try again');
+      expect(page.querySelector('[role=alert]')).toBeNull();
+      await feed();
+      expect(rows().length).toBe(4);
+
+      TestBed.inject(SplitzService).onDeleteGroup(9).subscribe();
+      http.expectOne(request => request.method === 'DELETE').flush({});
+      http.expectOne(RECENT).error(new ProgressEvent('error'));
+      await refresh();
+      expect(text(page.querySelector('[role=alert]'))).toBe("Couldn't load activity");
+      expect(rows().length).toBe(4);
+    });
+
+    it('does nothing with an answer after signing out', async () => {
+      await open();
+      const request = http.expectOne(RECENT);
+      TestBed.inject(SplitzService).setUserId(8);
+      expect(request.cancelled).toBeTrue();
+    });
+  });
+
+  describe('below 1280px', () => {
+    it('opens the expense of the row in a dialog, and Back closes it', async () => {
+      await open();
+      await feed();
+      expect(dialog()).toBeNull();
+      await pick(22);
+      expect(address()).toBe('/recent-activity?expense=22');
+      await answer(22, 'Groceries');
+      expect(text(dialog())).toContain('Groceries');
+      await back();
+      expect(address()).toBe('/recent-activity');
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(rowOf(22));
+    });
+
+    it('goes back in the history when the dialog is closed, and gives the focus to the row', async () => {
+      await open();
+      await feed();
+      await pick(22);
+      button('Close').click();
+      await until(() => (fixture.detectChanges(), !dialog()));
+      await refresh();
+      expect(address()).toBe('/recent-activity');
+      expect(document.activeElement).toBe(rowOf(22));
+      http.expectOne(expenseUrl(22));
+      await back();
+      expect(address()).withContext('no step left over').toBe('/before');
+    });
+
+    it('opens an expense from the address, also one that is not in the list', async () => {
+      await open('/recent-activity?expense=99');
+      await answer(99, 'Old rent');
+      expect(text(dialog())).toContain('Old rent');
+      await feed();
+      button('Close').click();
+      await until(() => (fixture.detectChanges(), !dialog()));
+      await refresh();
+      expect(address()).toBe('/recent-activity');
+      expect(document.activeElement).toBe(page.querySelector('h1'));
+      await back();
+      expect(address()).withContext('replaced, there was no list before').toBe('/before');
+    });
+
+    it('explains an address without access', async () => {
+      await open('/recent-activity?expense=99');
+      http.expectOne(expenseUrl(99)).flush(null, { status: 403, statusText: 'Forbidden' });
+      await feed();
+      expect(text(dialog())).toContain("This expense was deleted, or you're not in its group.");
+    });
+
+    it('closes after a delete, without the row, and goes to the next one', async () => {
+      await open();
+      await feed();
+      await pick(23);
+      await answer(23, 'Electricity bill');
+      await click('Delete');
+      await click('Delete expense');
+      http.expectOne(deleteUrl(23)).flush({});
+      await until(() => (fixture.detectChanges(), !dialog()));
+      await refresh();
+      expect(rowOf(23)).toBeNull();
+      expect(address()).toBe('/recent-activity');
+      expect(document.activeElement).toBe(rowOf(22));
+      await feed([GROCERIES]);
+      expect(rows().length).toBe(1);
+    });
+  });
+
+  describe('from 1280px', () => {
+    it('starts with the first expense in the panel, without a step in the history', async () => {
+      await open('/recent-activity', true);
+      await feed([{ ...PAYMENT, settlementId: 6 }, ...FEED]);
+      await answer(23, 'Electricity bill');
+      expect(text(panel())).toContain('Electricity bill');
+      expect(dialog()).toBeNull();
+      expect(rowOf(23).getAttribute('aria-current')).toBe('true');
+      expect(address()).toBe('/recent-activity');
+      await back();
+      expect(address()).toBe('/before');
+    });
+
+    it('shows the row clicked last, when the answers come in another order', async () => {
+      await open('/recent-activity', true);
+      await feed();
+      const requests = [http.expectOne(expenseUrl(23))];
+      for (const id of [22, 21, 23]) {
+        await pick(id);
+        if (id !== 23) requests.push(http.expectOne(expenseUrl(id)));
+      }
+      const last = http.expectOne(expenseUrl(23));
+      expect(requests.map(request => request.cancelled)).toEqual([true, true, true]);
+      last.flush(details(23, 'Electricity bill'));
+      await refresh();
+      expect(text(panel())).toContain('Electricity bill');
+      await back();
+      expect(address()).withContext('one step for all of them').toBe('/recent-activity');
+      await back();
+      expect(address()).toBe('/before');
+    });
+
+    it('shows the last of three clicks made at once', async () => {
+      await open('/recent-activity', true);
+      await feed();
+      await answer(23, 'Electricity bill');
+      [22, 23, 21].forEach(id => rowOf(id).click());
+      await refresh();
+      http.match(expenseUrl(22)).forEach(request => expect(request.cancelled).toBeTrue());
+      await answer(21, 'Fuel');
+      expect(address()).toBe('/recent-activity?expense=21');
+      expect(text(panel())).toContain('Fuel');
+    });
+
+    it('asks once for each expense until something changes', async () => {
+      await open('/recent-activity', true);
+      await feed();
+      await answer(23, 'Electricity bill');
+      await pick(22);
+      await answer(22, 'Groceries');
+      await pick(23);
+      expect(text(panel())).toContain('Electricity bill');
+      http.expectNone(expenseUrl(23));
+
+      TestBed.inject(SplitzService).onDeleteGroup(9).subscribe();
+      http.expectOne(request => request.method === 'DELETE').flush({});
+      await feed();
+      await answer(23, 'Electricity bill, corrected');
+      expect(text(panel())).toContain('corrected');
+    });
+
+    it('moves the focus into the panel, and back to the row when it is closed', async () => {
+      await open('/recent-activity', true);
+      await feed();
+      await answer(23, 'Electricity bill');
+      expect(document.activeElement).withContext('opened by itself').toBe(document.body);
+      await pick(22);
+      await answer(22, 'Groceries');
+      expect(text(document.activeElement)).toBe('Expense');
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await refresh();
+      expect(panel()).toBeNull();
+      expect(address()).toBe('/recent-activity');
+      expect(document.activeElement).toBe(rowOf(22));
+      await pick(22);
+      expect(text(panel())).toContain('Groceries');
+    });
+
+    it('closes the first one too, once', async () => {
+      await open('/recent-activity', true);
+      await feed();
+      await answer(23, 'Electricity bill');
+      const close = button('Close');
+      close.click();
+      await refresh();
+      expect(panel()).toBeNull();
+      expect(address()).toBe('/recent-activity');
+      expect(document.activeElement).toBe(rowOf(23));
+    });
+
+    it('shows the next expense after a delete, and keeps it when the new list comes', async () => {
+      await open('/recent-activity?expense=22', true);
+      await answer(22, 'Groceries');
+      await feed();
+      await click('Delete');
+      await click('Delete expense');
+      http.expectOne(deleteUrl(22)).flush({});
+      await refresh();
+      expect(rowOf(22)).toBeNull();
+      expect(address()).toBe('/recent-activity?expense=21');
+      expect(document.activeElement).toBe(rowOf(21));
+      await answer(21, 'Fuel');
+      await feed([row({ action: 'deleted', actor: 'You', expenseName: 'Groceries' }), BILL, PAYMENT, FUEL]);
+      expect(text(panel())).toContain('Fuel');
+      expect(rows()[0]).toContain('You deleted "Groceries"');
+    });
+
+    it('shows the one before after deleting the last, and nothing after the only one', async () => {
+      await open('/recent-activity', true);
+      await feed([BILL, FUEL]);
+      await answer(23, 'Electricity bill');
+      await pick(21);
+      await answer(21, 'Fuel');
+      for (const id of [21, 23]) {
+        await click('Delete');
+        await click('Delete expense');
+        http.expectOne(deleteUrl(id)).flush({});
+        await refresh();
+        http.expectOne(RECENT);
+        if (id === 21) await answer(23, 'Electricity bill');
+      }
+      expect(panel()).toBeNull();
+      expect(text(page)).toContain('Nothing here yet');
+      expect(document.activeElement).toBe(page.querySelector('h1'));
+    });
+
+    it('removes nothing when the API refuses to delete', async () => {
+      await open('/recent-activity', true);
+      await feed();
+      await answer(23, 'Electricity bill');
+      await click('Delete');
+      await click('Delete expense');
+      http.expectOne(deleteUrl(23)).flush('Riya left the group', { status: 400, statusText: 'Bad' });
+      await refresh();
+      expect(text(panel())).toContain('Riya left the group');
+      expect(rows().length).toBe(4);
+    });
+
+    it('turns into a dialog when the window gets smaller, only for an expense that was opened', async () => {
+      await open('/recent-activity', true);
+      await feed();
+      await answer(23, 'Electricity bill');
+      const resize = async (wide: boolean) => {
+        media.matches = wide;
+        media.change!();
+        await refresh();
+      };
+      await resize(false);
+      expect(page.querySelector('app-expense-details')).toBeNull();
+      await resize(true);
+      await pick(22);
+      await answer(22, 'Groceries');
+      await resize(false);
+      expect(panel()).toBeNull();
+      expect(text(dialog())).toContain('Groceries');
+    });
   });
 });

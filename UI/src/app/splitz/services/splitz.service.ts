@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, skip, Subject, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { AddMembersRequest, Dashboard, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
+import { ActivityItem, AddMembersRequest, Dashboard, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 import { Idempotent } from '../utils/idempotency.util';
 import { pendingInviteToken } from '../utils/pending-invite.util';
@@ -145,9 +145,10 @@ export class SplitzService {
     return this.changing(this.postOnce(this.ENDPOINTS.CREATE_GROUP, group));
   }
 
+  /** The newest 50 rows; an older API sends 10. */
   getRecentActivity() {
     const url = `${this.BASE_URL}${this.ENDPOINTS.RECENT}`;
-    return this.http.get<any[]>(url);
+    return this.http.get<ActivityItem[]>(url, { params: { limit: 50 } });
   }
   handleGoogleSignIn(googleResponse: any): void {
     try {
