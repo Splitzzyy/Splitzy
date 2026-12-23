@@ -145,6 +145,22 @@ ngOnInit() { this.store.load(); }                                        // stor
 
 Never reload it after saving: every method of `SplitzService` that changes balances, groups or members does (`changing(...)`, also for new ones), and pages with other data can listen to `changed$`. It is emptied when someone signs in or out.
 
+## Expense details and activity rows
+
+```ts
+providers: [ExpenseDetailsStore],  // of the page: keeps what was opened until something changes
+```
+```html
+@if (openId) {                     <!-- a dialog, or with [panel]="true" a card in the page -->
+<app-expense-details [expenseId]="openId" [group]="{ groupId, groupName }" (close)="openId = null" (deleted)="openId = null" />
+}
+<li><app-activity-row [row]="row" (open)="openId = row.expenseId!" /></li>   <!-- one of activityRows(items), the items of getRecentActivity() -->
+```
+
+It loads, edits and deletes by itself. Reload your own data on `changed$` as usual, there is no output for an edit. `group` is only needed with an older API.
+
+`dayLabel(serverTime)` from `utils/day-label.util.ts` gives "Today", "Yesterday", "Sat 12 Dec" or "Sat 13 Dec 2025", in India's calendar. Don't use `new Date(...)` on a server time: it has no `Z`.
+
 ## Toast
 
 ```ts
