@@ -50,6 +50,9 @@ cd Splitzy/backend/splitzy-dotnet
    - `MessagingService:*` (RabbitMQ host, port, credentials and queue names)
    - `Email:*` (SMTP sender) and `Google:ClientId`
    - `Push:*` (optional, push notifications to the Android app through Firebase Cloud Messaging): `Push:Enabled` (default `false`), `Push:ProjectId` (Firebase project id) and `Push:CredentialsFile` (path of the Firebase service account key; a secret, mount it). When enabled, startup fails unless the project id is set and the key file exists.
+   - `Google:AndroidClientId` (optional): also accept Google sign-in tokens issued to the Android app
+   - `MW:ApiKey`, `MW:TargetUrl`, `MW:ServiceName` (optional): middleware.io telemetry and log export
+   - `AppVersion:AndroidMinimumVersionCode` (default `0`, off): mandatory Android update. Requests whose `X-Android-Version-Code` is below it get `426` and the app shows its update screen; web and requests without the header are unaffected. Publish the matching release first. An invalid value turns the gate off and logs a warning at startup.
    - Set the frontend URLs under `App`: `FrontendBaseUrl` (used for links in emails) and `AllowedOrigins` (CORS). They can also be set with environment variables, e.g. `App__FrontendBaseUrl=https://splitzy.example.com` and `App__AllowedOrigins__0=https://splitzy.example.com`. Note that arrays merge by index across config files, so an override file should list every origin.
 
    Environment variables use `__` as the separator, e.g. `Postgres__ConnectionString`.
@@ -124,6 +127,18 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
  }
  ```
   Mobile clients send `X-Platform: mobile` to receive the refresh token in the body, and must send it in the body of `/api/Auth/refresh`; web clients get it as an HTTP-only cookie.
+
+### Profile
+
+Refusals are `{ "success": false, "message": "..." }`, also for an invalid body.
+
+- **GET** `/api/User/me` → `{ "userId": 1, "name": "Alice", "email": "alice@example.com", "createdAt": "2026-01-01T10:00:00Z", "hasPassword": true }`. `hasPassword` is `false` for accounts made with Google that never set a password (except those made between #188 and this endpoint, which can't be told apart).
+- **PUT** `/api/User/me` – `{ "name": "Alice B" }` → the same object.
+- **POST** `/api/User/change-password` – `{ "currentPassword": "...", "newPassword": "..." }` → a new session, like login. Every other session ends and all push devices are removed, so the app must register its device again. Wrong password: `400`.
+- **POST** `/api/User/delete-account` – `{ "password": "..." }`, or `{ "confirmEmail": "..." }` for an account without a password. `409` with `groups: [{ groupId, name }]` while a balance is open.
+  - The `users` row stays, as "Deleted user" with the email `deleted-<id>@deleted.invalid` and no password, so expenses, settlements and other people's balances don't change. Such an email can't be signed up with or invited. The old email can sign up again as a new account.
+  - The user leaves every group. Groups they created pass to the longest-standing registered member; without one the group has no creator, so any member can delete it or manage its invite link and nobody can remove members. Groups with nobody else in them are deleted.
+  - Expenses the user was part of can't be changed or deleted any more.
 
 ### Group Management
 

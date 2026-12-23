@@ -115,17 +115,27 @@ The run stops itself at 45 s. The Job's `activeDeadlineSeconds` is 50, and `conc
 - **Templates:** every value is HTML-encoded, including the site URL in the shared footer. Times are labelled IST.
 - **Logs:** counts and exception type names only, never addresses. SMTP error text can contain an address, so it isn't logged.
 - **The PVC holds email addresses:** it's node-local (`local-path`), only the CronJob mounts it, the files are `0600`, and nothing exposes it.
-- **Network:** `splitzy` and `database` deny ingress by default. Two additive policies admit only pods labelled `app.kubernetes.io/name: splitzy-watchdog`:
+- **Network:** `splitzy`, `database` and `messaging` deny ingress by default. Three additive policies admit only pods labelled `app.kubernetes.io/name: splitzy-watchdog`:
   - `api-from-watchdog`: to the API on 8080
   - `postgres-from-watchdog`: to Postgres on 5432
-- **Egress:** `watchdog-egress` lets the watchdog reach only cluster DNS, the API, Postgres, and ports 443, 587 and 80 (mail certificate revocation lists).
+  - `rabbitmq-from-watchdog` (in `messaging`): to RabbitMQ on 5672
+- **Egress:** `watchdog-egress` lets the watchdog reach only cluster DNS, the API, Postgres, RabbitMQ, and ports 443, 587 and 80 (mail certificate revocation lists).
 - **Pod:** read-only root filesystem, no service account token.
 - **RBAC:** Role `deployer` gains `get`/`patch` on `cronjobs/splitzy-watchdog`, by name. That's just enough for CI to keep the image tag in step.
 - **Least privilege:** the watchdog mounts its own secret, `splitzy-watchdog-settings`. It holds only `Email`, `App` and a connection string for the Postgres role `splitzy_watchdog`.
   - That role can connect, use schema `public`, and `SELECT` three columns of `users`: `email`, `is_registered` and `is_email_verified`. It can't read password hashes or other tables, and it can't write anything.
+  - For the owner alerts it can also hold the owner's address and the RabbitMQ user `splitzy_watchdog`, which can only count dead letters.
   - The API's `splitzy-appsettings` (JWT signing keys, the API's DB account, RabbitMQ, FCM) isn't mounted.
   - Nothing secret is in git. The SQL and the secret's shape are in the [runbook](../deploy/k8s/README.md#least-privilege-settings).
 - **Owner alert:** uses only `GITHUB_TOKEN` (`contents: read`, `issues: write`). The owner login is a repo variable, not hardcoded.
+
+## Owner alerts for RabbitMQ
+
+With the broker down or email failing, the site works but emails and push notifications don't arrive, and only the logs knew. The same job now checks RabbitMQ after the outage check and emails the owner only. Steps: [runbook](../deploy/k8s/README.md#owner-alerts-for-rabbitmq).
+
+- **Separate from the outage emails:** it runs after them, has its own state file (`owner-alerts.json`, no addresses in it) and never affects `healthy`.
+- **AMQP, not the management API:** a passive queue declare returns the number of waiting messages, so port 15672 stays closed. RabbitMQ asks for one permission on the queue. *Write* gives the least: it allows no reading, publishing or deleting.
+- **When it can't count, nothing changes:** an unreachable broker doesn't mean that the queues are empty.
 
 ## Failure modes and limits
 
@@ -136,7 +146,7 @@ The run stops itself at 45 s. The Job's `activeDeadlineSeconds` is 50, and `conc
 **Known limits:**
 - **Start-up race:** k3s's policy controller admits a new pod's IP about 1 s after it starts. The watchdog probes after about 3 s of startup. A rare failed run is harmless, since only 5 continuous minutes of failure send email.
 - **Grant tied to the query:** the role `splitzy_watchdog` can read only `email`, `is_registered` and `is_email_verified` on `users`. If the recipient query starts using another column, production refuses it, and the runner quietly keeps its cached list. Update the GRANT in the runbook with the query: the Postgres integration tests run the query with exactly those grants, but can't see what the cluster has.
-- **Policies outside this repo:** the namespace policies are managed by kustomize. If that ever prunes unknown objects, the two watchdog policies go with them.
+- **Policies outside this repo:** the namespace policies are managed by kustomize. If that ever prunes unknown objects, the watchdog policies go with them.
 - **SMTP down during an outage:** the down email is retried every minute until it's sent or the incident ends.
 - **Owner alert:** GitHub's cron runs late (expect the alert 10–25 min into an outage) and only from `main`. It's paused after 60 days with no repo activity. Cloudflare bot protection could block runners, which would open a false issue.
 - **Not covered by user emails:** the ryzen7 node (the control plane), its power, or the home network going down. No job runs, and no mail could leave. Only the GitHub owner alert covers this.

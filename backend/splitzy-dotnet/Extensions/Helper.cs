@@ -1,5 +1,4 @@
 ﻿using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using splitzy_dotnet.DTO;
 using splitzy_dotnet.Models;
 using System.Text.Json;
@@ -84,11 +83,31 @@ namespace splitzy_dotnet.Extensions
                 await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM groups WHERE group_id = {groupId} FOR NO KEY UPDATE");
         }
 
+        /// <summary>The same lock on several groups, taken in the order of their ids.</summary>
+        public static Task LockGroupsAsync(this SplitzyContext db, List<int> groupIds) =>
+            db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM groups WHERE group_id = ANY({groupIds}) ORDER BY group_id FOR NO KEY UPDATE");
+
         public static async Task LockUserAsync(this SplitzyContext db, int userId)
         {
             if (db.Database.IsRelational())
                 await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM users WHERE user_id = {userId} FOR NO KEY UPDATE");
         }
+
+        /// <summary>
+        /// The user's row, locked so that nothing referring to it (a membership, an expense, a session) can be added until
+        /// the current transaction ends; waits for those being added. Lock groups first, like every other writer.
+        /// </summary>
+        public static Task LockUserForDeletionAsync(this SplitzyContext db, int userId) =>
+            db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM users WHERE user_id = {userId} FOR UPDATE");
+
+        /// <summary>
+        /// False when the account was deleted; otherwise it can't be until the current transaction ends. For adding the caller
+        /// to a group: a request that was already let in could otherwise do so after the deletion.
+        /// </summary>
+        public static async Task<bool> HoldAccountAsync(this SplitzyContext db, int userId) =>
+            !db.Database.IsRelational() || (await db.Database
+                .SqlQuery<int>($"SELECT 1 AS \"Value\" FROM users WHERE user_id = {userId} AND is_registered FOR KEY SHARE")
+                .ToListAsync()).Count > 0;
 
         /// <summary>
         /// Gives every expense without payer rows one: its primary payer, for the whole amount. Such expenses come

@@ -1,10 +1,10 @@
 @if (visible()) {
     <div class="banner" [class.online]="state() === 'online'" [class.offline]="state() === 'offline'" [class.minimized]="minimized()">
         @if (state() === 'offline') {
-            <span> You are offline. Changes will sync when connection is restored.</span>
+            <span> You are offline. Changes can't be saved until you reconnect.</span>
         }
         @if (state() === 'online') {
-            <span> Back online. Syncing changes...</span>
+            <span> Back online.</span>
         }
 </div>
 }

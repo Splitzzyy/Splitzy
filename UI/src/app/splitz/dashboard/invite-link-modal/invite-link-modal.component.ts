@@ -57,7 +57,7 @@ export class InviteLinkModalComponent implements OnInit {
   private run(request: Observable<InviteLink>): void {
     this.confirming = null;
     this.errorMessage = '';
-    if (!navigator.onLine) { // the request would be queued for later
+    if (!navigator.onLine) {
       this.errorMessage = 'You are offline. Try again when you are connected.';
       return;
     }

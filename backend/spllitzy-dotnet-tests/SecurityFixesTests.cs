@@ -50,7 +50,7 @@ namespace spllitzy_dotnet_tests
             });
             config.Setup(c => c.OtpJwt).Returns(new OtpJwtSettings { Key = new string('o', 64), ExpiryMinutes = 10 });
 
-            _jwt = new JWTService(new Mock<ILogger<JWTService>>().Object, config.Object);
+            _jwt = new JWTService(config.Object);
             _auth = new AuthController(_context, _jwt, new Mock<ILogger<AuthController>>().Object, _producer.Object, config.Object,
                 new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions()))
             {
@@ -429,20 +429,6 @@ namespace spllitzy_dotnet_tests
             var result = await _auth.ResetPassword(new ResetPasswordRequest { Token = legacy, NewPassword = "newpass1" });
 
             Assert.That(result, Is.TypeOf<UnauthorizedObjectResult>());
-            Assert.That(_context.Users.Single().PasswordHash, Is.EqualTo(hash));
-        }
-
-        [Test]
-        public async Task ResetPassword_InvalidModel_Returns400AndKeepsPassword()
-        {
-            var hash = HashingService.HashPassword("oldpass1");
-            var user = await AddVerifiedUserAsync(hash);
-            var token = _jwt.GeneratePasswordResetToken(user.UserId, hash);
-            _auth.ModelState.AddModelError(nameof(ResetPasswordRequest.NewPassword), "too short");
-
-            var result = await _auth.ResetPassword(new ResetPasswordRequest { Token = token, NewPassword = "" });
-
-            Assert.That(result, Is.TypeOf<BadRequestObjectResult>());
             Assert.That(_context.Users.Single().PasswordHash, Is.EqualTo(hash));
         }
 

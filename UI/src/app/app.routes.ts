@@ -59,6 +59,7 @@ export const routes: Routes = [
             import('./layout/main-layout/main-layout.component')
                 .then(m => m.MainLayoutComponent),
         children: [
+            { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
             {
                 path: 'dashboard',
                 loadComponent: () =>
@@ -82,6 +83,12 @@ export const routes: Routes = [
                 loadComponent: () =>
                     import('./splitz/all-groups/all-groups.component')
                         .then(m => m.AllGroupsComponent),
+            },
+            {
+                path: 'profile',
+                loadComponent: () =>
+                    import('./splitz/profile/profile.component')
+                        .then(m => m.ProfileComponent),
             },
         ],
     },

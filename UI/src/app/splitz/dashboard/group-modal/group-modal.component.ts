@@ -1,6 +1,7 @@
-import { Component, EventEmitter, Output, OnInit } from '@angular/core';
+import { Component, EventEmitter, Input, Output, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { IdempotencyKeys } from '../../utils/idempotency.util';
 
 @Component({
   selector: 'app-group-modal',
@@ -10,12 +11,15 @@ import { FormsModule } from '@angular/forms';
   styleUrls: ['./group-modal.component.css']
 })
 export class GroupModalComponent implements OnInit {
+  /** The parent is saving; it closes the form once that worked, so a failure keeps what was typed. */
+  @Input() saving = false;
   @Output() close = new EventEmitter<void>();
   @Output() save = new EventEmitter<any>();
 
   groupName: string = '';
   userEmails: string[] = [''];
   spltizService: any;
+  private readonly idempotencyKeys = new IdempotencyKeys();
 
   ngOnInit() {
     // Initialize with empty email field
@@ -54,6 +58,7 @@ export class GroupModalComponent implements OnInit {
   }
 
   saveGroup(): void {
+    if (this.saving) return;
     if (!this.isValid()) {
       // alert('Please enter a valid group name and at least one valid email');
       this.spltizService.show('Please enter a valid group name and at least one valid email');
@@ -67,10 +72,11 @@ export class GroupModalComponent implements OnInit {
       groupName: this.groupName.trim(),
       userEmails: validEmails
     };
-    this.save.emit(groupData);
+    this.save.emit(this.idempotencyKeys.addTo(groupData));
   }
 
   closeModal(): void {
+    if (this.saving) return; // the answer would close, or unlock, the form opened next
     this.close.emit();
   }
 

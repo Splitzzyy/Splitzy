@@ -212,6 +212,14 @@ namespace splitzy_dotnet.Templates
         }
     }
 
+    public class OwnerAlertTemplate : EmailTemplateBase
+    {
+        public string Build(string title, string details, DateTime sinceUtc) => Layout(E(title), $"""
+                <p>{E(details)}</p>
+                <p>Since <strong>{E(Ist(sinceUtc))}</strong>. What to do: deploy/k8s/README.md, "Owner alerts for RabbitMQ".</p>
+            """);
+    }
+
     public class ServiceUpTemplate : EmailTemplateBase
     {
         public const string Subject = "Splitzy is back up";

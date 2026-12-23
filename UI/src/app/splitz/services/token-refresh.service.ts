@@ -1,28 +1,27 @@
-import { Injectable, inject } from '@angular/core';
+import { Injectable, Injector, NgZone, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Observable, timer, Subscription, BehaviorSubject } from 'rxjs';
-import { switchMap, catchError, tap, finalize, shareReplay } from 'rxjs/operators';
+import { defer, EMPTY, fromEvent, merge, Observable, of, throwError, timer, Subscription } from 'rxjs';
+import { switchMap, catchError, filter, tap, finalize, shareReplay } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
 import { JwtDecoderService } from './jwt-decoder.service';
 import { TokenStorageService } from './token-storage.service';
-import { Router } from '@angular/router';
+import { SplitzService } from './splitz.service';
 
 @Injectable({
     providedIn: 'root'
 })
 export class TokenRefreshService {
     private refreshSubscription: Subscription | null = null;
-    private refreshInProgress$ = new BehaviorSubject<boolean>(false);
     private inFlightRefresh$: Observable<any> | null = null;
 
     private readonly REFRESH_BEFORE_EXPIRY = environment.REFRESH_BEFORE_EXPIRY;
     private readonly REFRESH_API_URL = `${environment.apiBaseUrl}${environment.endpoints.REFRESH}`;
     private readonly MAX_RETRY_ATTEMPTS = 3;
-    private retryCount = 0;
 
     private readonly jwtDecoder = inject(JwtDecoderService);
     private readonly tokenStorage = inject(TokenStorageService);
-    private readonly router = inject(Router);
+    private readonly injector = inject(Injector); // SplitzService injects this service, so it is looked up when needed
+    private readonly zone = inject(NgZone);
 
     constructor(private http: HttpClient) { }
 
@@ -51,29 +50,31 @@ export class TokenRefreshService {
         console.log(`Token will expire in ${Math.round(timeUntilExpiration / 1000)}s, refreshing in ${Math.round(refreshIn / 1000)}s`);
 
         // First refresh after calculated interval, then every REFRESH_BEFORE_EXPIRY
-        this.refreshSubscription = timer(refreshIn, this.REFRESH_BEFORE_EXPIRY)
-            .pipe(
-                switchMap(() => this.sharedRefresh()),
-                catchError(error => {
-                    console.error('Token refresh failed:', error);
-                    this.handleRefreshError(error);
-                    throw error;
-                })
+        // and on reconnecting if a refresh came due meanwhile
+        this.refreshSubscription = merge(
+            timer(refreshIn, this.REFRESH_BEFORE_EXPIRY),
+            fromEvent(window, 'online').pipe(filter(() => this.isRefreshDue()))
+        ).pipe(
+                filter(() => navigator.onLine), // offline: try again at the next tick
+                // An error would end the timer: skip this tick instead (a rejected refresh has stopped it already)
+                switchMap(() => this.sharedRefresh().pipe(catchError(() => EMPTY)))
             ).subscribe({
                 next: response => {
                     if (response.accessToken) {
                         this.tokenStorage.setToken(response.accessToken);
-                        this.retryCount = 0;
                         console.log('Token refreshed successfully');
                         
                         // Schedule next refresh based on new token expiration
                         this.scheduleNextRefresh();
                     }
-                },
-                error: error => {
-                    console.error('Refresh subscription error:', error);
                 }
             });
+    }
+
+    /** Whether the stored token has expired or is about to. */
+    private isRefreshDue(): boolean {
+        const token = this.tokenStorage.getToken();
+        return !!token && this.jwtDecoder.isTokenExpired(token, this.REFRESH_BEFORE_EXPIRY / 1000);
     }
 
     /**
@@ -115,31 +116,50 @@ export class TokenRefreshService {
      * stored meanwhile instead of sending the cookie that tab has just rotated.
      */
     private refreshAcrossTabs(rejectedToken?: string | null): Observable<any> {
+        const tokenBefore = rejectedToken ?? this.tokenStorage.getToken();
+        return this.withLock(() => {
+            const current = this.tokenStorage.getToken();
+            return current && current !== tokenBefore
+                && !this.jwtDecoder.isTokenExpired(current, this.REFRESH_BEFORE_EXPIRY / 1000)
+                ? of({ accessToken: current })
+                : this.performTokenRefresh();
+        });
+    }
+
+    /**
+     * Sends a request that ends the current session and answers with a new one; the caller stores its token in the
+     * request's pipe. It takes the lock, so no refresh sends the old cookie meanwhile, and one that waited reuses the
+     * new token. The interceptor leaves a 401 of this request alone (its refresh would wait for this very lock): the
+     * expired access token is renewed here, once.
+     */
+    replaceSession<T>(request: Observable<T>): Observable<T> {
+        return this.withLock(() => request.pipe(
+            catchError(error => error?.status === 401
+                ? this.performTokenRefresh().pipe(switchMap(() => request))
+                : throwError(() => error))
+        ));
+    }
+
+    /** Runs the work while no other tab, and nothing else in this one, holds the lock. */
+    private withLock<T>(work: () => Observable<T>): Observable<T> {
         const locks = typeof navigator !== 'undefined' ? navigator.locks : undefined;
         if (!locks) {
-            return this.performTokenRefresh();
+            return defer(work);
         }
 
-        const tokenBefore = rejectedToken ?? this.tokenStorage.getToken();
-        return new Observable<any>(subscriber => {
+        return new Observable<T>(subscriber => {
             let release!: () => void;
             const held = new Promise<void>(resolve => (release = resolve));
             let inner: Subscription | undefined;
 
-            locks.request('splitzy-token-refresh', () => {
+            // The browser calls back outside the Angular zone, where an answer would not update the page
+            locks.request('splitzy-token-refresh', () => this.zone.run(() => {
                 if (subscriber.closed) {
                     return;
                 }
-                const current = this.tokenStorage.getToken();
-                if (current && current !== tokenBefore
-                    && !this.jwtDecoder.isTokenExpired(current, this.REFRESH_BEFORE_EXPIRY / 1000)) {
-                    subscriber.next({ accessToken: current });
-                    subscriber.complete();
-                    return;
-                }
-                inner = this.performTokenRefresh().subscribe(subscriber);
+                inner = work().subscribe(subscriber);
                 return held;
-            });
+            })).catch(error => subscriber.error(error)); // the work could not start, or the browser refused the lock
 
             return () => {
                 inner?.unsubscribe();
@@ -149,11 +169,10 @@ export class TokenRefreshService {
     }
 
     /**
-     * Core token refresh logic with error handling
+     * Core token refresh logic with error handling. Only a rejected refresh ends the session: no connection, a
+     * timeout or a server error says nothing about it, so those only fail this refresh.
      */
-    private performTokenRefresh(): Observable<any> {
-        this.refreshInProgress$.next(true);
-
+    private performTokenRefresh(attempt = 0): Observable<any> {
         return this.http.post(
             this.REFRESH_API_URL,
             {},
@@ -166,40 +185,25 @@ export class TokenRefreshService {
                 // Stored here (not only by callers) so a tab waiting for the lock finds it
                 if (response?.accessToken) {
                     this.tokenStorage.setToken(response.accessToken);
-                    this.retryCount = 0;
                 }
             }),
             catchError(error => {
                 console.error('Refresh API error:', error);
                 
-                // If refresh API returns 401, logout immediately
-                if (error instanceof HttpErrorResponse && error.status === 401) {
+                if (error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403)) {
                     console.error('Refresh token invalid or expired');
-                    this.performLogout('Refresh token expired or invalid');
+                    this.injector.get(SplitzService).clearLocalSession();
                     throw error;
                 }
 
-                // Retry on other errors (with max attempts)
-                if (this.retryCount < this.MAX_RETRY_ATTEMPTS) {
-                    this.retryCount++;
-                    console.warn(`Retrying token refresh (attempt ${this.retryCount}/${this.MAX_RETRY_ATTEMPTS})`);
-                    
-                    // Retry after 2 seconds
-                    return timer(2000).pipe(
-                        switchMap(() => this.performTokenRefresh())
-                    );
+                if (!navigator.onLine || attempt >= this.MAX_RETRY_ATTEMPTS) {
+                    throw error;
                 }
 
-                // Max retries exceeded
-                console.error('Max retry attempts exceeded for token refresh');
-                this.performLogout('Token refresh failed after retries');
-                throw error;
-            })
-        ).pipe(
-            tap(() => this.refreshInProgress$.next(false)),
-            catchError(error => {
-                this.refreshInProgress$.next(false);
-                throw error;
+                console.warn(`Retrying token refresh (attempt ${attempt + 1}/${this.MAX_RETRY_ATTEMPTS})`);
+                return timer(2000).pipe(
+                    switchMap(() => this.performTokenRefresh(attempt + 1))
+                );
             })
         );
     }
@@ -213,61 +217,5 @@ export class TokenRefreshService {
             // Restart auto refresh with updated token expiration time
             this.startAutoRefresh();
         }
-    }
-
-    /**
-     * Handles errors during token refresh
-     */
-    private handleRefreshError(error: any): void {
-        this.stopAutoRefresh();
-        
-        if (error instanceof HttpErrorResponse && error.status === 401) {
-            console.error('Refresh token is invalid or expired');
-            this.performLogout('Refresh token expired');
-        }
-    }
-
-    /**
-     * Performs complete logout and session cleanup
-     * Clears all storage and cookies, navigates to login
-     */
-    private performLogout(reason: string = 'Session expired'): void {
-        console.log(`Logout triggered: ${reason}`);
-        
-        // Stop auto-refresh
-        this.stopAutoRefresh();
-
-        // Clear all session data
-        
-        // Clear all cookies
-        this.tokenStorage.clearTokenAndCookies();
-
-        // Navigate to home page after logout
-        this.router.navigate(['/home']);
-
-        console.log('User session cleared and logged out');
-    }
-
-    /**
-     * Gets the refresh in progress state
-     */
-    getRefreshInProgress$(): Observable<boolean> {
-        return this.refreshInProgress$.asObservable();
-    }
-
-    /**
-     * Gets current token expiration info
-     */
-    getTokenExpirationInfo(): { expiresAt: number | null; expiresIn: number | null; isExpired: boolean } {
-        const token = this.tokenStorage.getToken();
-        if (!token) {
-            return { expiresAt: null, expiresIn: null, isExpired: true };
-        }
-
-        const expiresAt = this.jwtDecoder.getExpiration(token);
-        const expiresIn = this.jwtDecoder.getTimeUntilExpiration(token);
-        const isExpired = this.jwtDecoder.isTokenExpired(token);
-
-        return { expiresAt, expiresIn, isExpired };
     }
 }

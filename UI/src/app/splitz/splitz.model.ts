@@ -22,13 +22,17 @@ export interface RegisterResponse {
     message?: string;
 }
 
+/** The signed-in person's account. */
+export interface Profile {
+    userId: number;
+    name: string;
+    email: string;
+    createdAt: string | null;
+    hasPassword: boolean; // false: signs in with Google only
+}
+
 export interface GoogleLoginRequest{
     idToken: string
-}
-export interface GoogleLoginResponse{
-    success: boolean;
-    message: string;
-    data: any;
 }
 export interface ResetData {
     token: string,

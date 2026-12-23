@@ -1,7 +1,6 @@
 import { Injectable } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { HttpClient } from '@angular/common/http';
 
 export interface ApiStatus {
   isAvailable: boolean;
@@ -26,9 +25,8 @@ export class ApiAvailabilityService {
     environment.endpoints.VERIFY_EMAIL,
     environment.endpoints.RESEND_VERIFICATION,
     environment.endpoints.GOOGLELOGIN,
+    '/api/User/', // the profile page shows its own errors and keeps what was typed
   ];
-
-  constructor(private http: HttpClient) {}
 
   /**
    * Check if an endpoint is excluded from unavailability handling
@@ -54,13 +52,6 @@ export class ApiAvailabilityService {
     this.apiStatusSubject.next({
       isAvailable: true
     });
-  }
-
-  /**
-   * Get current API status
-   */
-  isApiAvailable(): boolean {
-    return this.apiStatusSubject.value.isAvailable;
   }
 
   /**

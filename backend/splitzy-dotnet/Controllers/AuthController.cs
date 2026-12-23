@@ -49,6 +49,10 @@ namespace splitzy_dotnet.Controllers
         // ponytail: in memory, so each replica allows one; store it in the database if that ever matters
         private static readonly TimeSpan EmailCooldown = TimeSpan.FromMinutes(2);
 
+        /// <summary>Longer than finding the account and queueing the email normally take.</summary>
+        // While the broker is unreachable, an existing account still takes longer (up to its connect timeout)
+        private const int EmailAnswerMs = 500;
+
         private static readonly object CooldownLock = new();
 
         /// <summary>False while the account's last email of this kind is within the cooldown; otherwise starts a new one.</summary>
@@ -108,21 +112,12 @@ namespace splitzy_dotnet.Controllers
         [ProducesResponseType(typeof(ApiResponse<string>), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> Login([FromBody] LoginRequestDTO user)
         {
-            if (!ModelState.IsValid)
-            {
-                _logger.LogError("Invalid login request payload");
-                return BadRequest(new ApiResponse<string>
-                {
-                    Success = false,
-                    Message = "Invalid request"
-                });
-            }
-
             user.Email = Helper.NormalizeEmail(user.Email);
             var loginUser = await _context.Users.FirstOrDefaultAsync(u => u.Email == user.Email);
             // Always checks a password, so the response time does not tell whether the account exists
-            var passwordMatches = HashingService.VerifyPassword(
-                user.Password, loginUser?.PasswordHash ?? HashingService.DummyHash, out var needsRehash);
+            // or was made with Google
+            var passwordMatches = HashingService.VerifyPassword(user.Password,
+                HashingService.IsPasswordHash(loginUser?.PasswordHash) ? loginUser!.PasswordHash! : HashingService.DummyHash, out var needsRehash);
 
             // Placeholders (invited, never signed up) have no password: same response as unknown email
             if (loginUser == null || loginUser.PasswordHash == null)
@@ -177,42 +172,22 @@ namespace splitzy_dotnet.Controllers
                 }
             }
 
-            var accessToken = _jWTService.GenerateAccessToken(loginUser.UserId);
-            var refreshToken = _jWTService.GenerateRefreshToken();
-
-            _context.RefreshTokens.Add(new RefreshToken
+            var session = await StartSessionAsync(loginUser);
+            if (session == null)
             {
-                Id = Guid.NewGuid(),
-                UserId = loginUser.UserId,
-                TokenHash = JWTService.HashToken(refreshToken),
-                ExpiresAt = DateTime.UtcNow.AddDays(30),
-                CreatedAt = DateTime.UtcNow
-            });
-
-            await _context.SaveChangesAsync();
-
-            Response.Cookies.Append("refresh_token", refreshToken,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.None,
-                Expires = DateTime.UtcNow.AddDays(30)
-            });
+                _logger.LogWarning("Login aborted: password changed or account deleted during login. UserId={UserId}", loginUser.UserId);
+                return Unauthorized(new ApiResponse<string>
+                {
+                    Success = false,
+                    Message = "Invalid credentials"
+                });
+            }
 
             _logger.LogInformation(
                 "Login successful. UserId={UserId}",
                 loginUser.UserId);
 
-            var isMobile = Request.Headers["X-Platform"].ToString() == "mobile";
-            return Ok(new ApiResponse<object>
-            {
-                Success = true,
-                Message = "Login successful",
-                Data = isMobile
-                    ? new { Id = loginUser.UserId, Token = accessToken, RefreshToken = refreshToken }
-                    : new { Id = loginUser.UserId, Token = accessToken, RefreshToken = (string?)null }
-            });
+            return session;
         }
 
         /// <summary>
@@ -228,17 +203,14 @@ namespace splitzy_dotnet.Controllers
         [ProducesResponseType(typeof(ApiResponse<string>), StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> Signup([FromBody] SignupRequestDTO request)
         {
-            if (!ModelState.IsValid)
-            {
-                _logger.LogWarning("Invalid signup request payload");
+            request.Email = Helper.NormalizeEmail(request.Email);
+
+            if (Models.User.IsDeletedEmail(request.Email))
                 return BadRequest(new ApiResponse<string>
                 {
                     Success = false,
-                    Message = "Invalid input"
+                    Message = "Invalid email"
                 });
-            }
-
-            request.Email = Helper.NormalizeEmail(request.Email);
 
             var existing = await _context.Users.FirstOrDefaultAsync(u => u.Email == request.Email);
 
@@ -264,7 +236,8 @@ namespace splitzy_dotnet.Controllers
                     await _context.LockUserAsync(existing.UserId);
                     await _context.Entry(existing).ReloadAsync();
 
-                    if (existing.IsRegistered)
+                    // Another email: the account was completed and deleted meanwhile
+                    if (existing.IsRegistered || existing.Email != request.Email)
                     {
                         await transaction.RollbackAsync();
                         return BadRequest(new ApiResponse<string>
@@ -392,11 +365,11 @@ namespace splitzy_dotnet.Controllers
             {
                 // Deleted, not revoked: a revoked row means "rotated by Refresh", which is what reuse detection looks for
                 _context.RefreshTokens.Remove(storedToken);
-                await SaveDeletingTokensAsync();
+                await _context.SaveDeletingTokensAsync();
             }
 
             // Clearing the refresh token cookie for the particular device
-            DeleteRefreshCookie();
+            Response.DeleteRefreshCookie();
 
             return Ok(new ApiResponse<string>
             {
@@ -487,45 +460,40 @@ namespace splitzy_dotnet.Controllers
 
             var user = await UpsertGoogleUserAsync(payload.Email, payload.Name);
 
-            var accessToken = _jWTService.GenerateAccessToken(user.UserId);
-            var refreshToken = _jWTService.GenerateRefreshToken();
-
-            _context.RefreshTokens.Add(new RefreshToken
-            {
-                Id = Guid.NewGuid(),
-                UserId = user.UserId,
-                TokenHash = JWTService.HashToken(refreshToken),
-                ExpiresAt = DateTime.UtcNow.AddDays(30),
-                CreatedAt = DateTime.UtcNow
-            });
-
-            await _context.SaveChangesAsync();
-
-            Response.Cookies.Append(
-            "refresh_token",
-            refreshToken,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.None,
-                Expires = DateTime.UtcNow.AddDays(30)
-            });
-
+            var session = await StartSessionAsync(user);
+            if (session == null)
+                return Unauthorized(new ApiResponse<string>
+                {
+                    Success = false,
+                    Message = "Your account was changed while you were signing in. Please try again."
+                });
 
             _logger.LogInformation(
                 "Google login successful. UserId={UserId}",
                 user.UserId);
 
-            var isMobileGoogle = Request.Headers["X-Platform"].ToString() == "mobile";
-            return Ok(new ApiResponse<object>
-            {
-                Success = true,
-                Message = "Login successful",
-                Data = isMobileGoogle
-                    ? new { Id = user.UserId, Token = accessToken, RefreshToken = refreshToken }
-                    : new { Id = user.UserId, Token = accessToken, RefreshToken = (string?)null }
-            });
+            return session;
+        }
+
+        /// <summary>
+        /// Login and Google login: a new 30-day session. Web gets the refresh token as an HttpOnly cookie,
+        /// mobile (<c>X-Platform: mobile</c>) also in the body. Null, without a session, when the password was changed or
+        /// the account deleted since <paramref name="user"/> was read: that ended every session, so none may start now.
+        /// </summary>
+        private async Task<IActionResult?> StartSessionAsync(User user)
+        {
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+            await _context.LockUserAsync(user.UserId);
+            if (!await _context.Users.AnyAsync(u => u.UserId == user.UserId && u.Email == user.Email && u.PasswordHash == user.PasswordHash))
+                return null;
+
+            var accessToken = _jWTService.GenerateAccessToken(user.UserId);
+            var refreshToken = _context.AddRefreshToken(_jWTService, user.UserId);
+
+            await _context.SaveChangesAsync();
+            await transaction.CommitAsync();
+
+            return Ok(HttpContext.SessionResponse("Login successful", user.UserId, accessToken, refreshToken));
         }
 
         /// <summary>
@@ -542,6 +510,7 @@ namespace splitzy_dotnet.Controllers
         [AllowAnonymous]
         [EnableRateLimiting("login")]
         [HttpPost("forget-password")]
+        [MinimumDuration(EmailAnswerMs)]
         public async Task<IActionResult> ForgetPassword([FromBody] ForgetPasswordRequestUser request)
         {
             request.Email = Helper.NormalizeEmail(request.Email ?? "");
@@ -594,15 +563,6 @@ namespace splitzy_dotnet.Controllers
         [HttpPost("verify")]
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
         {
-            if (!ModelState.IsValid)
-            {
-                return BadRequest(new
-                {
-                    success = false,
-                    message = "Password must be 8 to 128 characters"
-                });
-            }
-
             PasswordResetClaims claims;
 
             try
@@ -642,20 +602,11 @@ namespace splitzy_dotnet.Controllers
             await using var transaction = await _context.Database.BeginTransactionAsync();
             await _context.LockUserAsync(userId);
 
-            // Every session ends, rotated rows included: an old copy presented after the reset is just unknown,
-            // so it can't trigger a reuse sweep that would log out the user's fresh logins
-            _context.RefreshTokens.RemoveRange(await _context.RefreshTokens
-                .Where(t => t.UserId == userId)
-                .ToListAsync());
-            // ...and no phone keeps receiving their notifications: each installation registers again after login
-            _context.PushDevices.RemoveRange(await _context.PushDevices
-                .Where(d => d.UserId == userId)
-                .ToListAsync());
-            user.SessionsRevokedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
+            await _context.EndSessionsAsync(userId);
 
             try
             {
-                await SaveDeletingTokensAsync();
+                await _context.SaveDeletingTokensAsync();
                 await transaction.CommitAsync();
                 SessionRevocation.Forget(_cache, userId);
             }
@@ -670,16 +621,7 @@ namespace splitzy_dotnet.Controllers
             }
 
             // Clear the refresh token cookie
-            Response.Cookies.Delete(
-                "refresh_token",
-                new CookieOptions
-                {
-                    HttpOnly = true,
-                    Secure = true,
-                    SameSite = SameSiteMode.None
-                }
-            );
-
+            Response.DeleteRefreshCookie();
 
             return Ok(new
             {
@@ -712,6 +654,8 @@ namespace splitzy_dotnet.Controllers
 
                 if (user is { IsRegistered: true, IsEmailVerified: true })
                     return user;
+                if (user.Email != email)
+                    user = null; // completed and deleted meanwhile: this is a new account
             }
 
             if (user == null)
@@ -735,8 +679,8 @@ namespace splitzy_dotnet.Controllers
             user.Name = name;
             user.IsEmailVerified = true;
             user.IsRegistered = true;
-            // A real hash of a random secret nobody knows: password login fails until the user sets one via reset
-            user.PasswordHash = HashingService.HashPassword(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+            // No password until the user sets one via reset. Not null: that means a placeholder, and reset links need a value.
+            user.PasswordHash = HashingService.NewNoPassword();
 
             await _context.SaveChangesAsync();
             await transaction.CommitAsync();
@@ -795,8 +739,8 @@ namespace splitzy_dotnet.Controllers
             if (_context.Entry(storedToken).State == EntityState.Detached)
                 return RefreshRejected("Invalid refresh token"); // deleted meanwhile (logout, reset, sweep)
 
-            // Only Refresh leaves revoked rows (logout, password reset and the sweep delete them), so this token was
-            // rotated, and its ExpiresAt is the moment it was rotated
+            // Only Refresh and a password change leave revoked rows (logout, password reset and the sweep delete them), so
+            // this token was rotated, and its ExpiresAt is the moment it was rotated
             if (storedToken.IsRevoked)
             {
                 var now = DateTime.UtcNow;
@@ -828,17 +772,7 @@ namespace splitzy_dotnet.Controllers
             var newAccessToken =
                 _jWTService.GenerateAccessToken(storedToken.UserId);
 
-            var newRefreshToken =
-                _jWTService.GenerateRefreshToken();
-
-            _context.RefreshTokens.Add(new RefreshToken
-            {
-                Id = Guid.NewGuid(),
-                UserId = storedToken.UserId,
-                TokenHash = JWTService.HashToken(newRefreshToken),
-                ExpiresAt = DateTime.UtcNow.AddDays(30),
-                CreatedAt = DateTime.UtcNow
-            });
+            var newRefreshToken = _context.AddRefreshToken(_jWTService, storedToken.UserId);
 
             try
             {
@@ -851,16 +785,7 @@ namespace splitzy_dotnet.Controllers
                 return RefreshRejected("Invalid refresh token");
             }
 
-            Response.Cookies.Append(
-            "refresh_token",
-            newRefreshToken,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = true,
-                SameSite = SameSiteMode.None,
-                Expires = DateTime.UtcNow.AddDays(30)
-            });
+            Response.AppendRefreshCookie(newRefreshToken);
 
             return Ok(isMobile
                 ? new { AccessToken = newAccessToken, RefreshToken = newRefreshToken }
@@ -882,16 +807,8 @@ namespace splitzy_dotnet.Controllers
         /// </summary>
         private async Task RevokeAllOnReuseAsync(RefreshToken presented)
         {
-            var tokens = await _context.RefreshTokens.Where(t => t.UserId == presented.UserId).ToListAsync();
-            _context.RefreshTokens.RemoveRange(tokens);
-            // A stolen session may have registered a phone for push notifications: stop them too, and keep its
-            // still-valid access token from registering one again
-            _context.PushDevices.RemoveRange(await _context.PushDevices
-                .Where(d => d.UserId == presented.UserId)
-                .ToListAsync());
-            if (await _context.Users.FindAsync(presented.UserId) is { } user)
-                user.SessionsRevokedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
-            await SaveDeletingTokensAsync();
+            var tokens = await _context.EndSessionsAsync(presented.UserId);
+            await _context.SaveDeletingTokensAsync();
 
             _logger.LogWarning(
                 "Refresh token reuse detected: ended {Count} sessions. UserId={UserId} TokenId={TokenId} ClientIp={ClientIp} Platform={Platform}",
@@ -901,41 +818,14 @@ namespace splitzy_dotnet.Controllers
         }
 
         /// <summary>
-        /// SaveChanges that skips refresh tokens and push devices a concurrent request already deleted (or a push
-        /// device re-registered with a new token): they are gone or someone else's change wins either way.
-        /// Any other conflict (such as the user's password hash) is rethrown.
-        /// </summary>
-        private async Task SaveDeletingTokensAsync()
-        {
-            for (var attempt = 1; ; attempt++)
-            {
-                try
-                {
-                    await _context.SaveChangesAsync();
-                    return;
-                }
-                catch (DbUpdateConcurrencyException ex) when (attempt < 3 && ex.Entries.Count > 0
-                    && ex.Entries.All(e => (e.Entity is RefreshToken or PushDevice) && e.State == EntityState.Deleted))
-                {
-                    foreach (var entry in ex.Entries)
-                        entry.State = EntityState.Detached;
-                }
-            }
-        }
-
-        /// <summary>
         /// 401 that also deletes the refresh cookie, so a browser stops presenting a dead token on every page load.
         /// Not for the loser of a concurrent refresh: its cookie jar already holds the winner's new token.
         /// </summary>
         private UnauthorizedObjectResult RefreshRejected(string message)
         {
-            DeleteRefreshCookie();
+            Response.DeleteRefreshCookie();
             return Unauthorized(message);
         }
-
-        private void DeleteRefreshCookie() =>
-            Response.Cookies.Delete("refresh_token",
-                new CookieOptions { HttpOnly = true, Secure = true, SameSite = SameSiteMode.None });
 
         /// <summary>
         /// Verifies a user's email address using the specified verification token.
@@ -1029,6 +919,7 @@ namespace splitzy_dotnet.Controllers
         [AllowAnonymous]
         [EnableRateLimiting("login")]
         [HttpPost("resend-verification")]
+        [MinimumDuration(EmailAnswerMs)]
         public async Task<IActionResult> ResendVerification(
             [FromQuery, MaxLength(150)] string? email = null, [FromBody] ResendVerificationRequest? request = null)
         {
@@ -1050,7 +941,7 @@ namespace splitzy_dotnet.Controllers
             await using var transaction = await _context.Database.BeginTransactionAsync();
             await _context.LockUserAsync(user.UserId);
             await _context.Entry(user).ReloadAsync();
-            if (user.IsEmailVerified)
+            if (user.IsEmailVerified || user.PasswordHash == null)
                 return Ok();
 
             _context.EmailVerifications.RemoveRange(await _context.EmailVerifications

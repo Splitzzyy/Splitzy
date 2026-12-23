@@ -207,6 +207,28 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task Producer_WaitsForTheConfirm_AndDeclaresAMissingQueueAgain()
+        {
+            var connection = new Mock<IConnection>();
+            connection.Setup(c => c.IsOpen).Returns(true);
+            var declares = 0;
+            var producer = Producer(connection, () => declares++);
+            var channel = Mock.Get(await connection.Object.CreateChannelAsync());
+            await producer.SendMessageAsync(new { });
+            channel.Setup(c => c.BasicPublishAsync("", "main", true, It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()))
+                .Returns(async () => { await Task.Yield(); throw new RabbitMQ.Client.Exceptions.PublishException(1, true); });
+
+            await Assert.ThrowsAsync<RabbitMQ.Client.Exceptions.PublishException>(() => producer.SendMessageAsync(new { }));
+            channel.Reset();
+            await producer.SendMessageAsync(new { });
+
+            Assert.That(declares, Is.EqualTo(1), "the reset channel no longer counts");
+            channel.Verify(c => c.QueueDeclareAsync("main", true, false, false, null, false, false, It.IsAny<CancellationToken>()), Times.Once);
+            connection.Verify(c => c.CreateChannelAsync(It.Is<CreateChannelOptions?>(o =>
+                o != null && o.PublisherConfirmationsEnabled && o.PublisherConfirmationTrackingEnabled), It.IsAny<CancellationToken>()), Times.Exactly(3));
+        }
+
+        [Test]
         public async Task Producer_DeclaresAgain_AfterAFailedDeclare()
         {
             var connection = new Mock<IConnection>();
@@ -245,8 +267,9 @@ namespace spllitzy_dotnet_tests
             await Assert.DoesNotThrowAsync(() => producer.SendMessageAsync(new { }));
         }
 
-        /// <summary>Creates a group with 20 invitations, queued through <paramref name="send"/>.</summary>
-        private async Task<(ActionResult Result, Mock<ILogger<GroupController>> Log)> InviteTwentyAsync(Func<EmailMessage, Task> send)
+        /// <summary>Creates a group with 20 invitations, queued through <paramref name="send"/>; tried once and waited for by default.</summary>
+        private async Task<(ActionResult Result, Mock<ILogger<GroupController>> Log)> InviteTwentyAsync(Func<EmailMessage, Task> send,
+            GroupController.NotifyTimes? times = null, Microsoft.Extensions.Hosting.IHostApplicationLifetime? lifetime = null)
         {
             using var db = NewContext();
             var me = TestHelper.CreateTestUser("me@example.com", "Me");
@@ -256,7 +279,8 @@ namespace spllitzy_dotnet_tests
             var producer = new Mock<IMessageProducer>();
             producer.Setup(p => p.SendMessageAsync(It.IsAny<EmailMessage>())).Returns(send);
             var log = new Mock<ILogger<GroupController>>();
-            var controller = new GroupController(db, log.Object, producer.Object);
+            var controller = new GroupController(db, log.Object, producer.Object, null, lifetime,
+                times ?? new(TimeSpan.FromMinutes(1), TimeSpan.Zero, TimeSpan.Zero));
             TestHelper.SetCaller(controller, me.UserId);
 
             var result = await controller.CreateGroup(new GroupDTO.CreateGroupRequest
@@ -265,6 +289,91 @@ namespace spllitzy_dotnet_tests
                 UserEmails = Enumerable.Range(0, 20).Select(i => $"p{i}@example.com").ToList()
             });
             return (result, log);
+        }
+
+        private static List<string> Problems(Mock<ILogger<GroupController>> log) =>
+            log.Invocations.ToList().Where(i => i.Method.Name == nameof(ILogger.Log) && (LogLevel)i.Arguments[0] >= LogLevel.Warning)
+                .Select(i => $"{i.Arguments[0]}: {i.Arguments[2]}".Split(" UserIds")[0]).ToList();
+
+        private static readonly GroupController.NotifyTimes Quick =
+            new(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(20), TimeSpan.FromSeconds(20));
+
+        private static async Task Until(Func<bool> done)
+        {
+            for (var i = 0; i < 500 && !done(); i++)
+                await Task.Delay(10);
+        }
+
+        [Test]
+        public async Task CreateGroup_BrokerHangs_AnswersAndQueuesTheRestLater()
+        {
+            var answers = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var sent = new System.Collections.Concurrent.ConcurrentBag<string>();
+            var creating = InviteTwentyAsync(async m =>
+            {
+                await answers.Task;
+                sent.Add(m.ToEmail);
+            }, Quick);
+
+            Assert.That(await Task.WhenAny(creating, Task.Delay(TimeSpan.FromSeconds(10))), Is.SameAs(creating), "does not wait for the broker");
+            var (result, log) = await creating;
+            Assert.That(result, Is.TypeOf<OkObjectResult>());
+            Assert.That(sent, Is.Empty);
+            answers.SetResult();
+            await Until(() => sent.Count == 20);
+
+            Assert.That(sent.Distinct().Count(), Is.EqualTo(20));
+            Assert.That(Problems(log), Has.Count.EqualTo(1).And.Some.Contains("still waiting for the broker"));
+        }
+
+        [Test]
+        public async Task CreateGroup_TriesAgain_OnlyWhatSurelyWasNotSent()
+        {
+            var tries = new System.Collections.Concurrent.ConcurrentDictionary<string, int>();
+            var (_, log) = await InviteTwentyAsync(async m =>
+            {
+                await Task.Yield();
+                var n = tries.AddOrUpdate(m.ToEmail, 1, (_, x) => x + 1);
+                if (m.ToEmail == "p0@example.com")
+                    throw new UnconfirmedMessageException(new OperationCanceledException());
+                if (m.ToEmail == "p1@example.com" && n == 1)
+                    throw new RabbitMQ.Client.Exceptions.BrokerUnreachableException(new Exception("down"));
+            }, Quick with { Answer = TimeSpan.FromSeconds(20) });
+
+            Assert.That(tries, Has.Count.EqualTo(20));
+            Assert.That(tries.Where(t => t.Value > 1).Select(t => (t.Key, t.Value)), Is.EqualTo(new[] { ("p1@example.com", 2) }));
+            Assert.That(Problems(log), Is.EqualTo(new[] { "Warning: The broker did not confirm 1 group emails; they may still arrive." }));
+        }
+
+        [Test]
+        public async Task CreateGroup_StopsTryingWhenTheApiStops()
+        {
+            using var stop = new CancellationTokenSource();
+            var lifetime = new Mock<Microsoft.Extensions.Hosting.IHostApplicationLifetime>();
+            lifetime.Setup(l => l.ApplicationStopping).Returns(stop.Token);
+            var (_, log) = await InviteTwentyAsync(_ => throw new RabbitMQ.Client.Exceptions.BrokerUnreachableException(new Exception("down")),
+                Quick with { RetryEvery = TimeSpan.FromMinutes(1) }, lifetime.Object);
+            Assert.That(Errors(log), Is.Zero);
+
+            stop.Cancel();
+            await Until(() => Errors(log) == 1);
+
+            Assert.That(Problems(log).Last(), Is.EqualTo("Error: Failed to queue 20 group emails."));
+        }
+
+        [Test]
+        public async Task Producer_TellsNotSentFromUnconfirmed()
+        {
+            var connection = new Mock<IConnection>();
+            connection.Setup(c => c.IsOpen).Returns(true);
+            var producer = Producer(connection);
+            var channel = Mock.Get(await connection.Object.CreateChannelAsync());
+            channel.Setup(c => c.BasicPublishAsync("", "main", true, It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()))
+                .Returns(async () => { await Task.Yield(); throw new OperationCanceledException(); });
+            await Assert.ThrowsAsync<UnconfirmedMessageException>(() => producer.SendMessageAsync(new { }));
+
+            connection.Setup(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>())).ThrowsAsync(new TimeoutException());
+            await Assert.ThrowsAsync<RabbitMQ.Client.Exceptions.BrokerUnreachableException>(() => producer.SendMessageAsync(new { }));
         }
 
         private static int Errors(Mock<ILogger<GroupController>> log) =>
@@ -318,6 +427,22 @@ namespace spllitzy_dotnet_tests
             Assert.That(Errors(log), Is.EqualTo(1));
             Assert.That(log.Invocations.Single(i => (LogLevel)i.Arguments[0] == LogLevel.Error).Arguments[2].ToString(),
                 Does.Contain("20 group emails"));
+        }
+
+        [TestCase(403)]
+        [TestCase(406)]
+        public async Task CreateGroup_BrokerRefuses_IsNotTriedAgain(int code)
+        {
+            var tries = 0;
+            var (_, log) = await InviteTwentyAsync(_ =>
+            {
+                Interlocked.Increment(ref tries);
+                throw new RabbitMQ.Client.Exceptions.OperationInterruptedException(
+                    new RabbitMQ.Client.Events.ShutdownEventArgs(RabbitMQ.Client.ShutdownInitiator.Peer, (ushort)code, "refused"));
+            }, Quick with { Answer = TimeSpan.FromSeconds(10), RetryFor = TimeSpan.FromSeconds(1) });
+
+            Assert.That(tries, Is.InRange(1, 5), "only the sends already running are tried");
+            Assert.That(Problems(log), Is.EqualTo(new[] { "Error: Failed to queue 20 group emails." }));
         }
 
         [Test]

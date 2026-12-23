@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
@@ -10,6 +11,7 @@ using splitzy_dotnet.Services.Interfaces;
 using splitzy_dotnet.Services.Push;
 using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
+using System.Data;
 using static splitzy_dotnet.DTO.GroupDTO;
 
 namespace splitzy_dotnet.Controllers
@@ -24,14 +26,18 @@ namespace splitzy_dotnet.Controllers
         private readonly ILogger<GroupController> _logger;
         private readonly IMessageProducer _messageProducer;
         private readonly IPushNotifier _push;
+        private readonly CancellationToken _stopping;
+        private readonly NotifyTimes _times;
 
         public GroupController(SplitzyContext context, ILogger<GroupController> logger, IMessageProducer messageProducer,
-            IPushNotifier? push = null)
+            IPushNotifier? push = null, IHostApplicationLifetime? lifetime = null, NotifyTimes? times = null)
         {
             _context = context;
             _logger = logger;
             _messageProducer = messageProducer;
             _push = push ?? NoPushNotifier.Instance;
+            _stopping = lifetime?.ApplicationStopping ?? CancellationToken.None;
+            _times = times ?? new NotifyTimes(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(2));
         }
 
         /// <summary>
@@ -84,30 +90,39 @@ namespace splitzy_dotnet.Controllers
         {
             try
             {
-                Group? group = await GetGroupWithMembersAndExpenses(groupId);
+                // One snapshot for all the queries below, so a write in between can't show up in only some of them
+                await using var tx = await _context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead);
 
-                if (group == null)
-                    return NotFound("Group not found.");
+                // First, so nobody else can make the API load a whole group
+                var callerId = HttpContext.GetCurrentUserId();
+                if (!await _context.GroupMembers.AnyAsync(gm => gm.GroupId == groupId && gm.UserId == callerId))
+                    return await _context.Groups.AnyAsync(g => g.GroupId == groupId) ? Forbid() : NotFound("Group not found.");
 
-                if (!group.GroupMembers.Any(gm => gm.UserId == HttpContext.GetCurrentUserId()))
-                    return Forbid();
+                // Only the columns the summary shows
+                var group = await _context.Groups
+                    .AsSplitQuery() // one join of all collections would return members × expenses × settlements rows
+                    .Where(g => g.GroupId == groupId)
+                    .Select(g => new
+                    {
+                        g.GroupId,
+                        g.Name,
+                        Members = g.GroupMembers.Select(gm => new { gm.UserId, gm.User.Name }).ToList(),
+                        Expenses = g.Expenses.OrderBy(e => e.ExpenseId).Select(e => new GroupExpenseDTO
+                        {
+                            PaidBy = e.PaidByUser.Name,
+                            PayerCount = e.Payers.Count,
+                            Name = e.Name,
+                            Amount = e.Amount
+                        }).ToList(),
+                        Settlements = g.Settlements.Select(s => new { s.PaidBy, s.PaidTo, s.Amount, s.CreatedAt }).ToList()
+                    })
+                    .FirstAsync();
 
-                var userMap = group.GroupMembers.ToDictionary(
-                                    gm => gm.UserId,
-                                    gm => gm.User.Name
-                                );
+                var userMap = group.Members.ToDictionary(m => m.UserId, m => m.Name);
 
                 await AddMissingNamesAsync(userMap, group.Settlements.SelectMany(s => new[] { s.PaidBy, s.PaidTo }));
 
-                var usernames = group.GroupMembers.Select(gm => gm.User.Name).ToList();
-
-                var expenses = group.Expenses.Select(e => new GroupExpenseDTO
-                {
-                    PaidBy = e.PaidByUser.Name,
-                    PayerCount = e.Payers.Count,
-                    Name = e.Name,
-                    Amount = e.Amount
-                }).ToList();
+                var usernames = group.Members.Select(m => m.Name).ToList();
 
                 var settlements = group.Settlements.Select(s => new GroupSettlementDTO
                 {
@@ -123,7 +138,7 @@ namespace splitzy_dotnet.Controllers
                     GroupName = group.Name,
                     TotalMembers = usernames.Count,
                     Usernames = usernames,
-                    Expenses = expenses,
+                    Expenses = group.Expenses,
                     Settlements = settlements
                 };
 
@@ -147,51 +162,59 @@ namespace splitzy_dotnet.Controllers
                 names[user.UserId] = user.Name;
         }
 
-        private async Task<Group?> GetGroupWithMembersAndExpenses(int groupId)
-        {
-            return await _context.Groups
-                                .AsNoTracking()
-                                .AsSplitQuery() // one join of all collections would return members × expenses × settlements rows
-                                .Include(g => g.GroupMembers).ThenInclude(gm => gm.User)
-                                .Include(g => g.Expenses).ThenInclude(e => e.PaidByUser)
-                                .Include(g => g.Expenses).ThenInclude(e => e.Payers)
-                                .Include(g => g.Settlements)
-                                .FirstOrDefaultAsync(g => g.GroupId == groupId);
-        }
-
         /// <summary>Each new email becomes a placeholder user and an invitation email, so one request can't send many.</summary>
         public const int MaxInviteEmailsPerRequest = 50;
 
         private static readonly string TooManyEmails = $"At most {MaxInviteEmailsPerRequest} emails can be added at once";
 
+        private const string AccountChanging = "Someone you are adding is changing their account right now. Please try again.";
+
+        /// <summary>Non-blank emails, normalized, without duplicates.</summary>
+        private static List<string> NormalizeEmails(IEnumerable<string>? emails) =>
+            emails?
+                .Where(e => !string.IsNullOrWhiteSpace(e))
+                .Select(Helper.NormalizeEmail)
+                .Distinct()
+                .ToList() ?? new List<string>();
+
         private static List<string> InvalidEmails(IEnumerable<string> emails)
         {
             var validator = new EmailAddressAttribute();
-            return emails.Where(e => e.Length > 150 || !validator.IsValid(e)).ToList(); // users.email is varchar(150)
+            return emails.Where(e => e.Length > 150 || !validator.IsValid(e) || Models.User.IsDeletedEmail(e)).ToList(); // users.email is varchar(150)
         }
 
         /// <summary>
         /// Returns users for the given normalized emails, creating placeholder users for unknown ones.
-        /// Call inside the request's transaction.
+        /// Call inside the request's transaction. Null when an account keeps being deleted meanwhile: answer AccountChanging.
         /// </summary>
-        private async Task<List<User>> ResolveOrCreateUsersAsync(List<string> normalizedEmails)
+        private async Task<List<User>?> ResolveOrCreateUsersAsync(List<string> normalizedEmails)
         {
             if (_context.Database.IsRelational())
             {
                 // Insert-or-skip in one statement: a concurrent request inviting the same email (to any group)
-                // waits for the other insert and then reuses that row, instead of failing on users_email_key.
+                // waits for the other insert and then reuses that row, instead of failing. No conflict target: emails have
+                // two unique indexes, users_email_key and users_email_lower_key, and either can report the conflict.
                 // Sorted so concurrent multi-email invites take the unique-key locks in the same order.
                 var sortedEmails = normalizedEmails.Order(StringComparer.Ordinal).ToArray();
-                await _context.Database.ExecuteSqlInterpolatedAsync($@"
-                    INSERT INTO users (name, email, password_hash, is_registered, is_email_verified, created_at)
-                    SELECT left(split_part(e, '@', 1), 100), e, NULL, false, false, now() AT TIME ZONE 'UTC'
-                    FROM unnest({sortedEmails}) AS e
-                    ORDER BY e
-                    ON CONFLICT (email) DO NOTHING");
+                for (var attempt = 1; attempt <= 3; attempt++)
+                {
+                    await _context.Database.ExecuteSqlInterpolatedAsync($@"
+                        INSERT INTO users (name, email, password_hash, is_registered, is_email_verified, created_at)
+                        SELECT left(split_part(e, '@', 1), 100), e, NULL, false, false, now() AT TIME ZONE 'UTC'
+                        FROM unnest({sortedEmails}) AS e
+                        ORDER BY e
+                        ON CONFLICT DO NOTHING");
 
-                return await _context.Users
-                    .Where(u => normalizedEmails.Contains(u.Email))
-                    .ToListAsync();
+                    // lower(email) too: the existing row may be stored in another case. Locked, so none of them can delete
+                    // their account before they are added; a row whose account was just deleted no longer matches, and the
+                    // next attempt creates a new one for that email.
+                    var found = await _context.Users.FromSqlInterpolated($@"
+                        SELECT * FROM users WHERE email = ANY({sortedEmails}) OR lower(email) = ANY({sortedEmails})
+                        ORDER BY user_id FOR KEY SHARE").ToListAsync();
+                    if (found.Count >= sortedEmails.Length)
+                        return found;
+                }
+                return null;
             }
 
             // In-memory provider (tests): add unsaved placeholders
@@ -220,54 +243,121 @@ namespace splitzy_dotnet.Controllers
         }
 
         /// <summary>
-        /// Best-effort: runs after commit, so a broker failure is logged instead of returning a 500
-        /// for a change that was saved (which would invite a duplicate retry). Once the broker is unreachable the
-        /// rest is not tried, and the whole batch logs one error.
+        /// Emails the added users, and pushes to those who have an account. Best-effort: runs after commit, so a broker
+        /// failure is logged instead of returning a 500 for a change that was saved (which would invite a duplicate
+        /// retry). While the broker doesn't answer, the request goes on without waiting for the rest.
         /// </summary>
-        private async Task NotifyAddedUsersAsync(IEnumerable<User> users, string groupName, string addedBy)
+        private async Task NotifyAddedUsersAsync(IReadOnlyCollection<User> users, Group group, User addedBy)
         {
-            var notQueued = new ConcurrentBag<int>();
-            BrokerUnreachableException? brokerDown = null; // on its own, so a later error of another send can't hide it
-            Exception? error = null;
+            // Built before the answer: nothing below uses the request or its database context
+            var emails = users.Select(u => (u.UserId, Email: GroupNotification(u, group.Name, addedBy.Name))).ToList();
+            var sending = Task.WhenAll(
+                QueueEmailsAsync(emails),
+                _push.NotifyAsync(new PushEvent
+                {
+                    Type = PushEventType.AddedToGroup,
+                    ActorUserId = addedBy.UserId,
+                    RecipientUserIds = users.Where(u => u.IsRegistered).Select(u => u.UserId).ToList(),
+                    GroupId = group.GroupId
+                }));
 
-            await Parallel.ForEachAsync(users, new ParallelOptions { MaxDegreeOfParallelism = 5 }, async (user, _) =>
-            {
-                if (Volatile.Read(ref brokerDown) != null)
-                {
-                    notQueued.Add(user.UserId);
-                    return;
-                }
-
-                try
-                {
-                    await _messageProducer.SendMessageAsync(GroupNotification(user, groupName, addedBy));
-                }
-                catch (BrokerUnreachableException ex)
-                {
-                    Volatile.Write(ref brokerDown, ex);
-                    notQueued.Add(user.UserId);
-                }
-                catch (Exception ex)
-                {
-                    error = ex;
-                    notQueued.Add(user.UserId);
-                }
-            });
-
-            error = brokerDown ?? error;
-            if (error != null)
-                _logger.LogError(error, "Failed to queue {Count} group emails. UserIds={UserIds}", notQueued.Count, notQueued.Order().ToList());
+            await sending.WaitAsync(_times.Answer).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (!sending.IsCompleted)
+                _logger.LogWarning("Group {GroupId}: still waiting for the broker to take the emails to {UserIds}",
+                    group.GroupId, users.Select(u => u.UserId).Order().ToList());
         }
 
-        /// <summary>Push to the added users who have an account; placeholders get the invitation email only.</summary>
-        private Task PushAddedUsersAsync(IEnumerable<User> users, int groupId, int addedByUserId) =>
-            _push.NotifyAsync(new PushEvent
+        /// <summary>How long adding people waits for the broker, and how often and how long unsent emails are tried again.</summary>
+        public sealed record NotifyTimes(TimeSpan Answer, TimeSpan RetryEvery, TimeSpan RetryFor);
+
+        /// <summary>Batches that may wait for the broker at once; more than these are tried once.</summary>
+        private const int MaxWaitingBatches = 100;
+        private static int _waitingBatches;
+
+        /// <summary>
+        /// Queues the emails, five at a time. When the broker stops answering, the rest of the round is not tried; what
+        /// surely wasn't sent is tried again for a while, or until the API stops. Not when the broker refuses it (no
+        /// permission, or a queue with other settings): that needs someone to change the setup. Never throws.
+        /// </summary>
+        // ponytail: in memory, so emails still waiting are lost when the API stops; an outbox table would keep them
+        private async Task QueueEmailsAsync(List<(int UserId, EmailMessage Email)> emails)
+        {
+            var retry = Interlocked.Increment(ref _waitingBatches) <= MaxWaitingBatches;
+            var giveUpAt = DateTime.UtcNow + _times.RetryFor;
+            var unconfirmed = new ConcurrentBag<int>();
+            try
             {
-                Type = PushEventType.AddedToGroup,
-                ActorUserId = addedByUserId,
-                RecipientUserIds = users.Where(u => u.IsRegistered).Select(u => u.UserId).ToList(),
-                GroupId = groupId
-            });
+                while (true)
+                {
+                    var notQueued = new ConcurrentBag<(int UserId, EmailMessage Email)>();
+                    var notQueuedIds = new ConcurrentBag<int>(); // for the log, away from the addresses
+                    Exception? noAnswer = null; // on its own, so a later error of another send can't hide it
+                    Exception? error = null;
+
+                    await Parallel.ForEachAsync(emails, new ParallelOptions { MaxDegreeOfParallelism = 5 }, async (email, _) =>
+                    {
+                        if (Volatile.Read(ref noAnswer) != null)
+                        {
+                            NotQueued(email);
+                            return;
+                        }
+
+                        try
+                        {
+                            await _messageProducer.SendMessageAsync(email.Email);
+                        }
+                        catch (UnconfirmedMessageException ex)
+                        {
+                            Volatile.Write(ref noAnswer, ex);
+                            unconfirmed.Add(email.UserId); // not again: it may arrive
+                        }
+                        catch (BrokerUnreachableException ex)
+                        {
+                            Volatile.Write(ref noAnswer, ex);
+                            NotQueued(email);
+                        }
+                        catch (OperationInterruptedException ex) when (ex.ShutdownReason?.ReplyCode is Constants.AccessRefused or Constants.PreconditionFailed)
+                        {
+                            Volatile.Write(ref noAnswer, ex);
+                            retry = false;
+                            NotQueued(email);
+                        }
+                        catch (Exception ex)
+                        {
+                            error = ex;
+                            NotQueued(email);
+                        }
+                    });
+
+                    void NotQueued((int UserId, EmailMessage Email) email)
+                    {
+                        notQueued.Add(email);
+                        notQueuedIds.Add(email.UserId);
+                    }
+
+                    if (notQueued.IsEmpty)
+                        break;
+
+                    if (!retry || DateTime.UtcNow >= giveUpAt || _stopping.IsCancellationRequested)
+                    {
+                        _logger.LogError(noAnswer ?? error, "Failed to queue {Count} group emails. UserIds={UserIds}",
+                            notQueued.Count, notQueuedIds.Order().ToList());
+                        break;
+                    }
+
+                    await Task.Delay(_times.RetryEvery, _stopping).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    emails = [.. notQueued];
+                }
+
+                if (!unconfirmed.IsEmpty)
+                    _logger.LogWarning("The broker did not confirm {Count} group emails; they may still arrive. UserIds={UserIds}",
+                        unconfirmed.Count, unconfirmed.Order().ToList());
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _waitingBatches);
+            }
+        }
 
         private static EmailMessage GroupNotification(User user, string groupName, string addedBy) =>
             user.IsRegistered
@@ -299,11 +389,7 @@ namespace splitzy_dotnet.Controllers
             if (request.GroupName.Length > 100)
                 return BadRequest("Group name cannot be longer than 100 characters");
 
-            var requestedEmails = request.UserEmails?
-                .Where(e => !string.IsNullOrWhiteSpace(e))
-                .Select(Helper.NormalizeEmail)
-                .Distinct()
-                .ToList() ?? new List<string>();
+            var requestedEmails = NormalizeEmails(request.UserEmails);
 
             if (requestedEmails.Count > MaxInviteEmailsPerRequest)
                 return BadRequest(TooManyEmails);
@@ -320,6 +406,9 @@ namespace splitzy_dotnet.Controllers
 
             try
             {
+                if (!await _context.HoldAccountAsync(creatorUserId))
+                    return Unauthorized("Creator not found");
+
                 var group = new Group
                 {
                     Name = request.GroupName,
@@ -330,7 +419,9 @@ namespace splitzy_dotnet.Controllers
                 _context.Groups.Add(group);
 
                 // Unknown emails become placeholder users so they can be part of expenses right away
-                var members = (await ResolveOrCreateUsersAsync(requestedEmails))
+                if (await ResolveOrCreateUsersAsync(requestedEmails) is not { } users)
+                    return Conflict(AccountChanging);
+                var members = users
                     .Where(u => u != creator)
                     .Prepend(creator)
                     .ToList();
@@ -345,8 +436,9 @@ namespace splitzy_dotnet.Controllers
                 await _context.SaveChangesAsync();
                 await tx.CommitAsync();
 
-                await NotifyAddedUsersAsync(members.Where(u => u != creator), group.Name, creator.Name);
-                await PushAddedUsersAsync(members, group.GroupId, creatorUserId);
+                _logger.LogInformation("Group {GroupId} created by {UserId} with users {UserIds}", group.GroupId, creatorUserId,
+                    string.Join(", ", members.Where(u => u != creator).Select(u => u.UserId)));
+                await NotifyAddedUsersAsync(members.Where(u => u != creator).ToList(), group, creator);
 
                 return Ok(new
                 {
@@ -585,11 +677,7 @@ namespace splitzy_dotnet.Controllers
                     return Unauthorized("Current user not found");
 
                 // Normalize and validate emails
-                var requestedEmails = request.UserEmails?
-                    .Where(e => !string.IsNullOrWhiteSpace(e))
-                    .Select(Helper.NormalizeEmail)
-                    .Distinct()
-                    .ToList() ?? new List<string>();
+                var requestedEmails = NormalizeEmails(request.UserEmails);
 
                 if (!requestedEmails.Any())
                     return BadRequest("At least one email is required.");
@@ -625,7 +713,9 @@ namespace splitzy_dotnet.Controllers
                         return BadRequest($"A group can have at most {Group.MaxMembers} members.");
 
                     // Unknown emails become placeholder users
-                    var newUsers = (await ResolveOrCreateUsersAsync(requestedEmails))
+                    if (await ResolveOrCreateUsersAsync(requestedEmails) is not { } users)
+                        return Conflict(AccountChanging);
+                    var newUsers = users
                         .Where(u => existingMembers.All(m => m.UserId != u.UserId))
                         .ToList();
 
@@ -649,10 +739,9 @@ namespace splitzy_dotnet.Controllers
                     await _context.SaveChangesAsync();
                     await tx.CommitAsync();
 
-                    _logger.LogInformation("Users added to group {GroupId}: {UserIds}", groupId, string.Join(", ", newUsers.Select(u => u.UserId)));
+                    _logger.LogInformation("Users added to group {GroupId} by {UserId}: {UserIds}", groupId, userId, string.Join(", ", newUsers.Select(u => u.UserId)));
 
-                    await NotifyAddedUsersAsync(newUsers, group.Name, currentUser.Name);
-                    await PushAddedUsersAsync(newUsers, groupId, userId);
+                    await NotifyAddedUsersAsync(newUsers, group, currentUser);
 
                     return Ok(new
                     {
@@ -705,6 +794,10 @@ namespace splitzy_dotnet.Controllers
 
             try
             {
+                // Before the lock, so outsiders can't hold up a group
+                if (await _context.Groups.AnyAsync(g => g.GroupId == groupId && !g.GroupMembers.Any(gm => gm.UserId == userId)))
+                    return Forbid();
+
                 using var tx = await _context.Database.BeginTransactionAsync();
 
                 // Wait for in-flight expenses/settlements so the balance check below is current
@@ -747,6 +840,7 @@ namespace splitzy_dotnet.Controllers
                 _context.Groups.Remove(group);
                 await _context.SaveChangesAsync();
                 await tx.CommitAsync();
+                _logger.LogInformation("Group {GroupId} deleted by {UserId}", groupId, userId);
 
                 return Ok(new ApiResponse<object>
                 {

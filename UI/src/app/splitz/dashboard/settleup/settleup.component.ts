@@ -2,6 +2,7 @@ import { Component, Input, Output, EventEmitter, OnInit } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { SettleUpRequest } from '../../splitz.model';
+import { Idempotent, IdempotencyKeys } from '../../utils/idempotency.util';
 
 interface Member {
   memberId: number;
@@ -23,8 +24,10 @@ export class SettleupComponent implements OnInit {
   @Input() groupId!: number;
   @Input() members: Member[] = [];
   @Input() currentUserId?: string;
+  /** The parent is saving; it closes the form once that worked, so a failure keeps what was typed. */
+  @Input() saving = false;
   @Output() close = new EventEmitter<void>();
-  @Output() save = new EventEmitter<SettleUpRequest>();
+  @Output() save = new EventEmitter<Idempotent<SettleUpRequest>>();
 
   settleUpData: SettleUpRequest = {
     groupId: 0,
@@ -34,6 +37,7 @@ export class SettleupComponent implements OnInit {
   };
 
   errorMessage: string = '';
+  private readonly idempotencyKeys = new IdempotencyKeys();
 
   ngOnInit() {
     this.settleUpData.groupId = this.groupId;
@@ -64,6 +68,7 @@ export class SettleupComponent implements OnInit {
   }
 
   onSubmit() {
+    if (this.saving) return;
     this.errorMessage = '';
 
     if (!this.isFormValid()) {
@@ -76,10 +81,14 @@ export class SettleupComponent implements OnInit {
       return;
     }
 
-    this.save.emit(this.settleUpData);
+    // The selects turn the ids into strings: the same payment must keep its key
+    const { paidByUserId, paidToUserId } = this.settleUpData;
+    this.save.emit(this.idempotencyKeys.addTo(
+      { ...this.settleUpData, paidByUserId: Number(paidByUserId), paidToUserId: Number(paidToUserId) }));
   }
 
   onClose() {
+    if (this.saving) return; // the answer would close, or unlock, the form opened next
     this.close.emit();
   }
 }

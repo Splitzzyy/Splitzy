@@ -1,15 +1,13 @@
 import { inject } from '@angular/core';
 import { HttpInterceptorFn, HttpErrorResponse } from '@angular/common/http';
-import { throwError, catchError, switchMap, take } from 'rxjs';
+import { throwError, catchError, switchMap } from 'rxjs';
 import { TokenRefreshService } from '../splitz/services/token-refresh.service';
 import { TokenStorageService } from '../splitz/services/token-storage.service';
-import { SplitzService } from '../splitz/services/splitz.service';
 import { ApiAvailabilityService } from '../splitz/services/api-availability.service';
 
 export const authInterceptor: HttpInterceptorFn = (req, next) => {
   const tokenStorageService = inject(TokenStorageService);
   const tokenRefreshService = inject(TokenRefreshService);
-  const splitzService = inject(SplitzService);
   const apiAvailabilityService = inject(ApiAvailabilityService);
   
   const token = tokenStorageService.getToken();
@@ -38,10 +36,13 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       }
 
       // Handle 401 Unauthorized responses
-      if (error.status === 401 && !req.url.includes('/logout') && !req.url.includes('/refresh')) {
+      // (change-password: see TokenRefreshService.replaceSession; login and google-login: no session to refresh, and
+      // the refresh's error would hide the reason)
+      if (error.status === 401 && !req.url.includes('/logout') && !req.url.includes('/refresh') && !req.url.includes('/change-password') && !req.url.endsWith('login')) {
         console.log('Received 401 Unauthorized, attempting token refresh...');
         
-        // Try to refresh the token
+        // Try to refresh the token. TokenRefreshService ends the session if the refresh is rejected; any other
+        // failure, also of the retried request, only fails this request
         return tokenRefreshService.refreshTokenManually(token).pipe(
           switchMap(response => {
             if (response.accessToken) {
@@ -61,11 +62,6 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
             }
             
             return throwError(() => error);
-          }),
-          catchError(refreshError => {
-            console.error('Token refresh failed, logout triggered');
-            splitzService.logout();
-            return throwError(() => refreshError);
           }),
         );
       }

@@ -56,7 +56,7 @@ namespace spllitzy_dotnet_tests
                 MainQueue = "main", RetryQueue = "retry", DeadLetterQueue = "dead", MaxRetryCount = 5, RetryDelayTimeoutSeconds = 3000
             });
             _log = new Recorder<AuthController>();
-            _jwt = new JWTService(NullLogger<JWTService>.Instance, _config.Object);
+            _jwt = new JWTService(_config.Object);
             _auth = new AuthController(_context, _jwt, _log, _producer.Object, _config.Object, new MemoryCache(new MemoryCacheOptions()))
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
@@ -703,6 +703,28 @@ namespace spllitzy_dotnet_tests
         // ---------- #220: broker not up yet ----------
 
         [Test]
+        public async Task FailedMessage_IsRemovedOnlyAfterTheBrokerHasTheCopy([Values] bool confirmed)
+        {
+            var calls = new List<string>();
+            var channel = new Mock<IChannel>();
+            channel.Setup(c => c.BasicPublishAsync("", "retry", true, It.IsAny<BasicProperties>(), It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()))
+                .Returns(async () =>
+                {
+                    await Task.Yield();
+                    calls.Add("publish");
+                    if (!confirmed)
+                        throw new IOException("no such queue");
+                });
+            channel.Setup(c => c.BasicAckAsync(5, false, It.IsAny<CancellationToken>())).Callback(() => calls.Add("ack"));
+            channel.Setup(c => c.BasicNackAsync(5, false, true, It.IsAny<CancellationToken>())).Callback(() => calls.Add("back to its queue"));
+            var message = new BasicDeliverEventArgs("", 5, false, "", "main", new BasicProperties(), default);
+
+            await EmailConsumer.MoveAsync(channel.Object, message, "retry", default, NullLogger.Instance, TimeSpan.FromMilliseconds(1));
+
+            Assert.That(calls, Is.EqualTo(new[] { "publish", confirmed ? "ack" : "back to its queue" }));
+        }
+
+        [Test]
         public async Task Connect_RetriesUntilTheBrokerIsUp()
         {
             var channel = Mock.Of<IChannel>();
@@ -725,6 +747,9 @@ namespace spllitzy_dotnet_tests
 
             Assert.That(result, Is.SameAs(connection.Object));
             Assert.That(starts, Is.EqualTo(2));
+            // A retry is acked only after the broker confirmed the copy
+            connection.Verify(c => c.CreateChannelAsync(It.Is<CreateChannelOptions?>(o =>
+                o != null && o.PublisherConfirmationsEnabled && o.PublisherConfirmationTrackingEnabled), It.IsAny<CancellationToken>()), Times.Once);
             dropped.Verify(c => c.DisposeAsync(), Times.Once);
             connection.Verify(c => c.DisposeAsync(), Times.Never);
         }

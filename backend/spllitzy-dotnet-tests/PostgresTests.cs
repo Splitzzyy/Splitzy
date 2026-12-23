@@ -33,7 +33,7 @@ namespace spllitzy_dotnet_tests
     /// it. Each run uses a database of its own and drops it afterwards.
     /// </summary>
     [TestFixture, Category("Integration")]
-    public class PostgresTests
+    public partial class PostgresTests
     {
         private const string Variable = "SPLITZY_TEST_POSTGRES";
         private readonly string _name = "splitzy_test_" + Guid.NewGuid().ToString("N");
@@ -233,6 +233,68 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task InvitingTheSameNewPersonAtTheSameInstant_NeverFails()
+        {
+            // The race is between looking for the email and inserting it, so every insert first waits at this gate
+            await ExecuteAsync(_db!, """
+                CREATE FUNCTION invite_gate() RETURNS trigger LANGUAGE plpgsql AS
+                $$ BEGIN PERFORM pg_advisory_xact_lock_shared(236); RETURN NEW; END $$;
+                CREATE TRIGGER invite_gate BEFORE INSERT ON users FOR EACH ROW WHEN (NEW.email LIKE 'gate-%') EXECUTE FUNCTION invite_gate();
+                """);
+            try
+            {
+                var (_, ann, _) = await SeedGroupAsync();
+                await using var gate = NewContext();
+                await gate.Database.OpenConnectionAsync();
+                for (var round = 0; round < 15; round++)
+                {
+                    var email = $"gate-{Guid.NewGuid():N}@x.in";
+                    await gate.Database.ExecuteSqlRawAsync("SELECT pg_advisory_lock(236)");
+
+                    var requests = AtOnce(8, async (db, i) => await Groups(db, ann).CreateGroup(
+                        new GroupDTO.CreateGroupRequest { GroupName = $"G{i}", UserEmails = [email] }));
+                    var deadline = DateTime.UtcNow.AddSeconds(20);
+                    while (await gate.Database.SqlQueryRaw<int>(
+                        "SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE locktype = 'advisory' AND NOT granted").SingleAsync() < 8)
+                    {
+                        Assert.That(DateTime.UtcNow, Is.LessThan(deadline), "the requests never reached the gate");
+                        await Task.Delay(5);
+                    }
+                    await gate.Database.ExecuteSqlRawAsync("SELECT pg_advisory_unlock(236)");
+
+                    Assert.That((await requests).Select(r => (r as ObjectResult)?.StatusCode), Is.All.EqualTo(200), $"round {round}");
+                    Assert.That(await gate.Users.CountAsync(u => u.Email == email), Is.EqualTo(1));
+                }
+            }
+            finally
+            {
+                await ExecuteAsync(_db!, "DROP TRIGGER invite_gate ON users; DROP FUNCTION invite_gate();");
+            }
+        }
+
+        [Test]
+        public async Task InvitingSomeoneStoredInAnotherCase_AddsThatUser()
+        {
+            var (group, ann, _) = await SeedGroupAsync();
+            var name = Guid.NewGuid().ToString("N");
+            await using var db = NewContext();
+            var carol = TestHelper.CreateTestUser($"Carol-{name}@X.in", "Carol"); // written by something other than the app
+            db.Add(carol);
+            await db.SaveChangesAsync();
+            string[] emails = [$"carol-{name}@x.in", $"dave-{name}@x.in"];
+
+            var added = await Groups(db, ann).AddUsersToGroup(group, new AddUsersToGroupRequest { UserEmails = [.. emails] });
+            await using var other = NewContext();
+            var created = await Groups(other, ann).CreateGroup(new GroupDTO.CreateGroupRequest { GroupName = "G", UserEmails = [.. emails] });
+
+            Assert.That((added as ObjectResult)?.StatusCode, Is.EqualTo(200));
+            Assert.That((created as ObjectResult)?.StatusCode, Is.EqualTo(200));
+            await using var check = NewContext();
+            Assert.That(await check.GroupMembers.CountAsync(m => m.UserId == carol.UserId), Is.EqualTo(2));
+            Assert.That(await check.Users.CountAsync(u => u.Email.ToLower().Contains(name)), Is.EqualTo(2));
+        }
+
+        [Test]
         public async Task SettlingTheSameDebtAtOnce_SettlesItOnce()
         {
             var (group, ann, bob) = await SeedGroupAsync();
@@ -422,12 +484,15 @@ namespace spllitzy_dotnet_tests
         /// Starts the call while another transaction holds the group's lock, makes the change in that transaction once the
         /// call waits for the lock, commits, and returns the call's answer.
         /// </summary>
-        private async Task<IActionResult> WhileWaitingForTheGroup(int group, string change, Func<SplitzyContext, Task<IActionResult>> call)
+        private Task<IActionResult> WhileWaitingForTheGroup(int group, string change, Func<SplitzyContext, Task<IActionResult>> call) =>
+            WhileWaitingFor($"SELECT 1 FROM groups WHERE group_id = {group} FOR NO KEY UPDATE", change, call);
+
+        private async Task<IActionResult> WhileWaitingFor(string rowLock, string change, Func<SplitzyContext, Task<IActionResult>> call)
         {
             await using var holder = new NpgsqlConnection(_db);
             await holder.OpenAsync();
             await using var tx = await holder.BeginTransactionAsync();
-            await RunAsync(holder, $"SELECT 1 FROM groups WHERE group_id = {group} FOR NO KEY UPDATE");
+            await RunAsync(holder, rowLock);
 
             await using var db = NewContext();
             var running = Task.Run(() => call(db));
@@ -436,9 +501,9 @@ namespace spllitzy_dotnet_tests
                 if (running.IsCompleted)
                 {
                     await running; // its own error, if it failed
-                    Assert.Fail("the call finished without waiting for the group lock");
+                    Assert.Fail("the call finished without waiting for the lock");
                 }
-                Assert.That(waited, Is.LessThan(200), "the call never waited for the group lock");
+                Assert.That(waited, Is.LessThan(200), "the call never waited for the lock");
                 await Task.Delay(50);
             }
 
@@ -458,6 +523,12 @@ namespace spllitzy_dotnet_tests
         {
             var (group, ann, bob) = await SeedGroupAsync();
             var cara = (await AddUsersAsync(1))[0];
+            var expense = TestHelper.CreateTestExpense(group, ann);
+            await using (var seed = NewContext())
+            {
+                seed.Add(expense);
+                await seed.SaveChangesAsync();
+            }
             await using var holder = NewContext();
             await using var tx = await holder.Database.BeginTransactionAsync();
             await holder.LockGroupAsync(group);
@@ -472,7 +543,14 @@ namespace spllitzy_dotnet_tests
                 ["add expense"] = db => Expenses(db, cara).AddExpense(new CreateExpenseDto
                 {
                     GroupId = group, Name = "Dinner", Amount = 100, PaidByUserId = ann, SplitDetails = Halves(100, ann, bob)
-                })
+                }),
+                ["update expense"] = db => Expenses(db, cara).UpdateExpense(new UpdateExpenseDto
+                {
+                    ExpenseId = expense.ExpenseId, GroupId = group, Name = "Dinner", Amount = 100, PaidByUserId = ann, SplitDetails = Halves(100, ann, bob)
+                }),
+                ["delete expense"] = db => Expenses(db, cara).DeleteExpense(expense.ExpenseId),
+                ["settle up"] = db => As(new SettleupController(db), cara).SettleUp(Settlement(group, bob, ann, 50)),
+                ["delete group"] = db => Groups(db, cara).DeleteGroup(group)
             };
             foreach (var (name, call) in calls)
             {
@@ -482,6 +560,23 @@ namespace spllitzy_dotnet_tests
                 await Assert.ThatAsync(async () => result = await call(db), Throws.Nothing, name);
                 Assert.That(result is ForbidResult || Status(result!) == 403, Is.True, name);
             }
+        }
+
+        [TestCase("login", "{\"email\":\"ann@x.in\"}", "Password")]
+        [TestCase("signup", "{\"name\":\"Ann\",\"email\":\"ann@x.in\",\"password\":\"short\"}", "Password")]
+        [TestCase("verify", "{\"token\":\"x\",\"newPassword\":\"short\"}", "NewPassword")]
+        public async Task InvalidInput_IsRefusedBeforeTheAction(string path, string body, string field)
+        {
+            await using var factory = Api();
+            using var client = Client(factory);
+
+            using var response = await client.PostAsync($"/api/Auth/{path}", new StringContent(body, Encoding.UTF8, "application/json"));
+            var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+
+            Assert.That((int)response.StatusCode, Is.EqualTo(400));
+            Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("application/json"));
+            Assert.That(problem.GetProperty("title").GetString(), Is.EqualTo("One or more validation errors occurred."));
+            Assert.That(problem.GetProperty("errors").EnumerateObject().Select(e => e.Name), Is.EqualTo(new[] { field }));
         }
 
         [Test]
@@ -504,6 +599,82 @@ namespace spllitzy_dotnet_tests
             Assert.That((page.GetProperty("Expenses")[0].GetProperty("PaidBy").GetString(), page.GetProperty("Settlements")[0].GetProperty("PaidToName").GetString()),
                 Is.EqualTo(("U0", "U1")));
             Assert.That(nameQueries, Is.EqualTo(2), "members, and everyone else");
+        }
+
+        [Test]
+        public async Task GroupSummary_LoadsOnlyWhatItShows()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            var gone = (await AddUsersAsync(1))[0];
+            await using (var seed = NewContext())
+            {
+                var shared = TestHelper.CreateTestExpense(group, bob, 90, "Dinner");
+                shared.Payers.First().PaidAmount = 50;
+                shared.Payers.Add(new ExpensePayer { UserId = ann, PaidAmount = 40 });
+                seed.Add(shared);
+                await seed.SaveChangesAsync();
+                seed.Add(TestHelper.CreateTestExpense(group, gone, 12.5m, "Taxi"));
+                var settlement = TestHelper.CreateTestSettlement(group, bob, gone, 10);
+                settlement.CreatedAt = new DateTime(2026, 1, 2, 3, 4, 5);
+                seed.Add(settlement);
+                await seed.SaveChangesAsync();
+            }
+            var queries = new List<string>();
+            await using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(_db)
+                .LogTo(queries.Add, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]).Options);
+
+            var summary = ((OkObjectResult)(await Groups(db, ann).GetGroupSummary(group)).Result!).Value;
+
+            Assert.That(JsonSerializer.Serialize(summary), Is.EqualTo(
+                $$"""{"GroupId":{{group}},"GroupName":"Trip","TotalMembers":2,"Usernames":["Ann","Bob"]""" +
+                ""","Expenses":[{"PaidBy":"Bob","PayerCount":2,"Name":"Dinner","Amount":90.00},{"PaidBy":"U0","PayerCount":1,"Name":"Taxi","Amount":12.50}]""" +
+                ""","Settlements":[{"PaidBy":"Bob","PaidTo":"U0","Amount":10.00,"CreatedAt":"2026-01-02T03:04:05"}]}"""));
+            Assert.That(queries, Is.Not.Empty);
+            Assert.That(string.Join('\n', queries), Does.Not.Contain("password_hash").And.Not.Contain("email").And.Not.Contain("split_per"));
+        }
+
+        [Test]
+        public async Task GroupSummary_OfAnotherGroup_IsRefusedWithoutReadingIt()
+        {
+            var (group, _, _) = await SeedGroupAsync();
+            var outsider = (await AddUsersAsync(1))[0];
+            var queries = new List<string>();
+            await using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(_db)
+                .LogTo(queries.Add, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]).Options);
+
+            Assert.That((await Groups(db, outsider).GetGroupSummary(group)).Result, Is.TypeOf<ForbidResult>());
+            Assert.That(queries, Has.Count.EqualTo(2), "membership, and whether the group exists");
+            Assert.That(string.Join('\n', queries), Does.Not.Contain("expenses").And.Not.Contain("settlements"));
+        }
+
+        [Test]
+        public async Task GroupSummary_IsOneSnapshot()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            var write = new AfterFirstQuery(() => AddExpenseAsync(group, ann, bob, 100));
+            await using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(_db).AddInterceptors(write).Options);
+
+            var summary = (GroupDTO.GroupSummaryDTO)((OkObjectResult)(await Groups(db, ann).GetGroupSummary(group)).Result!).Value!;
+
+            Assert.That(write.Done, Is.True);
+            Assert.That(summary.Expenses, Is.Empty, "added after the first query");
+        }
+
+        /// <summary>Runs a write of another request right after the context's first query.</summary>
+        private sealed class AfterFirstQuery(Func<Task> write) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+        {
+            public bool Done { get; private set; }
+
+            public override async ValueTask<System.Data.Common.DbDataReader> ReaderExecutedAsync(System.Data.Common.DbCommand command,
+                Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData, System.Data.Common.DbDataReader result, CancellationToken cancellationToken = default)
+            {
+                if (!Done)
+                {
+                    Done = true;
+                    await write();
+                }
+                return result;
+            }
         }
 
         [TestCase("use_count = -1", "group_invite_links_use_count_not_negative")]

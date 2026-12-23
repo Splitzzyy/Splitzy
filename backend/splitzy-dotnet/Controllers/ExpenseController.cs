@@ -100,22 +100,7 @@ namespace splitzy_dotnet.Controllers
             _context.Expenses.Add(expense);
             await _context.SaveChangesAsync();
 
-            _context.ExpenseSplits.AddRange(
-                splits.Select(s => new ExpenseSplit
-                {
-                    ExpenseId = expense.ExpenseId,
-                    UserId = s.UserId,
-                    OwedAmount = s.Amount
-                })
-            );
-            _context.ExpensePayers.AddRange(
-                payments.Select(p => new ExpensePayer
-                {
-                    ExpenseId = expense.ExpenseId,
-                    UserId = p.UserId,
-                    PaidAmount = p.Amount
-                })
-            );
+            AddSplitAndPayerRows(expense.ExpenseId, splits, payments);
 
             _context.ActivityLogs.Add(new ActivityLog
             {
@@ -159,9 +144,11 @@ namespace splitzy_dotnet.Controllers
         [Idempotent]
         public async Task<IActionResult> DeleteExpense(int expenseId)
         {
-            using var tx = await _context.Database.BeginTransactionAsync();
-
             int userId = HttpContext.GetCurrentUserId();
+            if (await IsOutsiderAsync(expenseId, userId))
+                return Forbid();
+
+            using var tx = await _context.Database.BeginTransactionAsync();
 
             var expense = await LoadExpenseForWriteAsync(expenseId);
 
@@ -217,8 +204,11 @@ namespace splitzy_dotnet.Controllers
             if (dto == null)
                 return BadRequest("Invalid input");
 
-            using var tx = await _context.Database.BeginTransactionAsync();
             int userId = HttpContext.GetCurrentUserId();
+            if (await IsOutsiderAsync(dto.ExpenseId, userId))
+                return Forbid();
+
+            using var tx = await _context.Database.BeginTransactionAsync();
             var expense = await LoadExpenseForWriteAsync(dto.ExpenseId);
 
             if (expense == null)
@@ -275,23 +265,8 @@ namespace splitzy_dotnet.Controllers
             expense.UpdatedByUserId = userId;
 
             _context.ExpenseSplits.RemoveRange(expense.ExpenseSplits);
-            _context.ExpenseSplits.AddRange(
-                splits.Select(s => new ExpenseSplit
-                {
-                    ExpenseId = expense.ExpenseId,
-                    UserId = s.UserId,
-                    OwedAmount = s.Amount
-                })
-            );
             _context.ExpensePayers.RemoveRange(expense.Payers);
-            _context.ExpensePayers.AddRange(
-                payments.Select(p => new ExpensePayer
-                {
-                    ExpenseId = expense.ExpenseId,
-                    UserId = p.UserId,
-                    PaidAmount = p.Amount
-                })
-            );
+            AddSplitAndPayerRows(expense.ExpenseId, splits, payments);
 
             _context.ActivityLogs.Add(new ActivityLog
             {
@@ -396,6 +371,29 @@ namespace splitzy_dotnet.Controllers
                 Data = response
             });
         }
+
+        private void AddSplitAndPayerRows(int expenseId, IEnumerable<SplitDetailDto> splits, IEnumerable<SplitDetailDto> payments)
+        {
+            _context.ExpenseSplits.AddRange(splits.Select(s => new ExpenseSplit
+            {
+                ExpenseId = expenseId,
+                UserId = s.UserId,
+                OwedAmount = s.Amount
+            }));
+            _context.ExpensePayers.AddRange(payments.Select(p => new ExpensePayer
+            {
+                ExpenseId = expenseId,
+                UserId = p.UserId,
+                PaidAmount = p.Amount
+            }));
+        }
+
+        /// <summary>
+        /// Whether the expense belongs to a group the user is not in. Checked before the lock, so outsiders can't hold
+        /// up a group; the membership is checked again under it.
+        /// </summary>
+        private Task<bool> IsOutsiderAsync(int expenseId, int userId) =>
+            _context.Expenses.AnyAsync(e => e.ExpenseId == expenseId && !e.Group.GroupMembers.Any(gm => gm.UserId == userId));
 
         /// <summary>
         /// Locks the expense's group, then loads the expense with its splits, so concurrent updates and
@@ -533,7 +531,11 @@ namespace splitzy_dotnet.Controllers
             if (former.Count == 0)
                 return null;
 
-            var names = await _context.Users.Where(u => former.Contains(u.UserId)).OrderBy(u => u.UserId).Select(u => u.Name).ToListAsync();
+            var users = await _context.Users.Where(u => former.Contains(u.UserId)).OrderBy(u => u.UserId).Select(u => new { u.Name, u.Email }).ToListAsync();
+            if (users.Any(u => Models.User.IsDeletedEmail(u.Email)))
+                return "Someone in this expense has deleted their account, so it can't be changed.";
+
+            var names = users.Select(u => u.Name).ToList();
             return $"{string.Join(", ", names)} {(names.Count == 1 ? "is" : "are")} no longer in this group. Add them back to change this expense.";
         }
 

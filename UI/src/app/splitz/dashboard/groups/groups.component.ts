@@ -2,7 +2,7 @@ import { Component, OnDestroy, OnInit, HostListener } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { CommonModule, Location } from '@angular/common';
 import { SplitzService } from '../../services/splitz.service';
-import { firstValueFrom, Observable } from 'rxjs';
+import { finalize, firstValueFrom, Observable } from 'rxjs';
 import { ExpenseModalComponent } from '../expense-modal/expense-modal.component';
 import { SettleupComponent } from '../settleup/settleup.component';
 import { AddMemberModalComponent } from '../add-member-modal/add-member-modal.component';
@@ -55,7 +55,9 @@ export class GroupsComponent implements OnInit, OnDestroy {
   members: any[] = [];
   balanceSummary: any[] = [];
   showExpenseModal: boolean = false;
+  savingExpense = false;
   showSettleModal: boolean = false;
+  savingSettlement = false;
   showAddMemberModal: boolean = false;
   showInviteLinkModal: boolean = false;
   errorMessage: string = '';
@@ -103,7 +105,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
 
   private getDataFromRouteParams(): void {
     this.route.params.subscribe(params => {
-      this.userId = params['userId'];
+      this.userId = this.splitzService.getUserId(); // not the one in the URL: the link may come from someone else
       this.groupId = +params['groupId'];
 
       if (!this.groupData) {
@@ -138,9 +140,13 @@ export class GroupsComponent implements OnInit, OnDestroy {
       ].sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
       this.buildChartData();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error fetching group data:', error);
       this.groupData = null;
+      if ((error?.status === 403 || error?.status === 404) && !this.destroyed) {
+        this.splitzService.show('This group no longer exists, or you are not in it.', 'error');
+        this.router.navigate(['/dashboard'], { replaceUrl: true });
+      }
     }
   }
 
@@ -241,15 +247,12 @@ export class GroupsComponent implements OnInit, OnDestroy {
   openAddMemberModal() { this.errorMessage = ''; this.showAddMemberModal = true; }
 
   handleExpenseSave(expense: any) {
-    this.showExpenseModal = false;
-    this.splitzService.onSaveExpense(expense).subscribe({
+    this.savingExpense = true;
+    this.splitzService.onSaveExpense(expense).pipe(finalize(() => this.savingExpense = false)).subscribe({
       next: () => {
+        this.closeExpenseModal();
         this.fetchGroupData(this.groupId);
-        if (navigator.onLine) {
-          this.splitzService.show('Expense Added Successfully!', 'success');
-        } else {
-          this.splitzService.show('Expense saved offline. Will sync automatically.', 'info');
-        }
+        this.splitzService.show('Expense Added Successfully!', 'success');
       },
       error: (error) => {
         console.error('Error saving expense:', error);
@@ -259,9 +262,10 @@ export class GroupsComponent implements OnInit, OnDestroy {
   }
 
   handleExpenseEdit(expense: any) {
-    this.showExpenseModal = false;
-    this.splitzService.onUpdateExpense(expense).subscribe({
+    this.savingExpense = true;
+    this.splitzService.onUpdateExpense(expense).pipe(finalize(() => this.savingExpense = false)).subscribe({
       next: () => {
+        this.closeExpenseModal();
         this.splitzService.show('Expense Updated Successfully!', 'success');
         this.expenseDetailsCache.delete(expense.expenseId);
         this.fetchGroupData(this.groupId);
@@ -269,6 +273,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
       error: (error) => {
         if (error?.status === 409) {
           // Several payers stored, and the edit sent none (e.g. opened before they were added): start from fresh data
+          this.closeExpenseModal();
           this.splitzService.show('This expense has several payers. Reopen it to edit.', 'error');
           this.expenseDetailsCache.delete(expense.expenseId);
           this.fetchGroupData(this.groupId);
@@ -281,7 +286,8 @@ export class GroupsComponent implements OnInit, OnDestroy {
   }
 
   onSettleUpSaved(expense: any) {
-    this.splitzService.onSettleExpense(expense).subscribe({
+    this.savingSettlement = true;
+    this.splitzService.onSettleExpense(expense).pipe(finalize(() => this.savingSettlement = false)).subscribe({
       next: (response: any) => {
         if (response?.success) {
           this.splitzService.show('Settle up successful', 'success');
@@ -292,7 +298,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
         }
       },
       error: (error) => {
-        this.splitzService.show(error.error || 'Settle Up Failed', 'error');
+        this.splitzService.show(apiErrorMessage(error, 'Settle Up Failed'), 'error');
       }
     });
   }
@@ -304,8 +310,8 @@ export class GroupsComponent implements OnInit, OnDestroy {
         this.showAddMemberModal = false;
       },
       error: (error) => {
-        this.splitzService.show(`Add members failed: ${error?.error}`, 'error');
-        this.errorMessage = error.error;
+        this.errorMessage = apiErrorMessage(error, 'Add members failed. Please try again.');
+        this.splitzService.show(this.errorMessage, 'error');
       }
     });
   }
@@ -410,6 +416,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
     if (!fullName) return '';
     if (fullName === this.userName) return 'You';
     const parts = fullName.split(' ');
+    if (fullName === 'Deleted user') return fullName; // not a person's name: see the API's User.DeletedName
     return parts.length > 1 ? `${parts[0]} ${parts[1][0]}.` : fullName;
   }
 

@@ -5,6 +5,7 @@ import { SplitzService } from '../../services/splitz.service';
 import { OcrService } from '../../services/ocr.service';
 import { ExpenseCategory, ExpensePayment, SplitMember } from '../../splitz.model';
 import { categorizeExpense } from '../../utils/expense-categorizer.util';
+import { IdempotencyKeys } from '../../utils/idempotency.util';
 import { isSplitTotalAccepted, MAX_AMOUNT, roundToPaise, splitEqually, toPaise } from '../../utils/split-amounts.util';
 
 @Component({
@@ -20,6 +21,8 @@ export class ExpenseModalComponent implements OnInit {
   @Input() currentUserId!: number;
   @Input() addOrEdit: 'Add' | 'Edit' | null = null;
   @Input() expenseId: number | null = null;
+  /** The parent is saving; it closes the form once that worked, so a failure keeps what was typed. */
+  @Input() saving = false;
   @Output() close = new EventEmitter<void>();
   @Output() save = new EventEmitter<any>();
   @Output() edit = new EventEmitter<any>();
@@ -41,6 +44,7 @@ export class ExpenseModalComponent implements OnInit {
 
   private categoryDebounceTimer: any = null;
   private isManualCategory: boolean = false;
+  private readonly idempotencyKeys = new IdempotencyKeys();
 
   ExpenseCategory = ExpenseCategory;
   categoryList = Object.entries(ExpenseCategory)
@@ -271,7 +275,7 @@ export class ExpenseModalComponent implements OnInit {
   }
 
   saveExpense() {
-    if (!this.isValid()) return;
+    if (this.saving || !this.isValid()) return;
 
     // Always sent: the API refuses (409) an edit without payments of an expense that has several payers
     const payments = this.multiplePayers
@@ -295,15 +299,14 @@ export class ExpenseModalComponent implements OnInit {
     };
 
     if (this.addOrEdit === 'Add') {
-      this.save.emit(expense);
+      this.save.emit(this.idempotencyKeys.addTo(expense));
     } else {
       this.edit.emit({ ...expense, expenseId: this.expenseId });
     }
-
-    this.closeModal();
   }
 
   closeModal() {
+    if (this.saving) return; // the answer would close, or unlock, the form opened next
     this.close.emit();
   }
 

@@ -1,9 +1,11 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
-import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay } from 'rxjs';
+import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { AddMembersRequest, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastType } from '../splitz.model';
+import { AddMembersRequest, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastType } from '../splitz.model';
+import { apiErrorMessage } from '../utils/api-error.util';
+import { Idempotent } from '../utils/idempotency.util';
 import { pendingInviteToken } from '../utils/pending-invite.util';
 import { TokenStorageService } from './token-storage.service';
 import { TokenRefreshService } from './token-refresh.service';
@@ -17,11 +19,8 @@ export class SplitzService {
 
   private userIdSubject = new BehaviorSubject<string | null>(null);
   private tokenSubject = new BehaviorSubject<string | null>(null);
-  public userId$ = this.userIdSubject.asObservable();
-  public token$ = this.tokenSubject.asObservable();
   private toasts$ = new BehaviorSubject<Toast[]>([]);
   private id = 0;
-  private groupWiseSummary: any;
 
   constructor(
     private http: HttpClient,
@@ -78,7 +77,8 @@ export class SplitzService {
     });
   }
 
-  private clearLocalSession(): void {
+  /** Signs out in this browser only, e.g. when the API rejected the refresh token. */
+  clearLocalSession(): void {
     // Stop auto-refresh
     this.tokenRefreshService.stopAutoRefresh();
 
@@ -118,14 +118,17 @@ export class SplitzService {
     const url = `${this.BASE_URL}${this.ENDPOINTS.GROUP}/${groupId}`;
     return this.http.get<any>(url);
   }
+  /** The API does a request with the same key and body once, and answers a repeat with the first result. */
+  private postOnce(endpoint: string, { idempotencyKey, ...body }: Idempotent<object>) {
+    return this.http.post<any>(`${this.BASE_URL}${endpoint}`, body, { headers: { 'Idempotency-Key': idempotencyKey } });
+  }
+
   onSaveExpense(expense: any) {
-    const url = `${this.BASE_URL}${this.ENDPOINTS.EXPENSE}`;
-    return this.http.post<any>(url, expense);
+    return this.postOnce(this.ENDPOINTS.EXPENSE, expense);
   }
 
   onCreateGroup(group: any) {
-    const url = `${this.BASE_URL}${this.ENDPOINTS.CREATE_GROUP}`;
-    return this.http.post<any>(url, group);
+    return this.postOnce(this.ENDPOINTS.CREATE_GROUP, group);
   }
 
   getRecentActivity() {
@@ -146,13 +149,6 @@ export class SplitzService {
       );
       const userInfo = JSON.parse(jsonPayload);
 
-      // Store user information from Google in localStorage
-      const userEmail = userInfo.email;
-      const userName = userInfo.name;
-
-      localStorage.setItem('userEmail', userEmail);
-      localStorage.setItem('userName', userName);
-
       // Send Google token to backend for authentication
       const googleLoginRequest: GoogleLoginRequest = {
         idToken: token
@@ -160,15 +156,11 @@ export class SplitzService {
       this.onGoogleLogin(googleLoginRequest).subscribe({
         next: (response) => {
           if (response.success == true && response?.data?.id) {
-            // Store received credentials from backend
-            localStorage.setItem('userId', response.data.id);
-            this.tokenStorageService.setToken(response.data.token);
-
-            this.userIdSubject.next(response.data.id);
-            this.tokenSubject.next(response.data.token);
-
-            // Start auto-refresh with new token
-            this.tokenRefreshService.startAutoRefresh();
+            localStorage.setItem('userEmail', userInfo.email);
+            localStorage.setItem('userName', userInfo.name);
+            // Store received credentials from backend; starts auto-refresh
+            this.setUserId(response.data.id);
+            this.setToken(response.data.token);
 
             this.redirectToDashboard();
           }
@@ -178,10 +170,12 @@ export class SplitzService {
         },
         error: (error) => {
           console.error('Error Google Login:', error);
+          this.show(apiErrorMessage(error, 'Google sign-in failed. Please try again.'), 'error');
         }
       })
     } catch (error) {
       console.error('Error processing Google Sign-In:', error);
+      this.show('Google sign-in failed. Please try again.', 'error');
     }
   }
   onGoogleLogin(request: GoogleLoginRequest) {
@@ -198,9 +192,8 @@ export class SplitzService {
     const url = `${this.BASE_URL}${this.ENDPOINTS.SETUPPASS}`;
     return this.http.post<any>(url, resetData);
   }
-  onSettleExpense(request: SettleUpRequest) {
-    const url = `${this.BASE_URL}${this.ENDPOINTS.SETTLEUP}`;
-    return this.http.post<any>(url, request);
+  onSettleExpense(request: Idempotent<SettleUpRequest>) {
+    return this.postOnce(this.ENDPOINTS.SETTLEUP, request);
   }
   onAddMemeber(request: AddMembersRequest) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.ADDUSERTOGROUP}/${request.groupId}`;
@@ -241,6 +234,27 @@ export class SplitzService {
 
   removeMember(groupId: number, userId: number): Observable<any> {
     return this.http.delete<any>(`${this.GROUP_API}/${groupId}/members/${userId}`);
+  }
+
+  private readonly USER_API = `${this.BASE_URL}/api/User`; // not in environment.endpoints either, see GROUP_API
+
+  getProfile(): Observable<Profile> {
+    return this.http.get<Profile>(`${this.USER_API}/me`);
+  }
+
+  updateProfile(name: string): Observable<Profile> {
+    return this.http.put<Profile>(`${this.USER_API}/me`, { name });
+  }
+
+  /** Ends every other session; the answer holds a new one for this browser, stored here. */
+  changePassword(currentPassword: string, newPassword: string): Observable<LoginResponse> {
+    return this.tokenRefreshService.replaceSession(
+      this.http.post<LoginResponse>(`${this.USER_API}/change-password`, { currentPassword, newPassword })
+        .pipe(tap(session => this.setToken(session.data.token))));
+  }
+
+  deleteAccount(confirmation: { password: string } | { confirmEmail: string }): Observable<any> {
+    return this.http.post<any>(`${this.USER_API}/delete-account`, confirmation);
   }
 
   onDeleteExpense(expenseId: number): Observable<any> {
