@@ -127,7 +127,7 @@ A card of at most `maxWidth` from 1024px, full screen below. It is open as long 
 - **Closing:** Escape, Back on Android, a click next to the card, the close button and `close()` send `(closed)` once. After saving, just set your flag to false; that doesn't send `(closed)`.
 - **`busy`:** while true none of these closes it. The button that was disabled gets the focus back when `busy` ends.
 - **Focus** starts on the element with `autofocus`, otherwise on the close button, and returns to what opened the dialog.
-- **Errors** belong into the dialog, with `role="alert"`. A toast is shown above it, but it can't be clicked, isn't read out while the dialog is open, and may cover the form on a phone.
+- **Errors** belong into the dialog, with `role="alert"`. A toast is shown above it, below the title, but it can't be clicked and isn't read out while the dialog is open.
 - **A question:** `small` makes it a box in the middle at every width, without a close button: put `autofocus` on the safe button. It can be shown over another `app-dialog`; Escape closes only the box. While the box is busy, make the dialog behind it busy too, otherwise Escape closes that one. Example: `members-dialog`.
 - **In tests:** `(closed)` arrives a moment after the click (`await until(...)`). `expectSavedOnce` works with an `app-dialog`.
 
@@ -145,10 +145,35 @@ ngOnInit() { this.store.load(); }                                        // stor
 
 Never reload it after saving: every method of `SplitzService` that changes balances, groups or members does (`changing(...)`, also for new ones), and pages with other data can listen to `changed$`. It is emptied when someone signs in or out.
 
+## When the server doesn't answer
+
+A failed request never replaces the page: show the error where it was started, and keep the form open. Only a page that has nothing to show without its data is replaced by "Splitzy isn't responding". Its request says so, and only while the page is empty, not when it loads again after a change:
+
+```ts
+this.splitzService.onFetchGroupData(groupId, !this.groupData);   // sets FILLS_PAGE, see api-availability.service.ts
+```
+
+This covers no connection, a timeout, a 5xx and a 429, not 400, 401, 403 and 404: a page handles those itself. "Try again" builds the page again at the same address, without reloading the browser. A dialog that is open stays; the page is replaced once it is closed.
+
+## A page that only says something: `app-message-page`
+
+```html
+<app-message-page title="We can't find that group" text="It was deleted, or you're no longer a member.">
+  <app-icon icon name="search-x" [size]="26" />
+  <a routerLink="/dashboard" replaceUrl class="btn btn-main">Go to home</a>
+</app-message-page>
+```
+
+It fills the window. Everything without the attribute `icon` comes below the card.
+
+## Offline bar
+
+`network-status-banner` is part of the page, at the top, and stays there while scrolling. It moves the page down, so something `sticky top-0` in a page goes below it (`z-index` under 45).
+
 ## Toast
 
 ```ts
-splitzService.show('Expense added', 'success');                      // 2.5 seconds
+splitzService.show('Expense added', 'success');                      // 2.5 seconds, 'error' 5
 splitzService.show('Payment recorded', 'success', undefined, {       // 8 seconds, with Undo and Dismiss
   label: 'Undo', run: () => this.undo(settlementId)
 });
@@ -157,3 +182,5 @@ splitzService.show('Payment recorded', 'success', undefined, {       // 8 second
 It stays while the pointer or the focus is on it. `run` is called at most once, and the toast is gone by then.
 
 With an action, the next Tab goes to its button. Signing out removes toasts with an action.
+
+Short words without "successfully" or "!": "Expense added", "Changes saved". Errors say what to do: "Could not add the expense. Please try again."
