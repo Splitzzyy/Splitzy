@@ -46,8 +46,6 @@ export class TokenRefreshService {
 
         // Calculate when to refresh (REFRESH_BEFORE_EXPIRY before expiration)
         const refreshIn = Math.max(0, timeUntilExpiration - this.REFRESH_BEFORE_EXPIRY);
-        
-        console.log(`Token will expire in ${Math.round(timeUntilExpiration / 1000)}s, refreshing in ${Math.round(refreshIn / 1000)}s`);
 
         // First refresh after calculated interval, then every REFRESH_BEFORE_EXPIRY
         // and on reconnecting if a refresh came due meanwhile
@@ -62,8 +60,6 @@ export class TokenRefreshService {
                 next: response => {
                     if (response.accessToken) {
                         this.tokenStorage.setToken(response.accessToken);
-                        console.log('Token refreshed successfully');
-                        
                         // Schedule next refresh based on new token expiration
                         this.scheduleNextRefresh();
                     }
@@ -181,17 +177,15 @@ export class TokenRefreshService {
             }
         ).pipe(
             tap((response: any) => {
-                console.log('Token refresh response received', response);
                 // Stored here (not only by callers) so a tab waiting for the lock finds it
                 if (response?.accessToken) {
                     this.tokenStorage.setToken(response.accessToken);
                 }
             }),
             catchError(error => {
-                console.error('Refresh API error:', error);
+                console.error(`Token refresh failed with status ${error?.status}`); // not the error: it holds the answer
                 
                 if (error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403)) {
-                    console.error('Refresh token invalid or expired');
                     this.injector.get(SplitzService).clearLocalSession();
                     throw error;
                 }

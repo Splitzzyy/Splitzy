@@ -29,8 +29,6 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       // (change-password: see TokenRefreshService.replaceSession; login, google-login and verify (a new password with a link):
       // no session to refresh, and the refresh's error would hide the reason)
       if (error.status === 401 && !req.url.includes('/logout') && !req.url.includes('/refresh') && !req.url.includes('/change-password') && !req.url.endsWith('login') && !req.url.endsWith('/verify')) {
-        console.log('Received 401 Unauthorized, attempting token refresh...');
-        
         // Try to refresh the token. TokenRefreshService ends the session if the refresh is rejected; any other
         // failure, also of the retried request, only fails this request
         return tokenRefreshService.refreshTokenManually(token).pipe(
@@ -38,8 +36,6 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
             if (response.accessToken) {
               // Update token in storage
               tokenStorageService.setToken(response.accessToken);
-              console.log('Token refreshed successfully, retrying original request...');
-              
               // Retry the original request with new token
               let retryReq = req.clone({
                 setHeaders: {

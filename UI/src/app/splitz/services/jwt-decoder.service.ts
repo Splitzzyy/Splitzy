@@ -27,8 +27,8 @@ export class JwtDecoderService {
 
       const decoded = JSON.parse(this.atob(parts[1]));
       return decoded as DecodedToken;
-    } catch (error) {
-      console.error('Token decoding failed:', error);
+    } catch {
+      console.error('Token decoding failed'); // without the error: it quotes from the token
       return null;
     }
   }

@@ -66,7 +66,7 @@ export class VerifyEmailComponent implements OnInit, OnDestroy {
       },
       error: error => {
         this.showLoader = false;
-        console.error('Verifying the email failed:', error);
+        console.error(`Verifying the email failed with status ${error?.status}`);
         if (error.error?.code) {
           this.errorMessage = error.error.message; // expired or unknown: this page can send a new link
           return;

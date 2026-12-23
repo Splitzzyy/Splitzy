@@ -74,11 +74,8 @@ export class SplitzService {
         this.clearLocalSession();
       })
     ).subscribe({
-      next: () => {
-        console.log('Logout API call successful');
-      },
       error: (err) => {
-        console.error('Logout API call failed, clearing session anyway', err);
+        console.error(`Logout API call failed with status ${err?.status}, clearing session anyway`);
         this.clearLocalSession();
       }
     });
@@ -107,8 +104,6 @@ export class SplitzService {
 
     // Navigate to home page after logout
     this.router.navigate(['/welcome']);
-
-    console.log('Local session cleared');
   }
 
   isLoggedIn(): boolean {
@@ -186,12 +181,12 @@ export class SplitzService {
           }
         },
         error: (error) => {
-          console.error('Error Google Login:', error);
+          console.error(`Google sign-in failed with status ${error?.status}`);
           this.show(apiErrorMessage(error, 'Google sign-in failed. Please try again.'), 'error');
         }
       })
-    } catch (error) {
-      console.error('Error processing Google Sign-In:', error);
+    } catch {
+      console.error('Google sent something that is not a token'); // not the error: it quotes from it
       this.show('Google sign-in failed. Please try again.', 'error');
     }
   }
