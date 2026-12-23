@@ -106,6 +106,23 @@ export interface OwedFrom {
   amount: number;
   id: number;
 }
+export interface GroupSummary {
+  groupId: number;
+  groupName: string;
+  /** Above 0 the person gets money, below 0 they owe. */
+  netBalance: number;
+}
+/** Balances and groups of the signed-in person, see DashboardStore. */
+export interface Dashboard {
+  userId: number;
+  userName: string;
+  totalBalance: number;
+  youOwe: number;
+  youAreOwed: number;
+  oweTo: OwedFrom[];
+  owedFrom: OwedFrom[];
+  groupWiseSummary: GroupSummary[];
+}
 export interface SplitMember {
   id: number;
   name: string;

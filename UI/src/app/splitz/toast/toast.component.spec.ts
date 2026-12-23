@@ -3,6 +3,7 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 
+import { renderAtWidth } from '../../testing/render-at-width';
 import { SplitzService } from '../services/splitz.service';
 import { ToastComponent } from './toast.component';
 
@@ -111,6 +112,19 @@ describe('ToastComponent', () => {
       wait(8000);
       expect(toasts()).toEqual([]);
     }));
+
+    for (const [width, room] of [[360, 77], [1023, 77], [1024, 0]]) {
+      it(`leave ${room} px for the bottom bar at ${width} px`, () => {
+        show('Payment recorded', true);
+        page().querySelector('.toast-container')!.removeAttribute('popover'); // not open in the copy
+        const copy = renderAtWidth(page(), width);
+        try {
+          expect(copy.defaultView!.innerHeight - copy.querySelector('.toast')!.getBoundingClientRect().bottom).toBe(room + 16);
+        } finally {
+          copy.defaultView!.frameElement!.remove();
+        }
+      });
+    }
 
     it('come above an open dialog, which would cover them', () => {
       const container = page().querySelector('.toast-container') as HTMLElement;

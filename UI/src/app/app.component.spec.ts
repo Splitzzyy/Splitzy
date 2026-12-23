@@ -1,9 +1,10 @@
 import { HttpClient, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideRouter } from '@angular/router';
+import { RouteReuseStrategy, provideRouter } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 import { AppComponent } from './app.component';
 import { appConfig } from './app.config';
+import { PageReuseStrategy } from './app.routes';
 import { until } from './testing/http-testing';
 
 describe('AppComponent', () => {
@@ -49,6 +50,11 @@ describe('AppComponent', () => {
 });
 
 describe('appConfig', () => {
+  it('opens each group as a new page', () => {
+    TestBed.configureTestingModule({ providers: appConfig.providers });
+    expect(TestBed.inject(RouteReuseStrategy)).toBeInstanceOf(PageReuseStrategy);
+  });
+
   for (const method of ['POST', 'PUT', 'DELETE']) {
     it(`an offline ${method} fails like any other request`, async () => {
       TestBed.configureTestingModule({ providers: [...appConfig.providers, provideHttpClientTesting()] });

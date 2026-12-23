@@ -79,6 +79,12 @@ Another one: add its Lucide path to `src/app/shared/icons.ts`. Don't use `app-ic
 | Uncategorized, Entertainment, Healthcare, Education, Personal, Other, missing or unknown | receipt-text | `tint` |
 | `'payment'` | arrow-left-right | `get` |
 
+Groups have no type, so their icon and colors come from the name, everywhere the same:
+
+```html
+<app-tile [look]="look(group.groupName)" />      <!-- readonly look = groupLook; from shared/group-look.ts -->
+```
+
 ## Person: `app-avatar`
 
 ```html
@@ -121,8 +127,22 @@ A card of at most `maxWidth` from 1024px, full screen below. It is open as long 
 - **Closing:** Escape, Back on Android, a click next to the card, the close button and `close()` send `(closed)` once. After saving, just set your flag to false; that doesn't send `(closed)`.
 - **`busy`:** while true none of these closes it. The button that was disabled gets the focus back when `busy` ends.
 - **Focus** starts on the element with `autofocus`, otherwise on the close button, and returns to what opened the dialog.
-- **Errors** belong into the dialog, with `role="alert"`. A toast is shown above it, but it can't be clicked, isn't read out while the dialog is open, and covers the footer on a phone.
+- **Errors** belong into the dialog, with `role="alert"`. A toast is shown above it, but it can't be clicked, isn't read out while the dialog is open, and may cover the form on a phone.
 - **In tests:** `(closed)` arrives a moment after the click (`await until(...)`). `expectSavedOnce` works with an `app-dialog`.
+
+## Frame, balances and groups
+
+`main-layout` draws the sidebar and the bottom bar. A page fills `<main>`: it brings its own padding, and no space for the bottom bar, which `<main>` keeps free (`--bottom-bar` is its height). `/group/...` has no bottom bar, so that page can have its own footer.
+
+`DashboardStore` holds the dashboard's answer for the frame and all pages. Call `load()` when a page opens: it joins a request that is running.
+
+```ts
+readonly store = inject(DashboardStore);
+readonly groups = computed(() => this.store.data()?.groupWiseSummary);  // data() is null until the first answer
+ngOnInit() { this.store.load(); }                                        // store.failed(): offer to try again
+```
+
+Never reload it after saving: every method of `SplitzService` that changes balances, groups or members does (`changing(...)`, also for new ones), and pages with other data can listen to `changed$`. It is emptied when someone signs in or out.
 
 ## Toast
 

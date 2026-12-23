@@ -1,4 +1,5 @@
 import { Component, OnInit, } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { SplitzService } from '../services/splitz.service';
@@ -27,6 +28,7 @@ export class RecentactivityComponent implements OnInit {
   userId: number | null = null;
   showLoader: boolean = true;
   constructor(public splitzService: SplitzService) {
+    splitzService.changed$.pipe(takeUntilDestroyed()).subscribe(() => this.loadActivityData()); // added with + in the frame
   }
 
   ngOnInit(): void {

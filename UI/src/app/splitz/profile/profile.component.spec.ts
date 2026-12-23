@@ -37,6 +37,8 @@ describe('profile page', () => {
     const harness = await RouterTestingHarness.create('/profile');
     fixture = harness.fixture;
     page = fixture.nativeElement;
+    // The sidebar's request
+    http.expectOne(environment.apiBaseUrl + environment.endpoints.DASHBOARD).flush({ userId: 7, userName: 'Old Name', groupWiseSummary: [] });
     if (profile) {
       http.expectOne(`${USER}/me`).flush(profile);
       fixture.detectChanges();
@@ -76,18 +78,25 @@ describe('profile page', () => {
     expect(page.textContent).toContain('Member since Jan 15, 2026');
   });
 
-  it('is reachable from the sidebar and from the mobile menu, which closes', async () => {
+  it('is reachable from the sidebar and from the bottom bar', async () => {
     await open();
     expect(sidebar()).toContain('Ann Lee');
-    page.querySelector<HTMLElement>('.mobile-bottom-nav button')!.click();
-    refresh();
-    const link = [...page.querySelectorAll('a')].find(a => a.textContent!.trim() === 'My Profile')!;
-    expect(link.getAttribute('href')).toBe('/profile');
-    expect([...page.querySelectorAll('button')].filter(b => b.textContent!.trim() === 'Logout').length).toBe(2);
-    link.click();
-    refresh();
-    expect(link.isConnected).toBeFalse();
+    expect(page.querySelector('.mobile-bottom-nav a[href="/profile"]')!.textContent!.trim()).toBe('Account');
   });
+
+  for (const state of ['loading', 'failed', 'shown']) {
+    it(`logs out, also while the profile is ${state}`, async () => {
+      await open(state === 'shown' ? ANN : null);
+      if (state === 'failed') refuse(`${USER}/me`, {}, 500);
+      button('Log out').click();
+      http.match(`${USER}/me`);
+      http.expectOne(`${environment.apiBaseUrl}${environment.endpoints.LOGOUT}`).flush({});
+      await fixture.whenStable();
+      expect(TestBed.inject(Router).url).toBe('/welcome');
+      expect(localStorage.getItem('userId')).toBeNull();
+      expect(localStorage.getItem('token')).toBeNull();
+    });
+  }
 
   it('offers to try again when loading fails, without the whole-page error', async () => {
     await open(null);
