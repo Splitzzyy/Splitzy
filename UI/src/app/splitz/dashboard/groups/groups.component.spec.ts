@@ -8,7 +8,6 @@ import { By } from '@angular/platform-browser';
 import { GroupsComponent } from './groups.component';
 import { SplitzService } from '../../services/splitz.service';
 import { ExpenseModalComponent } from '../expense-modal/expense-modal.component';
-import { SettleupComponent } from '../settleup/settleup.component';
 import { MembersDialogComponent } from '../members-dialog/members-dialog.component';
 import { expectSavedOnce } from '../../../testing/save-once';
 import { renderAtWidth } from '../../../testing/render-at-width';
@@ -209,15 +208,14 @@ describe('GroupsComponent', () => {
       fixture.detectChanges();
     };
     const modal = () => fixture.debugElement.query(By.directive(ExpenseModalComponent))?.componentInstance as ExpenseModalComponent;
-    const saveButton = () => ([...fixture.nativeElement.querySelectorAll('app-expense-modal button')] as HTMLButtonElement[])
-      .find(b => b.textContent!.includes('Add Expense'))!;
+    const saveButton = () => fixture.nativeElement.querySelector('app-expense-modal button[form]') as HTMLButtonElement;
 
-    beforeEach(() => {
+    beforeEach(async () => {
       http = TestBed.inject(HttpTestingController);
       show = spyOn(TestBed.inject(SplitzService), 'show');
       showGroup();
       component.openExpenseModal();
-      refresh();
+      await until(() => (refresh(), !!modal())); // loaded when it is opened
       modal().description = 'Dinner';
       modal().amount = 100;
       modal().paidBy = 7;
@@ -238,21 +236,22 @@ describe('GroupsComponent', () => {
       expect(saveButton().disabled).withContext('can try again').toBeFalse();
     });
 
-    it('cannot be closed while saving, so the answer never reaches another form', () => {
-      const close = () => {
-        const backdrop = fixture.nativeElement.querySelector('app-expense-modal > div') as HTMLElement;
-        const [x, cancel] = [backdrop.querySelector('button')!, saveButton().previousElementSibling as HTMLButtonElement];
-        [x, cancel, backdrop].forEach(e => e.click());
+    it('cannot be closed while saving, so the answer never reaches another form', async () => {
+      const close = async () => {
+        const backdrop = fixture.nativeElement.querySelector('app-expense-modal dialog') as HTMLDialogElement;
+        const x = backdrop.querySelector('button')!;
+        [x, backdrop].forEach(e => e.click());
+        await new Promise(resolve => setTimeout(resolve, 20)); // the browser reports the closing a moment later
         refresh();
       };
       saveButton().click();
       refresh();
-      close();
+      await close();
       expect(modal()?.description).toBe('Dinner');
 
       http.expectOne(url).error(new ProgressEvent('error'));
       refresh();
-      close();
+      await close();
       expect(modal()).toBeUndefined();
     });
 
@@ -269,27 +268,94 @@ describe('GroupsComponent', () => {
     });
   });
 
-  it('offline: settling up shows an error and keeps its form', () => {
+  it('saves an edited expense once', async () => {
     const http = TestBed.inject(HttpTestingController);
-    const show = spyOn(TestBed.inject(SplitzService), 'show');
-    spyOnProperty(navigator, 'onLine').and.returnValue(false);
+    const api = `${environment.apiBaseUrl}${environment.endpoints.GET_EXPENSE_DETAILS}`;
+    spyOn(TestBed.inject(SplitzService), 'show');
     showGroup();
-    component.openSettleModal();
-    component.onSettleUpSaved({ groupId: 1, idempotencyKey: 'k' });
-    http.expectOne(r => r.url.endsWith(environment.endpoints.SETTLEUP)).error(new ProgressEvent('error'));
-    expect(show.calls.mostRecent().args).toEqual(['Settle Up Failed', 'error']);
-    expect(component.showSettleModal).toBeTrue();
+    component.openEditExpenseModal(5);
+    const form = () => fixture.debugElement.query(By.directive(ExpenseModalComponent))?.componentInstance as ExpenseModalComponent;
+    await until(() => (fixture.componentRef.changeDetectorRef.markForCheck(), fixture.detectChanges(), !!form()));
+    http.expectOne(`${api}/5`).flush({ success: true, data: {
+      expenseId: 5, name: 'Dinner', amount: 100, category: 1, paidBy: { userId: 8 }, payments: [{ userId: 8, amount: 100 }],
+      splits: [{ userId: 7, amount: 50 }, { userId: 8, amount: 50 }]
+    } });
+
+    expectSavedOnce(fixture, http, 'app-expense-modal', `${environment.apiBaseUrl}${environment.endpoints.UPDATE_EXPENSE}`,
+      'Save changes', () => (form().amount = 120));
   });
 
-  it('records a settlement once, also when the answer is lost and it is saved again', () => {
-    showGroup();
-    component.openSettleModal();
-    text();
-    const form: SettleupComponent = fixture.debugElement.query(By.directive(SettleupComponent)).componentInstance;
-    Object.assign(form.settleUpData, { paidToUserId: 8, amount: 50 });
+  // #262
+  describe('settling up', () => {
+    const overview = `${environment.apiBaseUrl}${environment.endpoints.GROUP}/1`;
+    const settleUrl = `${environment.apiBaseUrl}${environment.endpoints.SETTLEUP}`;
+    const line = (fromUserId: number, toUserId: number, amount: number) =>
+      ({ fromUserId, fromName: `P${fromUserId}`, toUserId, toName: `P${toUserId}`, amount });
+    const button = (label: string) => ([...fixture.nativeElement.querySelectorAll('button')] as HTMLButtonElement[])
+      .find(b => b.textContent!.trim() === label)!;
+    const field = () => fixture.nativeElement.querySelector('#settle-amount') as HTMLInputElement;
+    let http: HttpTestingController;
 
-    expectSavedOnce(fixture, TestBed.inject(HttpTestingController), 'app-settleup',
-      `${environment.apiBaseUrl}${environment.endpoints.SETTLEUP}`, 'Settle Up', () => (form.settleUpData.amount = 60));
+    beforeEach(() => {
+      http = TestBed.inject(HttpTestingController);
+      showGroup();
+      component.groupData!.balance = 100;
+      component.balanceSummary = [{ userId: 7, name: 'Me', balance: -100 }, { userId: 8, name: 'Bob', balance: 100 }];
+      text();
+    });
+
+    for (const [name, debts, title] of [
+      ['what you owe', [line(9, 10, 5), line(9, 7, 6), line(7, 8, 4)], 'You pay P8, in Trip'],
+      ['what you are owed', [line(9, 10, 5), line(9, 7, 6)], 'P9 paid you, in Trip'],
+      ['a debt between others', [line(9, 10, 5)], 'P9 paid P10, in Trip'],
+      ['the people selects with an older API', [], 'You pay Bob, in Trip'],
+    ] as const) {
+      it(`opens with ${name}`, () => {
+        spyOn(TestBed.inject(SplitzService), 'getUserId').and.returnValue('7');
+        component.debts = [...debts];
+        text();
+        button('Settle Up').click();
+        expect(text()).toContain(title);
+        expect(fixture.nativeElement.querySelectorAll('app-settleup select').length).toBe(debts.length ? 0 : 2);
+      });
+    }
+
+    it('records a payment once, also when the answer is lost and it is saved again', () => {
+      component.openSettleModal();
+      text();
+      expectSavedOnce(fixture, http, 'app-settleup', settleUrl, 'Record payment', () => {
+        field().value = '60';
+        field().dispatchEvent(new Event('input'));
+      });
+    });
+
+    it('takes two clicks for a full debt, and reloads after it and after Undo', () => {
+      const show = spyOn(TestBed.inject(SplitzService), 'show');
+      component.debts = [line(7, 8, 100)];
+      text();
+      button('Settle Up').click();
+      text();
+      button('Record payment').click();
+      const request = http.expectOne(settleUrl);
+      expect(request.request.body).toEqual({ groupId: 1, paidByUserId: 7, paidToUserId: 8, amount: 100 });
+      request.flush({ success: true, settlementId: 55 });
+      http.expectOne(overview);
+      text();
+      expect(component.showSettleModal).toBeFalse();
+
+      show.calls.mostRecent().args[3]!.run();
+      http.expectNone(overview);
+      http.expectOne(`${environment.apiBaseUrl}/api/Settleup/55`).flush({ success: true });
+      http.expectOne(overview);
+    });
+
+    it('does not reload for a payment in another group, or after leaving the page', () => {
+      const { paymentChanged } = TestBed.inject(SplitzService);
+      paymentChanged.next(2);
+      fixture.destroy();
+      paymentChanged.next(1);
+      expect(http.match(overview).length).toBe(0);
+    });
   });
 
   it('offline: a failed edit keeps the form open', () => {

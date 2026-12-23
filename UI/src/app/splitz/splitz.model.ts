@@ -51,6 +51,20 @@ export interface SettleUpRequest {
   paidToUserId: number;
   amount: number;
 }
+/** `from` owes `to` this much in a group: what the settle-up form opens with. */
+export interface Debt {
+  groupId: number;
+  groupName: string;
+  from: { id: number; name: string };
+  to: { id: number; name: string };
+  amount: number;
+}
+/** Someone's balance in a group, one of `userSummaries` in GetGroupOverview: below 0 they owe, above 0 they are owed. */
+export interface MemberBalance {
+  userId: number;
+  name: string;
+  balance: number;
+}
 export interface AddMembersRequest {
     groupId: number
     userEmails: string[];
@@ -128,7 +142,7 @@ export interface SplitMember {
   name: string;
   amount: number;
   isSelected: boolean;
-  avatarLetter: string;
+  isPending: boolean;
   customAmount?: number;
 }
 

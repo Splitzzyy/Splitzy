@@ -91,6 +91,7 @@ describe('SplitzService', () => {
       'editing an expense': () => service.onUpdateExpense({}),
       'deleting an expense': () => service.onDeleteExpense(1),
       'settling up': () => service.onSettleExpense({ groupId: 1, paidByUserId: 1, paidToUserId: 2, amount: 1, idempotencyKey: 'k' }),
+      'taking a payment back': () => service.onTakeBackSettlement(1),
       'creating a group': () => service.onCreateGroup({ idempotencyKey: 'k' }),
       'deleting a group': () => service.onDeleteGroup(1),
       'joining a group': () => service.joinGroup('t'),

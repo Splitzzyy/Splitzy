@@ -101,6 +101,9 @@ export class SplitzService {
     this.userIdSubject.next(null);
     this.tokenSubject.next(null);
 
+    // An action like Undo belongs to the person who just left
+    this.toasts$.next(this.toasts$.value.filter(toast => !toast.action));
+
     // Navigate to home page after logout
     this.router.navigate(['/welcome']);
 
@@ -206,6 +209,13 @@ export class SplitzService {
   onSettleExpense(request: Idempotent<SettleUpRequest>) {
     return this.changing(this.postOnce(this.ENDPOINTS.SETTLEUP, request));
   }
+  /** Takes a recorded payment back. Not in environment.endpoints, see GROUP_API */
+  onTakeBackSettlement(settlementId: number) {
+    return this.changing(this.http.delete<any>(`${this.BASE_URL}/api/Settleup/${settlementId}`));
+  }
+  /** The group whose balances changed after the settle-up form was closed, e.g. by Undo: whoever shows them reloads. */
+  readonly paymentChanged = new Subject<number>();
+
   onAddMemeber(request: AddMembersRequest) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.ADDUSERTOGROUP}/${request.groupId}`;
     return this.changing(this.http.post<any>(url, request));
