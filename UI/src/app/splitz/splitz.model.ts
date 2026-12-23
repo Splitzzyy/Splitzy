@@ -144,7 +144,7 @@ export interface SplitMember {
   name: string;
   amount: number;
   isSelected: boolean;
-  avatarLetter: string;
+  isPending: boolean;
   customAmount?: number;
 }
 

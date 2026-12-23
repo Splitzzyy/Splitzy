@@ -24,7 +24,7 @@ npx ng test --watch=false --browsers=ChromeHeadless    # unit tests (Karma + Jas
 |---|---|
 | `src/app/app.routes.ts` | Routes; pages behind login sit under `layout/main-layout` |
 | `src/app/interceptors/` | Auth (bearer token, refresh on 401, one refresh at a time), request timeout |
-| `src/app/splitz/services/` | `SplitzService` (API calls, toasts), token storage and refresh (shared across tabs with a Web Lock), API availability, receipt OCR |
+| `src/app/splitz/services/` | `SplitzService` (API calls, toasts), token storage and refresh (shared across tabs with a Web Lock), API availability |
 | `src/app/splitz/dashboard/` | Dashboard and the group page with the expense, group, member and settle-up modals |
 | `src/app/splitz/utils/` | Paise-exact split maths, API error messages, expense categories |
 | `src/app/testing/` | Test helpers |

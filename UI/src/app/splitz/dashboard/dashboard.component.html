@@ -298,9 +298,15 @@
 }
 
 @if (showExpenseModal) {
-<app-expense-modal [groupId]="selectedGroupId!" [members]="selectedGroupMembers" [addOrEdit]="addOrEdit" [saving]="savingExpense"
+@defer (on immediate) {
+<app-expense-modal [groupId]="selectedGroupId!" [groups]="groups" [members]="selectedGroupMembers" [addOrEdit]="addOrEdit" [saving]="savingExpense"
   [currentUserId]="userId!" (close)="closeExpenseModal()" (save)="onExpenseSaved($event)">
 </app-expense-modal>
+} @error {
+<app-dialog title="Add expense" (closed)="closeExpenseModal()">
+  <p role="alert">This form couldn't be loaded. Check your connection and reload the page.</p>
+</app-dialog>
+}
 }
 
 @if (showGroupModal) {
