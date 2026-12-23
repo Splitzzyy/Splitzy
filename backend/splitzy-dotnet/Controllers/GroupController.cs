@@ -548,7 +548,8 @@ namespace splitzy_dotnet.Controllers
                             .Where(p => p.UserId == userId)
                             .Select(p => p.PaidAmount)
                             .FirstOrDefault(),
-                        PayerCount = e.Payers.Count()
+                        PayerCount = e.Payers.Count(),
+                        e.Category
                     })
                     .ToListAsync();
 
@@ -581,7 +582,9 @@ namespace splitzy_dotnet.Controllers
                     e.PayerCount,
                     e.CreatedAt,
                     YouOwe = Math.Round(Math.Max(e.YourSplit - e.YouPaid, 0), 2),
-                    YouLent = Math.Round(Math.Max(e.YouPaid - e.YourSplit, 0), 2)
+                    YouLent = Math.Round(Math.Max(e.YouPaid - e.YourSplit, 0), 2),
+                    e.Category,
+                    YourShare = Math.Round(e.YourSplit, 2)
                 }).ToList();
 
                 // User summaries
@@ -591,6 +594,16 @@ namespace splitzy_dotnet.Controllers
                     Name = userNameMap[b.Key],
                     Balance = Math.Round(b.Value, 2)
                 });
+
+                // Who pays whom to settle the group. Sorted like the dashboard, so equal amounts are paired the same way
+                var debts = ExpenseSimplifier.Simplify(new SortedDictionary<int, decimal>(balances)).Select(d => new
+                {
+                    FromUserId = d.FromUser,
+                    FromName = userNameMap[d.FromUser],
+                    ToUserId = d.ToUser,
+                    ToName = userNameMap[d.ToUser],
+                    d.Amount
+                }).ToList();
 
                 // Group balance
                 var groupBalance = balances.Values
@@ -632,7 +645,8 @@ namespace splitzy_dotnet.Controllers
                         MemberEmail = m.Value.Email,
                         m.Value.IsRegistered
                     }),
-                    UserSummaries = userSummaries
+                    UserSummaries = userSummaries,
+                    Debts = debts
                 });
             }
             catch (Exception ex)

@@ -164,7 +164,7 @@ Refusals are `{ "success": false, "message": "..." }`, also for an invalid body.
  ```
 
 - **POST** `/api/Group/AddUsersToGroup/{groupId}` – `{ "userEmails": ["..."] }`. Unknown emails are invited as placeholders and listed in `invitedEmails`.
-- **GET** `/api/Group/GetGroupOverview/{groupId}` – expenses, balances, settlements and members.
+- **GET** `/api/Group/GetGroupOverview/{groupId}` – expenses, balances, settlements and members. `debts` lists the transfers that settle the group (`fromUserId` pays `toUserId`), the same as on the dashboard and independent of paging; an expense's `yourShare` is the caller's split, 0 when they aren't part of it.
 - **DELETE** `/api/Group/DeleteGroup/{groupId}` – only when all balances are settled.
 
 Invite links, joining and leaving (#236). Refusals are `{ "success": false, "code", "message" }`; a token that isn't 22 base64url characters gets a plain validation 400.

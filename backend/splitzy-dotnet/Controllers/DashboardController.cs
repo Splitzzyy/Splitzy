@@ -126,7 +126,8 @@ namespace splitzy_dotnet.Controllers
 
             foreach (var group in balances.GroupBy(b => b.GroupId))
             {
-                var netMap = group.ToDictionary(b => b.UserId, b => b.NetBalance);
+                // Sorted like the group page, so equal amounts are paired the same way
+                var netMap = new SortedDictionary<int, decimal>(group.ToDictionary(b => b.UserId, b => b.NetBalance));
 
                 foreach (var s in ExpenseSimplifier.Simplify(netMap))
                 {
