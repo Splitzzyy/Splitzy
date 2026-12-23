@@ -32,8 +32,9 @@ describe('index.html', () => {
     expect(links).toEqual(jasmine.arrayContaining(['preload /fonts/inter.woff2', 'icon ./splitzy.png', 'apple-touch-icon ./splitzy.png', 'manifest manifest.webmanifest']));
   });
 
-  it('shows the page without waiting for the style of another site', () => {
+  it('shows the page without waiting for another site', () => {
     const blocking = [...page.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]:not([media=print])')].map(link => link.getAttribute('href'));
     expect(blocking).toEqual([]);
+    expect([...page.querySelectorAll('script[src]')].map(script => script.getAttribute('src'))).toEqual([]);
   });
 });

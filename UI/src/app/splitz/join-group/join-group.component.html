@@ -1,52 +1,50 @@
-<div class="min-h-screen flex items-center justify-center py-12 px-4 dark:bg-zinc-900">
-  @if (state === 'loading') {
-  <app-loader></app-loader>
-  } @else {
-  <div class="max-w-md w-full bg-white dark:bg-zinc-800 rounded-2xl shadow-lg p-8 text-center space-y-6">
-    <div class="mx-auto h-16 w-16 rounded-full flex items-center justify-center shadow-lg"
-      [class]="state === 'error' ? 'bg-red-600' : 'bg-emerald-900'">
-      <i class="fas text-white text-2xl" [class]="state === 'error' ? 'fa-link-slash' : 'fa-user-group'"></i>
+@switch (state) {
+@case ('loading') {
+<app-signed-out-page heading="Opening your invite" text="One moment." />
+}
+@case ('signedOut') {
+<app-signed-out-page heading="You're invited to a group" text="Log in or create an account to see it. We'll bring you back here.">
+  <div class="flex flex-col gap-3">
+    <a routerLink="/login" class="btn btn-main">Log in</a>
+    <a routerLink="/register" class="btn btn-outline">Create an account</a>
+  </div>
+  <ng-container [ngTemplateOutlet]="app" />
+</app-signed-out-page>
+}
+@case ('preview') {
+<app-signed-out-page [heading]="heading"
+  [text]="preview!.alreadyMember ? 'Nothing more to do here.' : 'Join to see what everyone paid and add your own expenses.'">
+  <div class="flex flex-col gap-3">
+    <div class="flex items-center gap-3 border-y border-line py-3.5">
+      <app-tile [look]="look(preview!.groupName)" [size]="44" />
+      <div class="min-w-0">
+        <p class="text-lg font-semibold wrap-anywhere">{{ preview!.groupName }}</p>
+        <p class="text-mute wrap-anywhere">
+          @if (preview!.creatorFirstName) { Created by {{ preview!.creatorFirstName }} · }
+          {{ preview!.memberCount }} {{ preview!.memberCount === 1 ? 'member' : 'members' }}
+        </p>
+      </div>
     </div>
-
-    @switch (state) {
-    @case ('signedOut') {
-    <h1 class="text-2xl font-bold text-gray-900 dark:text-white">You're invited to a group</h1>
-    <p class="text-gray-600 dark:text-gray-400">Log in or sign up to see it. We'll bring you back here.</p>
-    <a routerLink="/login"
-      class="block w-full py-3 px-4 rounded-lg font-medium text-white bg-emerald-600 hover:bg-emerald-700">Log in</a>
-    <a routerLink="/register"
-      class="block w-full py-3 px-4 rounded-lg font-medium border border-gray-300 dark:border-zinc-600 text-gray-700 dark:text-gray-200">Sign up</a>
-    }
-    @case ('preview') {
-    <h1 class="text-2xl font-bold text-gray-900 dark:text-white break-words">{{ preview!.groupName }}</h1>
-    <p class="text-gray-600 dark:text-gray-400">
-      @if (preview!.creatorFirstName) { Created by {{ preview!.creatorFirstName }} · }
-      {{ preview!.memberCount }} {{ preview!.memberCount === 1 ? 'member' : 'members' }}
-    </p>
     @if (preview!.alreadyMember) {
-    <p class="text-gray-700 dark:text-gray-300">You're already in this group.</p>
-    <button type="button" (click)="openGroup(preview!.groupId!)"
-      class="w-full py-3 px-4 rounded-lg font-medium text-white bg-emerald-600 hover:bg-emerald-700">Open group</button>
+    <button type="button" (click)="openGroup(preview!.groupId!)" class="btn btn-main">Open group</button>
     } @else {
-    <button type="button" (click)="join()" [disabled]="joining"
-      class="w-full py-3 px-4 rounded-lg font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50">
-      {{ joining ? 'Joining...' : 'Join group' }}</button>
-    }
-    }
-    @case ('error') {
-    <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Can't open this invite</h1>
-    <p role="alert" class="text-gray-600 dark:text-gray-400">{{ errorMessage }}</p>
-    @if (canRetry) {
-    <button type="button" (click)="loadPreview()"
-      class="w-full py-3 px-4 rounded-lg font-medium text-white bg-emerald-600 hover:bg-emerald-700">Try again</button>
-    }
-    <a routerLink="/dashboard" class="block font-medium text-emerald-600 hover:text-emerald-700">Go to Splitzy</a>
-    }
-    }
-
-    @if (isAndroid && state !== 'error') {
-    <a [href]="appLink" class="block font-medium text-emerald-600 hover:text-emerald-700">Open in app</a>
+    <button type="button" (click)="join()" [disabled]="joining" [attr.aria-busy]="joining" class="btn btn-main">
+      {{ joining ? 'Joining' : 'Join group' }}</button>
     }
   </div>
-  }
-</div>
+  <ng-container [ngTemplateOutlet]="app" />
+</app-signed-out-page>
+}
+@case ('error') {
+<app-signed-out-page [heading]="errorHeading" [text]="errorMessage" [alert]="true">
+  <div class="flex flex-col gap-3">
+    @if (canRetry) { <button type="button" (click)="loadPreview()" class="btn btn-main">Try again</button> }
+    <a routerLink="/dashboard" class="btn" [class]="canRetry ? 'btn-outline' : 'btn-main'">Go to home</a>
+  </div>
+</app-signed-out-page>
+}
+}
+
+<ng-template #app>
+  @if (isAndroid) { <a [href]="appLink" class="btn btn-text self-center">Open in app</a> }
+</ng-template>
