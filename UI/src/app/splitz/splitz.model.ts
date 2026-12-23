@@ -51,6 +51,20 @@ export interface SettleUpRequest {
   paidToUserId: number;
   amount: number;
 }
+/** `from` owes `to` this much in a group: what the settle-up form opens with. */
+export interface Debt {
+  groupId: number;
+  groupName: string;
+  from: { id: number; name: string };
+  to: { id: number; name: string };
+  amount: number;
+}
+/** Someone's balance in a group, one of `userSummaries` in GetGroupOverview: below 0 they owe, above 0 they are owed. */
+export interface MemberBalance {
+  userId: number;
+  name: string;
+  balance: number;
+}
 export interface AddMembersRequest {
     groupId: number
     userEmails: string[];
@@ -105,6 +119,23 @@ export interface OwedFrom {
   name: string;
   amount: number;
   id: number;
+}
+export interface GroupSummary {
+  groupId: number;
+  groupName: string;
+  /** Above 0 the person gets money, below 0 they owe. */
+  netBalance: number;
+}
+/** Balances and groups of the signed-in person, see DashboardStore. */
+export interface Dashboard {
+  userId: number;
+  userName: string;
+  totalBalance: number;
+  youOwe: number;
+  youAreOwed: number;
+  oweTo: OwedFrom[];
+  owedFrom: OwedFrom[];
+  groupWiseSummary: GroupSummary[];
 }
 export interface SplitMember {
   id: number;

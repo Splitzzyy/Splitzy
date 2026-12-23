@@ -524,9 +524,10 @@ namespace spllitzy_dotnet_tests
             var (group, ann, bob) = await SeedGroupAsync();
             var cara = (await AddUsersAsync(1))[0];
             var expense = TestHelper.CreateTestExpense(group, ann);
+            var payment = TestHelper.CreateTestSettlement(group, bob, ann, 50);
             await using (var seed = NewContext())
             {
-                seed.Add(expense);
+                seed.AddRange(expense, payment);
                 await seed.SaveChangesAsync();
             }
             await using var holder = NewContext();
@@ -550,6 +551,7 @@ namespace spllitzy_dotnet_tests
                 }),
                 ["delete expense"] = db => Expenses(db, cara).DeleteExpense(expense.ExpenseId),
                 ["settle up"] = db => As(new SettleupController(db), cara).SettleUp(Settlement(group, bob, ann, 50)),
+                ["undo settle up"] = db => Settle(db, cara).UndoSettleUp(payment.Id),
                 ["delete group"] = db => Groups(db, cara).DeleteGroup(group)
             };
             foreach (var (name, call) in calls)

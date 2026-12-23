@@ -55,6 +55,8 @@
   --avatar-2: #D5E6FA;
   --avatar-3: #FBDDEB;
   --avatar-4: #EBDDFF;
+  /* Height of the bottom bar below 1024px */
+  --bottom-bar: calc(63px + max(14px, env(safe-area-inset-bottom)));
 }
 
 @media (prefers-color-scheme: dark) {

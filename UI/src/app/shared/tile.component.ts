@@ -3,7 +3,9 @@ import { ExpenseCategory } from '../splitz/splitz.model';
 import { IconComponent } from './icon.component';
 import { IconName } from './icons';
 
-const LOOKS: Record<number | string, { icon: IconName; colors: string }> = {
+export interface Look { icon: IconName; colors: string }
+
+export const LOOKS: Record<number | string, Look> = {
   [ExpenseCategory.Food]: { icon: 'utensils', colors: 'bg-food-bg text-food' },
   [ExpenseCategory.Travel]: { icon: 'luggage', colors: 'bg-travel-bg text-travel' },
   [ExpenseCategory.Transportation]: { icon: 'car', colors: 'bg-transport-bg text-transport' },
@@ -19,18 +21,20 @@ const OTHER = { icon: 'receipt-text', colors: 'bg-tint text-on-tint' } as const;
   selector: 'app-tile',
   imports: [IconComponent],
   host: {
-    '[class]': '"inline-flex flex-none items-center justify-center rounded-field " + look.colors',
+    '[class]': '"inline-flex flex-none items-center justify-center rounded-field " + shown.colors',
     '[style.width.px]': 'size', '[style.height.px]': 'size'
   },
-  template: `<app-icon [name]="icon ?? look.icon" [size]="size / 2" />`
+  template: `<app-icon [name]="icon ?? shown.icon" [size]="size / 2" />`
 })
 export class TileComponent {
   @Input() category?: ExpenseCategory | 'payment' | null;
   /** Instead of the category's own icon */
   @Input() icon?: IconName;
+  /** Instead of the category's icon and colors: groupLook(name) */
+  @Input() look?: Look;
   @Input() size = 40;
 
-  get look() {
-    return LOOKS[this.category ?? ''] ?? OTHER;
+  get shown(): Look {
+    return this.look ?? LOOKS[this.category ?? ''] ?? OTHER;
   }
 }

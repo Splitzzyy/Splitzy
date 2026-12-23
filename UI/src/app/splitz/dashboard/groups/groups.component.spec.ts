@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router, provideRouter } from '@angular/router';
@@ -7,11 +8,10 @@ import { By } from '@angular/platform-browser';
 import { GroupsComponent } from './groups.component';
 import { SplitzService } from '../../services/splitz.service';
 import { ExpenseModalComponent } from '../expense-modal/expense-modal.component';
-import { SettleupComponent } from '../settleup/settleup.component';
-import { until } from '../../../testing/http-testing';
 import { expectSavedOnce } from '../../../testing/save-once';
 import { renderAtWidth } from '../../../testing/render-at-width';
 import { MainLayoutComponent } from '../../../layout/main-layout/main-layout.component';
+import { until } from '../../../testing/http-testing';
 import { environment } from '../../../../environments/environment';
 
 describe('GroupsComponent', () => {
@@ -57,7 +57,6 @@ describe('GroupsComponent', () => {
       it(`fits the header in a ${width} px window, with every action of a ${role}`, () => {
         spyOn(MainLayoutComponent.prototype, 'checkAuthStatus');
         const layout = TestBed.createComponent(MainLayoutComponent);
-        layout.componentInstance.showLoader = false;
         layout.detectChanges();
         component.groupData = { id: 1, name: 'A very long group name '.repeat(5).slice(0, 100), balance: 5, memberCount: 3, ...rights };
         component.showGroupMenu = true;
@@ -99,6 +98,25 @@ describe('GroupsComponent', () => {
         }
       });
     }
+  }
+
+  // The bottom bar is not on this page: the arrow must always lead somewhere in the app
+  for (const [from, how, extras, expected] of [
+    ['/recent-activity', 'a link', {}, '/recent-activity'],
+    ['/recent-activity', 'an address that replaced the one before', { replaceUrl: true }, '/all-groups'],
+    [null, 'the first page', {}, '/all-groups']
+  ] as const) {
+    it(`goes back to ${expected} when the group was opened by ${how}`, async () => {
+      const router = TestBed.inject(Router);
+      const location = TestBed.inject(Location);
+      router.resetConfig(['recent-activity', 'all-groups', 'group'].map(path => ({ path, children: [] })));
+      if (from) await router.navigateByUrl(from);
+      await router.navigateByUrl('/group', extras);
+      router.initialNavigation(); // listens to Back
+      component.goBack();
+      await until(() => router.url === expected);
+      expect(location.path()).toBe(expected);
+    });
   }
 
   // #236
@@ -293,17 +311,11 @@ describe('GroupsComponent', () => {
       'Save changes', () => (form().amount = 120));
   });
 
-  it('offline: settling up and adding members show an error and keep their forms', () => {
+  it('offline: adding members shows an error and keeps the form', () => {
     const http = TestBed.inject(HttpTestingController);
     const show = spyOn(TestBed.inject(SplitzService), 'show');
     spyOnProperty(navigator, 'onLine').and.returnValue(false);
     showMembers(false);
-    component.openSettleModal();
-    component.onSettleUpSaved({ groupId: 1, idempotencyKey: 'k' });
-    http.expectOne(r => r.url.endsWith(environment.endpoints.SETTLEUP)).error(new ProgressEvent('error'));
-    expect(show.calls.mostRecent().args).toEqual(['Settle Up Failed', 'error']);
-    expect(component.showSettleModal).toBeTrue();
-
     component.openAddMemberModal();
     component.onAddMembers({ groupId: 1, userEmails: ['a@x.in'] });
     http.expectOne(r => r.url.includes(environment.endpoints.ADDUSERTOGROUP)).error(new ProgressEvent('error'));
@@ -312,15 +324,77 @@ describe('GroupsComponent', () => {
     expect(component.showAddMemberModal).toBeTrue();
   });
 
-  it('records a settlement once, also when the answer is lost and it is saved again', () => {
-    showMembers(false);
-    component.openSettleModal();
-    text();
-    const form: SettleupComponent = fixture.debugElement.query(By.directive(SettleupComponent)).componentInstance;
-    Object.assign(form.settleUpData, { paidToUserId: 8, amount: 50 });
+  // #262
+  describe('settling up', () => {
+    const overview = `${environment.apiBaseUrl}${environment.endpoints.GROUP}/1`;
+    const settleUrl = `${environment.apiBaseUrl}${environment.endpoints.SETTLEUP}`;
+    const line = (fromUserId: number, toUserId: number, amount: number) =>
+      ({ fromUserId, fromName: `P${fromUserId}`, toUserId, toName: `P${toUserId}`, amount });
+    const button = (label: string) => ([...fixture.nativeElement.querySelectorAll('button')] as HTMLButtonElement[])
+      .find(b => b.textContent!.trim() === label)!;
+    const field = () => fixture.nativeElement.querySelector('#settle-amount') as HTMLInputElement;
+    let http: HttpTestingController;
 
-    expectSavedOnce(fixture, TestBed.inject(HttpTestingController), 'app-settleup',
-      `${environment.apiBaseUrl}${environment.endpoints.SETTLEUP}`, 'Settle Up', () => (form.settleUpData.amount = 60));
+    beforeEach(() => {
+      http = TestBed.inject(HttpTestingController);
+      showMembers(false);
+      component.groupData!.balance = 100;
+      component.balanceSummary = [{ userId: 7, name: 'Me', balance: -100 }, { userId: 8, name: 'Bob', balance: 100 }];
+      text();
+    });
+
+    for (const [name, debts, title] of [
+      ['what you owe', [line(9, 10, 5), line(9, 7, 6), line(7, 8, 4)], 'You pay P8, in Trip'],
+      ['what you are owed', [line(9, 10, 5), line(9, 7, 6)], 'P9 paid you, in Trip'],
+      ['a debt between others', [line(9, 10, 5)], 'P9 paid P10, in Trip'],
+      ['the people selects with an older API', [], 'You pay Bob, in Trip'],
+    ] as const) {
+      it(`opens with ${name}`, () => {
+        spyOn(TestBed.inject(SplitzService), 'getUserId').and.returnValue('7');
+        component.debts = [...debts];
+        text();
+        button('Settle Up').click();
+        expect(text()).toContain(title);
+        expect(fixture.nativeElement.querySelectorAll('app-settleup select').length).toBe(debts.length ? 0 : 2);
+      });
+    }
+
+    it('records a payment once, also when the answer is lost and it is saved again', () => {
+      component.openSettleModal();
+      text();
+      expectSavedOnce(fixture, http, 'app-settleup', settleUrl, 'Record payment', () => {
+        field().value = '60';
+        field().dispatchEvent(new Event('input'));
+      });
+    });
+
+    it('takes two clicks for a full debt, and reloads after it and after Undo', () => {
+      const show = spyOn(TestBed.inject(SplitzService), 'show');
+      component.debts = [line(7, 8, 100)];
+      text();
+      button('Settle Up').click();
+      text();
+      button('Record payment').click();
+      const request = http.expectOne(settleUrl);
+      expect(request.request.body).toEqual({ groupId: 1, paidByUserId: 7, paidToUserId: 8, amount: 100 });
+      request.flush({ success: true, settlementId: 55 });
+      http.expectOne(overview);
+      text();
+      expect(component.showSettleModal).toBeFalse();
+
+      show.calls.mostRecent().args[3]!.run();
+      http.expectNone(overview);
+      http.expectOne(`${environment.apiBaseUrl}/api/Settleup/55`).flush({ success: true });
+      http.expectOne(overview);
+    });
+
+    it('does not reload for a payment in another group, or after leaving the page', () => {
+      const { paymentChanged } = TestBed.inject(SplitzService);
+      paymentChanged.next(2);
+      fixture.destroy();
+      paymentChanged.next(1);
+      expect(http.match(overview).length).toBe(0);
+    });
   });
 
   it('offline: a failed edit keeps the form open', () => {

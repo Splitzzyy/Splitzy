@@ -1,4 +1,4 @@
-<div class="h-full mb-20 lg:mb-0 dark:bg-zinc-900 transition-colors">
+<div class="h-full mb-20 lg:mb-0 transition-colors">
 
   <!-- Header Section - Glassmorphism -->
   <div
@@ -169,7 +169,7 @@
   <!-- Floating Settle Up Button - Mobile Only -->
   @if(groupData) {
   <button (click)="openSettleModal()" [disabled]="groupData.balance == 0"
-    class="lg:hidden fixed bottom-24 right-6 group inline-flex items-center gap-2 px-6 py-4 bg-gradient-to-br from-emerald-500 to-green-600 dark:from-emerald-600 dark:to-green-700 rounded-full shadow-2xl shadow-emerald-500/50 dark:shadow-emerald-500/40 text-sm font-bold text-white transition-all duration-300 hover:shadow-emerald-500/70 active:scale-95 z-50 disabled:opacity-50 disabled:cursor-not-allowed"
+    class="lg:hidden fixed bottom-6 right-6 group inline-flex items-center gap-2 px-6 py-4 bg-gradient-to-br from-emerald-500 to-green-600 dark:from-emerald-600 dark:to-green-700 rounded-full shadow-2xl shadow-emerald-500/50 dark:shadow-emerald-500/40 text-sm font-bold text-white transition-all duration-300 hover:shadow-emerald-500/70 active:scale-95 z-50 disabled:opacity-50 disabled:cursor-not-allowed"
     aria-label="Settle up">
     <svg class="w-6 h-6 transition-transform group-hover:scale-110" fill="none" stroke="currentColor"
       viewBox="0 0 24 24">
@@ -808,9 +808,8 @@
 }
 
 @if (showSettleModal) {
-<app-settleup [saving]="savingSettlement" [groupId]="groupId" [members]="members" [currentUserId]="userId" (close)="showSettleModal = false"
-  (save)="onSettleUpSaved($event)">
-</app-settleup>
+<app-settleup [debt]="settleDebt" [group]="{ groupId, groupName: groupData?.name ?? '' }" [members]="balanceSummary"
+  (changed)="fetchGroupData(groupId)" (close)="showSettleModal = false"></app-settleup>
 }
 
 @if (showAddMemberModal) {

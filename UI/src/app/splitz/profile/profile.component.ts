@@ -3,6 +3,7 @@ import { Component, ElementRef, OnInit, ViewChild } from '@angular/core';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Observable, finalize } from 'rxjs';
+import { IconComponent } from '../../shared/icon.component';
 import { LoaderComponent } from '../loader/loader.component';
 import { SplitzService } from '../services/splitz.service';
 import { Profile } from '../splitz.model';
@@ -13,7 +14,7 @@ const text = (...validators: any[]) => new FormControl('', { nonNullable: true, 
 /** The signed-in person's account: name, password, and deleting it. A form is disabled while it is being sent. */
 @Component({
   selector: 'app-profile',
-  imports: [DatePipe, LoaderComponent, NgTemplateOutlet, ReactiveFormsModule, RouterLink],
+  imports: [DatePipe, IconComponent, LoaderComponent, NgTemplateOutlet, ReactiveFormsModule, RouterLink],
   templateUrl: './profile.component.html'
 })
 export class ProfileComponent implements OnInit {
@@ -60,6 +61,10 @@ export class ProfileComponent implements OnInit {
       next: profile => this.showProfile(profile),
       error: error => this.loadError = this.errorText(error, 'Could not load your profile. Please try again.')
     });
+  }
+
+  logOut(): void {
+    this.splitzService.logout();
   }
 
   saveName(): void {

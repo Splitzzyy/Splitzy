@@ -52,6 +52,12 @@ namespace splitzy_dotnet.DTO
         public List<ExpenseSplitDto> Splits { get; set; }
         /// <summary>Every payer and what they paid; one entry for a single payer.</summary>
         public List<ExpenseSplitDto> Payments { get; set; }
+        public int GroupId { get; set; }
+        public string GroupName { get; set; }
+        /// <summary>UTC, sent without a Z.</summary>
+        public DateTime? CreatedAt { get; set; }
+        /// <summary>Who entered the expense, not always a payer. Null when unknown (no log row).</summary>
+        public PaidByDto? AddedBy { get; set; }
     }
 
     public class PaidByDto

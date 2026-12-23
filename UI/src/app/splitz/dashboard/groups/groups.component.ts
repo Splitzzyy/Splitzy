@@ -2,9 +2,10 @@ import { Component, OnDestroy, OnInit, HostListener } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { CommonModule, Location } from '@angular/common';
 import { SplitzService } from '../../services/splitz.service';
-import { finalize, firstValueFrom, Observable } from 'rxjs';
+import { finalize, firstValueFrom, Observable, Subscription } from 'rxjs';
 import { ExpenseModalComponent } from '../expense-modal/expense-modal.component';
 import { SettleupComponent } from '../settleup/settleup.component';
+import { Debt } from '../../splitz.model';
 import { AddMemberModalComponent } from '../add-member-modal/add-member-modal.component';
 import { InviteLinkModalComponent } from '../invite-link-modal/invite-link-modal.component';
 import { LoaderComponent } from '../../loader/loader.component';
@@ -56,10 +57,11 @@ export class GroupsComponent implements OnInit, OnDestroy {
   expenses: any[] = [];
   members: any[] = [];
   balanceSummary: any[] = [];
+  debts: any[] = []; // stays empty with an older API
   showExpenseModal: boolean = false;
   savingExpense = false;
   showSettleModal: boolean = false;
-  savingSettlement = false;
+  settleDebt?: Debt;
   showAddMemberModal: boolean = false;
   showInviteLinkModal: boolean = false;
   errorMessage: string = '';
@@ -90,6 +92,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
   private readonly CHART_BAR_HEIGHT = 150;
 
   private destroyed = false;
+  private paymentChanged?: Subscription;
 
   constructor(
     private route: ActivatedRoute,
@@ -101,9 +104,15 @@ export class GroupsComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.getDataFromRouteParams();
     this.userName = localStorage.getItem('userName');
+    this.paymentChanged = this.splitzService.paymentChanged.subscribe(groupId => {
+      if (groupId === this.groupId) this.fetchGroupData(groupId);
+    });
   }
 
-  ngOnDestroy(): void { this.destroyed = true; }
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    this.paymentChanged?.unsubscribe();
+  }
 
   private getDataFromRouteParams(): void {
     this.route.params.subscribe(params => {
@@ -117,7 +126,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
   }
 
   // Method 4: Fetch data from service/API if not available
-  private async fetchGroupData(groupId: number): Promise<void> {
+  async fetchGroupData(groupId: number): Promise<void> {
     try {
       const data: any = await firstValueFrom(this.splitzService.onFetchGroupData(groupId));
       this.groupData = {
@@ -134,6 +143,7 @@ export class GroupsComponent implements OnInit, OnDestroy {
       this.settlements = data.settlements || [];
       this.members = data.members || [];
       this.balanceSummary = data.userSummaries || [];
+      this.debts = data.debts || [];
 
       // Combine expenses and settlements, then sort by date
       this.combinedActivities = [
@@ -232,7 +242,12 @@ export class GroupsComponent implements OnInit, OnDestroy {
   }
   // ===================== END CHART LOGIC =====================
 
-  goBack(): void { this.location.back(); }
+  /** To the page before, if that was one of this app: after an invite link or a reload it may not be. */
+  goBack(): void {
+    const opened = this.router.lastSuccessfulNavigation;
+    if (opened?.previousNavigation && opened.trigger !== 'popstate' && !opened.extras.replaceUrl) this.location.back();
+    else this.router.navigate(['/all-groups']);
+  }
 
   navigateToExpenses(): void {
     if (this.groupData) this.router.navigate(['/group', this.groupData.id, 'expenses']);
@@ -245,7 +260,16 @@ export class GroupsComponent implements OnInit, OnDestroy {
   setActiveTab(tab: string): void { this.activeTab = tab; }
 
   openExpenseModal() { this.addOrEdit = 'Add'; this.showExpenseModal = true; }
-  openSettleModal() { this.showSettleModal = true; }
+  /** Opens with what the user owes, else what they are owed, else any debt of the group. */
+  openSettleModal() {
+    const me = +this.userId;
+    const debt = this.debts.find(d => d.fromUserId === me) ?? this.debts.find(d => d.toUserId === me) ?? this.debts[0];
+    this.settleDebt = debt && {
+      groupId: this.groupId, groupName: this.groupData?.name ?? '', amount: debt.amount,
+      from: { id: debt.fromUserId, name: debt.fromName }, to: { id: debt.toUserId, name: debt.toName }
+    };
+    this.showSettleModal = true;
+  }
   openAddMemberModal() { this.errorMessage = ''; this.showAddMemberModal = true; }
 
   handleExpenseSave(expense: any) {
@@ -283,24 +307,6 @@ export class GroupsComponent implements OnInit, OnDestroy {
         }
         this.splitzService.show(apiErrorMessage(error, 'Failed to update expense'), 'error');
         console.error('Error updating expense', error.error);
-      }
-    });
-  }
-
-  onSettleUpSaved(expense: any) {
-    this.savingSettlement = true;
-    this.splitzService.onSettleExpense(expense).pipe(finalize(() => this.savingSettlement = false)).subscribe({
-      next: (response: any) => {
-        if (response?.success) {
-          this.splitzService.show('Settle up successful', 'success');
-          this.showSettleModal = false;
-          this.fetchGroupData(this.groupId);
-        } else {
-          this.splitzService.show(`Settle up failed: ${response?.message}`, 'error');
-        }
-      },
-      error: (error) => {
-        this.splitzService.show(apiErrorMessage(error, 'Settle Up Failed'), 'error');
       }
     });
   }
