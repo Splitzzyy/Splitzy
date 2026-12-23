@@ -224,5 +224,36 @@ namespace spllitzy_dotnet_tests
                 $$"""[{"id":{{cara}},"name":"Cara","amount":78.33,"groups":[{"groupId":{{group}},"groupName":"Goa trip","amount":78.33}]}""" +
                 $$""",{"id":{{bob}},"name":"Bob","amount":5.83,"groups":[{"groupId":{{group}},"groupName":"Goa trip","amount":18.33},{"groupId":{{other}},"groupName":"Goa","amount":-12.50}]}]"""));
         }
+
+        [Test]
+        public async Task ExpenseDetails_AddedBySomeoneWhoLeftOrDeletedTheirAccount_KeepsTheName_WithOneQueryMore()
+        {
+            var (cara, dan, eve) = (await AddAccountAsync(), await AddAccountAsync("Dan"), await AddAccountAsync("Eve"));
+            var group = await AddGroupAsync(eve.UserId, eve.UserId, dan.UserId, cara.UserId);
+            var ids = new List<int>();
+            foreach (var adder in new[] { cara, dan })
+            {
+                await using var db = NewContext();
+                var added = await Expenses(db, adder.UserId).AddExpense(new CreateExpenseDto
+                {
+                    GroupId = group, Name = "Dinner", Amount = 100, PaidByUserId = eve.UserId, SplitDetails = Halves(100, eve.UserId)
+                });
+                ids.Add(Json(added).GetProperty("expenseId").GetInt32());
+            }
+            await using (var db = NewContext())
+                Assert.That(await Membership(db, dan.UserId).LeaveGroup(group), Is.InstanceOf<OkObjectResult>());
+            await using (var db = NewContext())
+                Assert.That(Status(await Delete(db, cara.UserId)), Is.EqualTo(200));
+
+            var commands = new List<string>();
+            await using var check = NewContext(commands);
+            var details = new List<JsonElement>();
+            foreach (var id in ids)
+                details.Add(Json(await Expenses(check, eve.UserId).GetExpenseDetails(id)).GetProperty("data"));
+
+            Assert.That(commands, Has.Count.EqualTo(2 * 4), "expense, members, names, and who added it");
+            Assert.That(details.Select(d => d.GetProperty("addedBy").GetProperty("userName").GetString()), Is.EqualTo(new[] { "Deleted user", "Dan" }));
+            Assert.That(details[0].GetProperty("createdAt").GetString(), Does.StartWith($"{DateTime.UtcNow:yyyy-}").And.Not.EndWith("Z"));
+        }
     }
 }

@@ -310,6 +310,7 @@ namespace splitzy_dotnet.Controllers
         {
             var expense = await _context.Expenses
                 .AsNoTracking()
+                .Include(e => e.Group)
                 .Include(e => e.ExpenseSplits)
                 .Include(e => e.Payers)
                 .FirstOrDefaultAsync(e => e.ExpenseId == expenseId);
@@ -337,6 +338,13 @@ namespace splitzy_dotnet.Controllers
                                     .Where(u => userIds.Contains(u.UserId))
                                     .ToDictionaryAsync(u => u.UserId, u => u.Name);
 
+            // The expense itself only knows its last editor.
+            var addedBy = await _context.ActivityLogs
+                .Where(a => a.GroupId == expense.GroupId && a.ExpenseId == expenseId && a.ActionType == "AddExpense")
+                .OrderBy(a => a.Id)
+                .Select(a => new PaidByDto { UserId = a.UserId, UserName = a.User.Name })
+                .FirstOrDefaultAsync();
+
             var response = new ExpenseDetailsResponseDto
             {
                 ExpenseId = expense.ExpenseId,
@@ -361,7 +369,12 @@ namespace splitzy_dotnet.Controllers
                     UserId = p.UserId,
                     UserName = users.GetValueOrDefault(p.UserId),
                     Amount = p.PaidAmount
-                }).ToList()
+                }).ToList(),
+
+                GroupId = expense.GroupId,
+                GroupName = expense.Group.Name,
+                CreatedAt = expense.CreatedAt,
+                AddedBy = addedBy
             };
 
             return Ok(new
