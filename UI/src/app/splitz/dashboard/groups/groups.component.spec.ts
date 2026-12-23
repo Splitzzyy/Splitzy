@@ -176,7 +176,8 @@ describe('GroupsComponent', () => {
       dialog().changed.emit();
       TestBed.inject(HttpTestingController).expectOne(OVERVIEW).error(new ProgressEvent('error'));
       await settle();
-      expect(text()).toContain('Trip');
+      text();
+      expect(fixture.nativeElement.querySelector('h1').textContent).toBe('Trip');
       expect(dialog()).toBeTruthy();
     });
 
