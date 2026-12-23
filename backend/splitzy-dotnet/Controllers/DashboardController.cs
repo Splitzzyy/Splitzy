@@ -90,9 +90,7 @@ namespace splitzy_dotnet.Controllers
                     Id = debts.Key,
                     Name = users[debts.Key],
                     Amount = Math.Abs(net),
-                    Groups = debts.OrderBy(d => d.GroupId)
-                        .Select(d => new GroupAmount { GroupId = d.GroupId, GroupName = groupNames[d.GroupId], Amount = d.Amount })
-                        .ToList()
+                    Groups = debts.Select(d => new GroupAmount { GroupId = d.GroupId, GroupName = groupNames[d.GroupId], Amount = d.Amount }).ToList()
                 });
             }
 
@@ -136,7 +134,7 @@ namespace splitzy_dotnet.Controllers
         {
             var debts = new List<(int, int, decimal)>();
 
-            foreach (var group in balances.GroupBy(b => b.GroupId))
+            foreach (var group in balances.GroupBy(b => b.GroupId).OrderBy(g => g.Key))
             {
                 // Sorted like the group page, so equal amounts are paired the same way
                 var netMap = new SortedDictionary<int, decimal>(group.ToDictionary(b => b.UserId, b => b.NetBalance));

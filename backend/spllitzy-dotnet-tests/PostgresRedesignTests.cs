@@ -32,7 +32,10 @@ namespace spllitzy_dotnet_tests
             return body;
         }
 
-        /// <summary>The JSON as sent, without the fields added since: what is left must be exactly what older clients got.</summary>
+        /// <summary>
+        /// The JSON as sent, without the fields added since: what is left must be exactly what older clients got. The lists
+        /// that the API returns in no defined order are sorted by user.
+        /// </summary>
         private static string Without(string json, params string[] added)
         {
             var root = JsonNode.Parse(json)!;
@@ -48,6 +51,8 @@ namespace spllitzy_dotnet_tests
                     return;
                 foreach (var name in added)
                     obj.Remove(name);
+                foreach (var list in new[] { "members", "userSummaries", "payments" }.Where(obj.ContainsKey))
+                    obj[list] = new JsonArray([.. obj[list]!.AsArray().OrderBy(p => (int)p!.AsObject().First().Value!).Select(p => p!.DeepClone())]);
                 foreach (var (_, value) in obj)
                     Remove(value);
             }
