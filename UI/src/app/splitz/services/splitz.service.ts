@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { AddMembersRequest, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastType } from '../splitz.model';
+import { AddMembersRequest, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 import { Idempotent } from '../utils/idempotency.util';
 import { pendingInviteToken } from '../utils/pending-invite.util';
@@ -266,15 +266,29 @@ export class SplitzService {
     return this.toasts$.asObservable();
   }
 
-  show(message: string, type: ToastType = 'info', duration = 2500) {
-    const toast: Toast = { id: ++this.id, message, type, duration };
+  /** Without a duration it stays 2.5 seconds, with an action 8. */
+  show(message: string, type: ToastType = 'info', duration?: number, action?: ToastAction) {
+    const toast: Toast = { id: ++this.id, message, type, duration: duration ?? (action ? 8000 : 2500), action };
     this.toasts$.next([...this.toasts$.value, toast]);
-
-    setTimeout(() => this.dismiss(toast.id), duration);
+    this.releaseToast(toast);
   }
 
-  dismiss(id: number) {
-    this.toasts$.next(this.toasts$.value.filter(t => t.id !== id));
+  /** Keeps a toast on the screen until releaseToast, which gives it its full time again. */
+  holdToast(toast: Toast) {
+    clearTimeout(toast.timer);
+  }
+
+  releaseToast(toast: Toast) {
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => this.dismiss(toast.id), toast.duration);
+  }
+
+  /** False when it was gone already. */
+  dismiss(id: number): boolean {
+    const toasts = this.toasts$.value;
+    const rest = toasts.filter(t => t.id !== id);
+    this.toasts$.next(rest);
+    return rest.length < toasts.length;
   }
   verifyEmail(token: string): Observable<any> {
     const url = `${this.BASE_URL}${this.ENDPOINTS.VERIFY_EMAIL}`;

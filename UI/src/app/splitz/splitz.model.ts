@@ -80,11 +80,19 @@ export interface JoinedGroup {
 }
 export type ToastType = 'success' | 'error' | 'info';
 
+/** One button in a toast, e.g. Undo. */
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 export interface Toast {
   id: number;
   message: string;
   type: ToastType;
   duration: number;
+  action?: ToastAction;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 // ReminderRequest Model 
