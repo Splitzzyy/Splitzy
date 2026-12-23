@@ -55,7 +55,7 @@ The font is Inter in the weights 400 to 800 (`font-normal` to `font-extrabold`),
 
 Always hidden from screen readers, so a button with only an icon needs an `aria-label`. Names, checked by the compiler:
 
-chevron-left, chevron-right, x, plus, house, activity, arrow-up, arrow-down, arrow-right, arrow-left-right, wallet, user-round, users, user-plus, search, search-x, utensils, luggage, car, zap, shopping-bag, receipt-text, cloud-off, link, unlink, refresh-cw, download, bell, check, circle-check, info, trash-2, pencil, log-out, copy, share-2, hand-coins, mail, key-round, eye, eye-off.
+chevron-left, chevron-right, x, plus, house, activity, arrow-up, arrow-down, arrow-right, arrow-left-right, wallet, user-round, users, user-plus, search, search-x, utensils, luggage, car, zap, shopping-bag, receipt-text, cloud-off, link, unlink, refresh-cw, download, bell, check, circle-check, info, trash-2, pencil, log-out, copy, share-2, hand-coins, mail, key-round, eye, eye-off, heart.
 
 Another one: add its Lucide path to `src/app/shared/icons.ts`. Don't use `app-icon` in what is always loaded (`app.component`, toast): all icons would move into the first download.
 
