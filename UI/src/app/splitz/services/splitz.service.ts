@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { AddMembersRequest, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastType } from '../splitz.model';
+import { apiErrorMessage } from '../utils/api-error.util';
 import { Idempotent } from '../utils/idempotency.util';
 import { pendingInviteToken } from '../utils/pending-invite.util';
 import { TokenStorageService } from './token-storage.service';
@@ -148,13 +149,6 @@ export class SplitzService {
       );
       const userInfo = JSON.parse(jsonPayload);
 
-      // Store user information from Google in localStorage
-      const userEmail = userInfo.email;
-      const userName = userInfo.name;
-
-      localStorage.setItem('userEmail', userEmail);
-      localStorage.setItem('userName', userName);
-
       // Send Google token to backend for authentication
       const googleLoginRequest: GoogleLoginRequest = {
         idToken: token
@@ -162,6 +156,8 @@ export class SplitzService {
       this.onGoogleLogin(googleLoginRequest).subscribe({
         next: (response) => {
           if (response.success == true && response?.data?.id) {
+            localStorage.setItem('userEmail', userInfo.email);
+            localStorage.setItem('userName', userInfo.name);
             // Store received credentials from backend; starts auto-refresh
             this.setUserId(response.data.id);
             this.setToken(response.data.token);
@@ -174,10 +170,12 @@ export class SplitzService {
         },
         error: (error) => {
           console.error('Error Google Login:', error);
+          this.show(apiErrorMessage(error, 'Google sign-in failed. Please try again.'), 'error');
         }
       })
     } catch (error) {
       console.error('Error processing Google Sign-In:', error);
+      this.show('Google sign-in failed. Please try again.', 'error');
     }
   }
   onGoogleLogin(request: GoogleLoginRequest) {

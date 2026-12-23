@@ -134,7 +134,7 @@ export class TokenRefreshService {
      */
     replaceSession<T>(request: Observable<T>): Observable<T> {
         return this.withLock(() => request.pipe(
-            catchError(error => error.status === 401
+            catchError(error => error?.status === 401
                 ? this.performTokenRefresh().pipe(switchMap(() => request))
                 : throwError(() => error))
         ));

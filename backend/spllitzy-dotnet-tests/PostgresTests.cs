@@ -634,6 +634,20 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task GroupSummary_OfAnotherGroup_IsRefusedWithoutReadingIt()
+        {
+            var (group, _, _) = await SeedGroupAsync();
+            var outsider = (await AddUsersAsync(1))[0];
+            var queries = new List<string>();
+            await using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(_db)
+                .LogTo(queries.Add, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]).Options);
+
+            Assert.That((await Groups(db, outsider).GetGroupSummary(group)).Result, Is.TypeOf<ForbidResult>());
+            Assert.That(queries, Has.Count.EqualTo(2), "membership, and whether the group exists");
+            Assert.That(string.Join('\n', queries), Does.Not.Contain("expenses").And.Not.Contain("settlements"));
+        }
+
+        [Test]
         public async Task GroupSummary_IsOneSnapshot()
         {
             var (group, ann, bob) = await SeedGroupAsync();

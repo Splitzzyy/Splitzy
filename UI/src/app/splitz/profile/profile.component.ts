@@ -135,7 +135,7 @@ export class ProfileComponent implements OnInit {
     request().pipe(finalize(() => {
       form.enable();
       // Disabling took the focus away; give it back unless the person has moved on
-      setTimeout(() => { if (!document.activeElement?.matches('a, button, input')) focused?.focus(); });
+      setTimeout(() => { if (focused?.isConnected && !document.activeElement?.matches('a, button, input')) focused.focus(); });
     })).subscribe({
       next: done,
       error: error => {

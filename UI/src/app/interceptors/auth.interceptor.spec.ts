@@ -58,6 +58,18 @@ describe('authInterceptor', () => {
     expect(splitz.logout).not.toHaveBeenCalled();
   });
 
+  for (const url of ['/api/Auth/login', '/api/Auth/google-login']) {
+    it(`passes on the reason when ${url} is refused, without a refresh`, () => {
+      let message = '';
+      client.post(url, {}).subscribe({ error: e => (message = e.error.message) });
+
+      http.expectOne(url).flush({ message: 'Please verify your email before logging in' }, { status: 401, statusText: 'Unauthorized' });
+
+      expect(message).toBe('Please verify your email before logging in');
+      expect(splitz.clearLocalSession).not.toHaveBeenCalled();
+    });
+  }
+
   it('stays signed in when the connection is lost while refreshing after a 401', async () => {
     let failed = false;
     client.post('/api/a', {}).subscribe({ error: () => (failed = true) });

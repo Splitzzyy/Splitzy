@@ -224,7 +224,7 @@ namespace splitzy_dotnet.Controllers
                     })
                     .ToListAsync();
 
-                var removedIds = logs.Where(l => l.ActionType == "RemoveMember").Select(l => ActivityLog.RemovedUserId(l.Description)).OfType<int>().ToList();
+                var removedIds = logs.Where(l => l.ActionType == "RemoveMember").Select(l => ActivityLog.RemovedUserId(l.Description)).OfType<int>().Distinct().ToList();
                 var removedNames = removedIds.Count == 0 ? [] : await _context.Users
                     .Where(u => removedIds.Contains(u.UserId))
                     .Select(u => new { u.UserId, u.Name })

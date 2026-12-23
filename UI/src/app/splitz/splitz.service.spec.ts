@@ -47,11 +47,12 @@ describe('SplitzService', () => {
 
       const req = http.expectOne(r => r.url.endsWith('/api/Auth/google-login'));
       expect(req.request.body).toEqual({ idToken: credential });
-      expect(localStorage.getItem('userEmail')).toBe('zoe@example.com');
-      expect(localStorage.getItem('userName')).toBe('Zoë');
+      expect(localStorage.getItem('userEmail')).withContext('not before the API accepted it').toBeNull();
 
       req.flush({ success: true, data: { id: 7, token: 'api-token' } });
 
+      expect(localStorage.getItem('userEmail')).toBe('zoe@example.com');
+      expect(localStorage.getItem('userName')).toBe('Zoë');
       expect(localStorage.getItem('userId')).toBe('7');
       expect(service.getUserId()).toBe('7');
       expect(service.getToken()).toBe('api-token');
@@ -59,8 +60,24 @@ describe('SplitzService', () => {
       expect(router.navigateByUrl).toHaveBeenCalledWith('/dashboard', { replaceUrl: true });
     });
 
+    it('shows why the API refused, and keeps nothing', () => {
+      const show = spyOn(service, 'show');
+      service.handleGoogleSignIn({ credential });
+
+      http.expectOne(r => r.url.endsWith('/api/Auth/google-login'))
+        .flush({ success: false, message: 'Google email not verified' }, { status: 401, statusText: 'Unauthorized' });
+
+      expect(show).toHaveBeenCalledOnceWith('Google email not verified', 'error');
+      expect(localStorage.getItem('userEmail')).toBeNull();
+      expect(localStorage.getItem('userName')).toBeNull();
+      expect(router.navigateByUrl).not.toHaveBeenCalled();
+    });
+
     it('sends nothing for a malformed credential', () => {
+      const show = spyOn(service, 'show');
       service.handleGoogleSignIn({ credential: 'not-a-jwt' });
+
+      expect(show).toHaveBeenCalledOnceWith('Google sign-in failed. Please try again.', 'error');
 
       http.expectNone(r => r.url.endsWith('/api/Auth/google-login'));
       expect(localStorage.getItem('userEmail')).toBeNull();

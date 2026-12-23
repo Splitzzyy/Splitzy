@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using RabbitMQ.Client;
 using RabbitMQ.Client.Exceptions;
 using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
@@ -92,6 +93,11 @@ namespace splitzy_dotnet.Controllers
                 // One snapshot for all the queries below, so a write in between can't show up in only some of them
                 await using var tx = await _context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead);
 
+                // First, so nobody else can make the API load a whole group
+                var callerId = HttpContext.GetCurrentUserId();
+                if (!await _context.GroupMembers.AnyAsync(gm => gm.GroupId == groupId && gm.UserId == callerId))
+                    return await _context.Groups.AnyAsync(g => g.GroupId == groupId) ? Forbid() : NotFound("Group not found.");
+
                 // Only the columns the summary shows
                 var group = await _context.Groups
                     .AsSplitQuery() // one join of all collections would return members × expenses × settlements rows
@@ -110,13 +116,7 @@ namespace splitzy_dotnet.Controllers
                         }).ToList(),
                         Settlements = g.Settlements.Select(s => new { s.PaidBy, s.PaidTo, s.Amount, s.CreatedAt }).ToList()
                     })
-                    .FirstOrDefaultAsync();
-
-                if (group == null)
-                    return NotFound("Group not found.");
-
-                if (!group.Members.Any(m => m.UserId == HttpContext.GetCurrentUserId()))
-                    return Forbid();
+                    .FirstAsync();
 
                 var userMap = group.Members.ToDictionary(m => m.UserId, m => m.Name);
 
@@ -261,9 +261,10 @@ namespace splitzy_dotnet.Controllers
                     GroupId = group.GroupId
                 }));
 
-            if (await Task.WhenAny(sending, Task.Delay(_times.Answer)) != sending)
+            await sending.WaitAsync(_times.Answer).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (!sending.IsCompleted)
                 _logger.LogWarning("Group {GroupId}: still waiting for the broker to take the emails to {UserIds}",
-                    group.GroupId, emails.Select(e => e.UserId).Order().ToList());
+                    group.GroupId, users.Select(u => u.UserId).Order().ToList());
         }
 
         /// <summary>How long adding people waits for the broker, and how often and how long unsent emails are tried again.</summary>
@@ -275,7 +276,8 @@ namespace splitzy_dotnet.Controllers
 
         /// <summary>
         /// Queues the emails, five at a time. When the broker stops answering, the rest of the round is not tried; what
-        /// surely wasn't sent is tried again for a while, or until the API stops. Never throws.
+        /// surely wasn't sent is tried again for a while, or until the API stops. Not when the broker refuses it (no
+        /// permission, or a queue with other settings): that needs someone to change the setup. Never throws.
         /// </summary>
         // ponytail: in memory, so emails still waiting are lost when the API stops; an outbox table would keep them
         private async Task QueueEmailsAsync(List<(int UserId, EmailMessage Email)> emails)
@@ -288,6 +290,7 @@ namespace splitzy_dotnet.Controllers
                 while (true)
                 {
                     var notQueued = new ConcurrentBag<(int UserId, EmailMessage Email)>();
+                    var notQueuedIds = new ConcurrentBag<int>(); // for the log, away from the addresses
                     Exception? noAnswer = null; // on its own, so a later error of another send can't hide it
                     Exception? error = null;
 
@@ -295,7 +298,7 @@ namespace splitzy_dotnet.Controllers
                     {
                         if (Volatile.Read(ref noAnswer) != null)
                         {
-                            notQueued.Add(email);
+                            NotQueued(email);
                             return;
                         }
 
@@ -311,14 +314,26 @@ namespace splitzy_dotnet.Controllers
                         catch (BrokerUnreachableException ex)
                         {
                             Volatile.Write(ref noAnswer, ex);
-                            notQueued.Add(email);
+                            NotQueued(email);
+                        }
+                        catch (OperationInterruptedException ex) when (ex.ShutdownReason?.ReplyCode is Constants.AccessRefused or Constants.PreconditionFailed)
+                        {
+                            Volatile.Write(ref noAnswer, ex);
+                            retry = false;
+                            NotQueued(email);
                         }
                         catch (Exception ex)
                         {
                             error = ex;
-                            notQueued.Add(email);
+                            NotQueued(email);
                         }
                     });
+
+                    void NotQueued((int UserId, EmailMessage Email) email)
+                    {
+                        notQueued.Add(email);
+                        notQueuedIds.Add(email.UserId);
+                    }
 
                     if (notQueued.IsEmpty)
                         break;
@@ -326,7 +341,7 @@ namespace splitzy_dotnet.Controllers
                     if (!retry || DateTime.UtcNow >= giveUpAt || _stopping.IsCancellationRequested)
                     {
                         _logger.LogError(noAnswer ?? error, "Failed to queue {Count} group emails. UserIds={UserIds}",
-                            notQueued.Count, notQueued.Select(e => e.UserId).Order().ToList());
+                            notQueued.Count, notQueuedIds.Order().ToList());
                         break;
                     }
 
