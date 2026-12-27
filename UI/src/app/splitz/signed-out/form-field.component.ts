@@ -1,17 +1,18 @@
 import { Component, Input } from '@angular/core';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
+import { LeftAfterPressDirective } from '../../shared/left-after-press.directive';
 
 /** Label, input and what is wrong with it. A password can be shown; a new one says how long it has to be. */
 @Component({
   selector: 'app-form-field',
-  imports: [ReactiveFormsModule],
+  imports: [LeftAfterPressDirective, ReactiveFormsModule],
   template: `
     <div class="flex items-center justify-between gap-3">
       <label [for]="name" class="font-medium">{{ label }}</label>
       <ng-content />
     </div>
     <div class="relative mt-1.5">
-      <input [id]="name" [name]="name" [type]="shown ? 'text' : type" [formControl]="control" [autocomplete]="autocomplete"
+      <input appLeftAfterPress [id]="name" [name]="name" [type]="shown ? 'text' : type" [formControl]="control" [autocomplete]="autocomplete"
         autocapitalize="{{ type === 'text' ? 'words' : 'none' }}" spellcheck="false"
         [attr.aria-invalid]="wrong" [attr.aria-describedby]="note ? name + '-note' : null"
         class="h-[50px] w-full rounded-field border border-field-edge bg-soft px-4 focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-brand aria-[invalid=true]:border-2 aria-[invalid=true]:border-err"

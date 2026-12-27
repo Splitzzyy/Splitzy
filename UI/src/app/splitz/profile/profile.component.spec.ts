@@ -102,6 +102,21 @@ describe('profile page', () => {
     });
   }
 
+  it('says what is wrong with a field once the press that left it has ended, in all three forms', async () => {
+    await open();
+    press('Change password');
+    for (const [id, problem] of [['name', 'Enter a name of at most 100 characters'], ['currentPassword', 'Enter your current password'], ['confirmation', 'Enter your password']]) {
+      if (id === 'confirmation') press('Delete my account');
+      const error = () => { refresh(); return page.querySelector(`#${id}-error`)!.textContent!.trim(); };
+      type(id, '');
+      document.body.dispatchEvent(new Event('mousedown', { bubbles: true }));
+      field(id).dispatchEvent(new Event('blur'));
+      expect(error()).withContext(`${id}, during the press`).toBe('');
+      document.body.dispatchEvent(new Event('mouseup', { bubbles: true }));
+      expect(error()).withContext(id).toBe(problem);
+    }
+  });
+
   it('offers to try again when loading fails, without the whole-page error', async () => {
     await open(null);
     refuse(`${USER}/me`, {}, 500);
