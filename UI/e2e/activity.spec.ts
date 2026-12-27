@@ -1,0 +1,74 @@
+import { createGroup, expectBalances, newExpense, openGroup, save, section } from './app';
+import { expect, expectAccessible, test } from './fixtures';
+
+test('an expense opened from Activity is edited and deleted, and the balances follow', async ({ person }) => {
+  const [anna, ben] = await Promise.all([person('Anna'), person('Ben')]);
+  const { page } = anna;
+  await createGroup(page, 'Goa trip', [ben.email]);
+  await save(page, await newExpense(page, 'Dinner', '800'));
+  await expectBalances('Goa trip', [[anna, 400], [ben, -400]]); // 800 / 2
+
+  await page.goto('/recent-activity');
+  const row = page.getByRole('main').getByRole('button', { name: /Dinner/ });
+  await expect(row).toBeVisible();
+  await expectAccessible(page);
+  await row.click();
+  // A panel next to the list on a wide screen, a dialog on a small one
+  const details = page.getByRole('region', { name: 'Expense' }).or(page.getByRole('dialog', { name: 'Expense', exact: true }));
+  await expect(details).toContainText('₹800.00');
+  await expectAccessible(page);
+
+  await details.getByRole('button', { name: 'Edit expense' }).click();
+  const form = page.getByRole('dialog', { name: 'Edit expense' });
+  await expect(form.getByLabel('Amount', { exact: true })).toHaveValue('800');
+  await form.getByLabel('Amount', { exact: true }).fill('1000.50');
+  await form.getByRole('button', { name: 'By amount' }).click();
+  await form.getByLabel('You share').fill('700.25');
+  await form.getByLabel('Ben share').fill('300.25');
+  await expectAccessible(page);
+  await form.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Expense saved')).toBeVisible();
+  await expect(details).toContainText('₹1,000.50');
+  await expectBalances('Goa trip', [[anna, 300.25], [ben, -300.25]]); // 1000.50 - 700.25
+
+  await page.goto('/recent-activity');
+  await page.getByRole('main').getByRole('button', { name: /You edited "Dinner"/ }).click();
+  await details.getByRole('button', { name: 'Delete' }).click();
+  await expect(details).toContainText('Delete this expense?');
+  await expectAccessible(page);
+  await details.getByRole('button', { name: 'Delete expense' }).click();
+  await expect(page.getByText('Expense deleted')).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await expectBalances('Goa trip', [[anna, 0], [ben, 0]]);
+});
+
+test('an expense is opened from Home, then edited and deleted on the group page', async ({ person }) => {
+  const [anna, ben] = await Promise.all([person('Anna'), person('Ben')]);
+  const { page } = anna;
+  await createGroup(page, 'Flat 302', [ben.email]);
+  await save(page, await newExpense(page, 'Curtains', '1200'));
+  const details = page.getByRole('dialog', { name: 'Expense', exact: true });
+
+  await page.goto('/dashboard');
+  await page.getByRole('region', { name: 'Latest activity' }).getByRole('button', { name: /Curtains/ }).click();
+  await expect(details).toContainText('₹1,200.00');
+  await expectAccessible(page);
+
+  await openGroup(page, 'Flat 302');
+  await (await section(page, 'Expenses')).getByRole('button', { name: /Curtains/ }).click();
+  await expect(details).toContainText('₹1,200.00');
+  await expectAccessible(page);
+  await details.getByRole('button', { name: 'Edit expense' }).click();
+  const form = page.getByRole('dialog', { name: 'Edit expense' });
+  await form.getByLabel('Amount', { exact: true }).fill('1500');
+  await form.getByRole('button', { name: 'Save changes' }).click();
+  await expect(details).toContainText('₹1,500.00');
+  await expectBalances('Flat 302', [[anna, 750], [ben, -750]]); // 1500 / 2
+
+  await openGroup(page, 'Flat 302');
+  await (await section(page, 'Expenses')).getByRole('button', { name: /Curtains/ }).click();
+  await details.getByRole('button', { name: 'Delete' }).click();
+  await details.getByRole('button', { name: 'Delete expense' }).click();
+  await expect(page.getByRole('heading', { name: 'Ready for the first expense' })).toBeVisible();
+  await expectBalances('Flat 302', [[anna, 0], [ben, 0]]);
+});

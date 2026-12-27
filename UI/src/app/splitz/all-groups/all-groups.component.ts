@@ -1,82 +1,44 @@
-import { Component, OnInit } from '@angular/core';
-import { CommonModule, CurrencyPipe } from '@angular/common';
-import { RouterModule } from '@angular/router';
-import { finalize } from 'rxjs';
-import { SplitzService } from '../services/splitz.service';
-import { LoaderComponent } from '../loader/loader.component';
-import { GroupModalComponent } from '../../splitz/dashboard/group-modal/group-modal.component';
-import { apiErrorMessage } from '../utils/api-error.util';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { groupBalance, groupLook } from '../../shared/group-look';
+import { IconComponent } from '../../shared/icon.component';
+import { StartWithGroupComponent } from '../../shared/start-with-group.component';
+import { GroupModalComponent } from '../dashboard/group-modal/group-modal.component';
+import { DashboardStore } from '../services/dashboard.store';
 
-export interface Group {
-  groupId: number;
-  groupName: number;
-  netBalance: number;
-}
+const FILTERS = ['All', 'To settle', 'Settled'] as const;
 
 @Component({
   selector: 'app-all-groups',
-  imports: [
-    CommonModule,
-    RouterModule,
-    CurrencyPipe,
-    LoaderComponent,
-    GroupModalComponent,
-  ],
-  templateUrl: './all-groups.component.html',
-  styleUrl: './all-groups.component.css'
+  imports: [GroupModalComponent, IconComponent, RouterLink, StartWithGroupComponent],
+  templateUrl: './all-groups.component.html'
 })
 export class AllGroupsComponent implements OnInit {
-  public groups: Group[] = [];
-  public userId: number | null = null;
-  public showLoader: boolean = true;
-  public showGroupModal: boolean = false;
-  public savingGroup: boolean = false;
+  readonly store = inject(DashboardStore);
+  readonly filters = FILTERS;
+  readonly filter = signal<typeof FILTERS[number]>('All');
+  readonly query = signal('');
+  readonly creating = signal(false);
 
-
-  constructor(
-    private splitzService: SplitzService
-  ) { }
+  /** Null until they are loaded */
+  readonly groups = computed(() => this.store.data() && (this.store.data()!.groupWiseSummary ?? []).map(group => ({
+    ...group,
+    look: groupLook(group.groupName),
+    ...groupBalance(group.netBalance)
+  })));
+  /** All cards stay in the page and the others are hidden: with 200 groups building them again takes a second on a slow phone. */
+  readonly found = computed(() => {
+    const [filter, query] = [this.filter(), this.query().trim().toLowerCase()];
+    return new Set(this.groups()?.filter(group =>
+      (filter === 'All' || (filter === 'Settled') === !group.netBalance) && group.groupName.toLowerCase().includes(query)));
+  });
 
   ngOnInit(): void {
-    this.loadAllGroups();
+    this.store.load();
   }
 
-  loadAllGroups(): void {
-    this.splitzService.onFetchDashboardData().subscribe({
-      next: data => {
-        this.groups = data.groupWiseSummary;
-        this.userId = data.userId;
-        this.showLoader = false;
-      }
-    });
-  }
-
-  getGroupStatus(balance: number): string {
-    if (balance > 0) return 'You are owed';
-    if (balance < 0) return 'You owe';
-    return 'Settled up';
-  }
-
-  openCreateGroupModal(): void {
-    this.showGroupModal = true;
-  }
-
-  closeGroupModal(): void {
-    this.showGroupModal = false;
-  }
-
-  onGroupSaved(group: any): void {
-    this.savingGroup = true;
-    this.splitzService.onCreateGroup(group).pipe(finalize(() => this.savingGroup = false)).subscribe({
-      next: (response: any) => {
-        this.closeGroupModal();
-        this.loadAllGroups();
-        this.splitzService.show('Group created successfully!', 'success');
-      },
-      error: (error: any) => {
-        console.error('Error creating group:', error);
-        this.splitzService.show(apiErrorMessage(error, 'Failed to create group. Please try again.'), 'error');
-      }
-    });
+  clear(): void {
+    this.filter.set('All');
+    this.query.set('');
   }
 }

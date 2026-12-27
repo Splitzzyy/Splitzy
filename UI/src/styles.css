@@ -1,6 +1,181 @@
 /* You can add global styles to this file, and also import other style files */
-@import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap');
 @import "tailwindcss";
+/* A class that is only named in the documentation is not used */
+@source not "../docs";
+
+/* Inter 4.001 (public/fonts/OFL.txt): Latin with accents, punctuation, arrows and ₹. Other scripts use a font of the device. */
+@font-face {
+  font-family: "Inter";
+  src: url("/fonts/inter.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+/* Colors of the design: bg-card, text-owe, border-line, ... Described in UI/docs/ui-parts.md */
+:root {
+  --bg: #F7FAF8;
+  --card: #FFFFFF;
+  --soft: #EFF5EF;
+  --ink: #172119;
+  --mute: #4B564D;
+  --line: #DDE4DD;
+  --edge: #C0C9C0;
+  --field-edge: #707970;
+  --brand: #006B58;
+  --on-brand: #FFFFFF;
+  --tint: #D0E8D7;
+  --on-tint: #0B2014;
+  --hero: #006B58;
+  --on-hero: #FFFFFF;
+  --on-hero-2: #A4F4C5;
+  --get: #225F3A;
+  --get-bg: #C6EFD3;
+  --owe: #8F302B;
+  --owe-bg: #FFDAD6;
+  --err: #BA1A1A;
+  --on-err: #FFFFFF;
+  --err-bg: #FFDAD6;
+  --track: #E3EAE3;
+  --segment: #FFFFFF;
+  --bar: #6FA99B;
+  --scrim: rgba(8,24,18,.5);
+  --food: #9A3560;
+  --food-bg: #FFDFEA;
+  --travel: #68548E;
+  --travel-bg: #EBDDFF;
+  --transport: #2F5C96;
+  --transport-bg: #DCE8FB;
+  --utilities: #705800;
+  --utilities-bg: #F8EBBE;
+  --housing: #1F6470;
+  --housing-bg: #D6EEF2;
+  --on-avatar: #0B2014;
+  --avatar-0: #D0E8D7;
+  --avatar-1: #FFE2CF;
+  --avatar-2: #D5E6FA;
+  --avatar-3: #FBDDEB;
+  --avatar-4: #EBDDFF;
+  /* Height of the bottom bar below 1024px */
+  --bottom-bar: calc(63px + max(14px, env(safe-area-inset-bottom)));
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0B1415;
+    --card: #191F1A;
+    --soft: #111917;
+    --ink: #DEE5DC;
+    --mute: #C0C9C0;
+    --line: #323832;
+    --edge: #4C564D;
+    --field-edge: #899389;
+    --brand: #88D7AA;
+    --on-brand: #003922;
+    --tint: #354B3E;
+    --on-tint: #D0E8D7;
+    --hero: #005233;
+    --get: #A6F0BD;
+    --get-bg: #214D38;
+    --owe: #FFB4AB;
+    --owe-bg: #5B292B;
+    --err: #FFB4AB;
+    --on-err: #410002;
+    --err-bg: #5B292B;
+    --track: #272D28;
+    --segment: #4A6354;
+    --bar: #4F8268;
+    --scrim: rgba(0,0,0,.66);
+    --food: #FFA9C6;
+    --food-bg: #4A2234;
+    --travel: #D2BCF4;
+    --travel-bg: #503C69;
+    --transport: #A9C8F5;
+    --transport-bg: #22344F;
+    --utilities: #EBD27A;
+    --utilities-bg: #40350F;
+    --housing: #8FD6E2;
+    --housing-bg: #1C3E45;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-soft: var(--soft);
+  --color-ink: var(--ink);
+  --color-mute: var(--mute);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-field-edge: var(--field-edge);
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
+  --color-tint: var(--tint);
+  --color-on-tint: var(--on-tint);
+  --color-hero: var(--hero);
+  --color-on-hero: var(--on-hero);
+  --color-on-hero-2: var(--on-hero-2);
+  --color-get: var(--get);
+  --color-get-bg: var(--get-bg);
+  --color-owe: var(--owe);
+  --color-owe-bg: var(--owe-bg);
+  --color-err: var(--err);
+  --color-on-err: var(--on-err);
+  --color-err-bg: var(--err-bg);
+  --color-track: var(--track);
+  --color-segment: var(--segment);
+  --color-bar: var(--bar);
+  --color-scrim: var(--scrim);
+  --color-food: var(--food);
+  --color-food-bg: var(--food-bg);
+  --color-travel: var(--travel);
+  --color-travel-bg: var(--travel-bg);
+  --color-transport: var(--transport);
+  --color-transport-bg: var(--transport-bg);
+  --color-utilities: var(--utilities);
+  --color-utilities-bg: var(--utilities-bg);
+  --color-housing: var(--housing);
+  --color-housing-bg: var(--housing-bg);
+  --color-on-avatar: var(--on-avatar);
+  --color-avatar-0: var(--avatar-0);
+  --color-avatar-1: var(--avatar-1);
+  --color-avatar-2: var(--avatar-2);
+  --color-avatar-3: var(--avatar-3);
+  --color-avatar-4: var(--avatar-4);
+  --radius-field: 14px;
+  --radius-card: 26px;
+  --radius-dialog: 32px;
+}
+
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 50px;
+    padding: 4px 20px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: center;
+    cursor: pointer;
+  }
+  .btn:hover { filter: brightness(.94); }
+  .btn:focus-visible { outline: 3px solid var(--brand); outline-offset: 3px; }
+  .btn-main { background: var(--brand); color: var(--on-brand); }
+  .btn-outline { background: var(--card); color: var(--ink); border-color: var(--edge); }
+  .btn-soft { background: var(--tint); color: var(--on-tint); }
+  .btn-text { padding-inline: 0; color: var(--brand); }
+  .btn-danger { background: var(--err); color: var(--on-err); }
+  .btn-sm { min-height: 44px; }
+  .btn-sm:not(.btn-text) { padding-inline: 14px; }
+  .btn:disabled { color: var(--mute); filter: none; cursor: not-allowed; }
+  .btn:disabled:not(.btn-text) { background: var(--track); border-color: transparent; }
+  .btn[aria-busy="true"] { cursor: progress; }
+}
+
 * {
   -webkit-user-select: none;
   user-select: none;

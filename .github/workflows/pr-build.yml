@@ -107,10 +107,16 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: '20'
+          cache: npm
+          cache-dependency-path: UI/package-lock.json
 
       - name: Install dependencies
         working-directory: UI
-        run: npm install
+        run: npm ci
+
+      - name: Test
+        working-directory: UI
+        run: npm test -- --watch=false --browsers=ChromeHeadless
 
       # environment.prod.ts is empty in git (deploys write it from the FRONTEND_ENV secret),
       # so a build check uses the default environment instead
@@ -122,6 +128,64 @@ jobs:
         working-directory: UI
         run: npm run build
 
+  e2e:
+    name: End-to-end tests
+    needs: detect-changes
+    if: needs.detect-changes.outputs.ui == 'true' || needs.detect-changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    # A throwaway database, so the password is no secret
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 15
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: UI/package-lock.json
+
+      - name: Install dependencies
+        working-directory: UI
+        run: npm ci
+
+      - name: Install browsers
+        working-directory: UI
+        run: npx playwright install --with-deps chromium-headless-shell firefox webkit
+
+      # Builds the web app for a local API (never the live site), starts both and stops them again
+      - name: Test
+        working-directory: UI
+        env:
+          SPLITZY_TEST_POSTGRES: Host=localhost;Username=postgres;Password=test
+        run: npm run e2e
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-report
+          path: |
+            UI/playwright-report
+            UI/test-results/api.log
+          retention-days: 7
+
   pr-validation:
     name: PR Build Validation
     runs-on: ubuntu-latest
@@ -130,6 +194,7 @@ jobs:
       - detect-changes
       - backend-build
       - ui-build
+      - e2e
     if: always()
 
     steps:

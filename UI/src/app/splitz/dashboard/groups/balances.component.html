@@ -1,0 +1,54 @@
+@if (settled()) {
+<p class="py-3.5 text-mute">Nobody owes anything in this group.</p>
+} @else if (overview().debts) {
+<p class="mb-2.5 text-mute lg:hidden">The fewest payments that settle everyone.</p>
+<ul class="flex flex-col gap-3">
+  @for (line of lines(); track line.debt.fromUserId + ' ' + line.debt.toUserId) {
+  @let debt = line.debt;
+  @let id = 'debt-' + debt.fromUserId + '-' + debt.toUserId;
+  <li class="flex flex-col gap-3 rounded-card border border-line bg-card p-4">
+    <div [id]="id" class="flex items-center gap-3 font-semibold">
+      @if (line.kind === 'owe') {
+      <app-avatar [name]="debt.toName" [userId]="debt.toUserId" [size]="36" />
+      } @else {
+      <app-avatar [name]="debt.fromName" [userId]="debt.fromUserId" [size]="36" />
+      }
+      <span class="flex min-w-0 flex-1 flex-wrap justify-between gap-x-3">
+        <span class="wrap-anywhere">{{ line.kind === 'owe' ? 'You pay' : debt.fromName + ' pays' }} {{ line.kind === 'get' ? 'you' : debt.toName }}</span>
+        <span class="tabular-nums" [class]="line.kind === 'owe' ? 'text-owe' : line.kind === 'get' ? 'text-get' : ''">{{ debt.amount | money }}</span>
+      </span>
+    </div>
+    @switch (line.kind) {
+    @case ('owe') {
+    <button type="button" class="btn btn-main btn-sm" [attr.aria-describedby]="id" (click)="pay.emit(debt)"><app-icon name="hand-coins" [size]="18" />Settle up</button>
+    }
+    @case ('get') {
+    @let state = reminders()[debt.fromUserId];
+    <div class="grid grid-cols-2 gap-2.5">
+      <button type="button" class="btn btn-soft btn-sm" [attr.aria-describedby]="id" [disabled]="state === 'sent'" [attr.aria-busy]="state === 'sending'"
+        (click)="remind(debt)">@if (!state) {<app-icon name="bell" [size]="17" />}{{ state === 'sent' ? 'Reminded' : state ? 'Sending' : 'Remind' }}</button>
+      <button type="button" class="btn btn-outline btn-sm" [attr.aria-describedby]="id" (click)="pay.emit(debt)"><app-icon name="check" [size]="18" [stroke]="2.2" />Got paid</button>
+    </div>
+    }
+    @default {
+    <button type="button" class="btn btn-outline btn-sm" [attr.aria-describedby]="id" (click)="pay.emit(debt)"><app-icon name="check" [size]="18" [stroke]="2.2" />Record payment</button>
+    }
+    }
+  </li>
+  }
+</ul>
+} @else {
+<ul class="rounded-card border border-line bg-card px-4 py-1">
+  @for (person of overview().userSummaries; track person.userId) {
+  @let mine = person.userId === me();
+  <li class="flex min-h-[60px] items-center gap-3 border-b border-line py-2 font-semibold last:border-b-0">
+    <app-avatar [name]="person.name" [userId]="person.userId" [size]="36" />
+    <span class="min-w-0 flex-1 wrap-anywhere">{{ mine ? 'You' : person.name }}</span>
+    <span class="flex-none text-right tabular-nums" [class]="!person.balance ? 'text-mute' : !mine ? '' : person.balance < 0 ? 'text-owe' : 'text-get'">
+      @if (person.balance) {<span class="block text-xs font-normal text-mute">{{ person.balance < 0 ? (mine ? 'You owe' : 'Owes') : (mine ? 'You get' : 'Gets') }}</span>{{ (person.balance < 0 ? -person.balance : person.balance) | money }}} @else {Settled}
+    </span>
+  </li>
+  }
+</ul>
+<button type="button" class="btn btn-main mt-3 w-full" (click)="pay.emit(null)"><app-icon name="hand-coins" [size]="18" />Settle up</button>
+}

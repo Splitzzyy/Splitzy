@@ -1,105 +1,57 @@
-<div class="max-w-4xl mx-auto p-4 lg:p-6 mb-20 lg:mb-0 min-h-[85vh] lg:min-h-screen transition-colors">
-  
-  @if (showLoader) {
-    <app-loader></app-loader>
+<div class="flex flex-col gap-4 px-5 pt-5 pb-7 text-[15px] text-ink lg:px-[clamp(20px,2.4vw,48px)] lg:pt-8">
+  <h1 tabindex="-1" class="w-fit text-[28px] leading-tight font-bold tracking-[-.03em] outline-none lg:text-[30px]">Activity</h1>
+
+  @if (failed()) {
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <p role="alert">Couldn't load activity</p>
+    <button type="button" class="btn btn-outline btn-sm" (click)="failed.set(false); again.next()"><app-icon name="refresh-cw" [size]="18" />Try again</button>
+  </div>
   }
 
-  @if (!showLoader) {
-    <div class="relative overflow-hidden backdrop-blur-xl bg-white/95 dark:bg-zinc-800/95 border border-zinc-200/50 dark:border-zinc-700/50 shadow-lg rounded-3xl p-6 md:p-8 mb-8">
-      <div class="absolute inset-0 overflow-hidden pointer-events-none">
-        <div class="absolute -top-20 -right-20 w-64 h-64 bg-gradient-to-br from-emerald-400/10 to-teal-400/10 dark:from-emerald-500/10 dark:to-teal-500/10 rounded-full blur-3xl animate-pulse"></div>
+  @if (rows()?.length === 0 && !open()) {
+  <h2 class="text-lg font-bold tracking-[-.03em]">Nothing here yet</h2>
+  <p class="text-mute">Expenses and payments from all your groups show up here.</p>
+  @if (frame) {
+  <button type="button" class="btn btn-main lg:self-start" (click)="frame.addExpense()"><app-icon name="plus" [size]="18" />Add an expense</button>
+  }
+  } @else {
+  <div class="grid items-start gap-7" [class]="open() || !rows() ? 'xl:grid-cols-2' : ''">
+    @if (rows()) {
+    <div class="flex min-w-0 flex-col gap-3.5">
+      <div role="group" aria-label="Show" class="flex flex-wrap gap-2">
+        @for (option of filters; track option.name) {
+        <button type="button" class="btn btn-sm" [class]="filter() === option ? 'btn-main' : 'btn-outline'" [attr.aria-pressed]="filter() === option"
+          (click)="choose(option)">{{ option.name }}</button>
+        }
       </div>
-
-      <div class="relative">
-        <h1 class="text-2xl sm:text-3xl font-black text-zinc-900 dark:text-white tracking-tight m-0 mb-1">Recent Activity</h1>
-        <p class="text-sm sm:text-base font-medium text-zinc-500 dark:text-zinc-400 m-0">Track all expenses and settlements across your groups</p>
-      </div>
-    </div>
-
-    <div class="flex flex-col gap-4">
-      @for (activity of activityData; track trackByIndex($index, activity)) {
-        <div class="group relative backdrop-blur-xl bg-white/90 dark:bg-zinc-800/90 rounded-3xl shadow-md border border-zinc-200/50 dark:border-zinc-700/50 overflow-hidden hover:shadow-xl transition-all duration-300 hover:-translate-y-1 p-4 sm:p-5 cursor-pointer">
-          
-          <div class="absolute inset-0 bg-gradient-to-br from-emerald-500/5 to-teal-500/10 dark:from-emerald-500/10 dark:to-teal-500/20 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none"></div>
-
-          <div class="relative flex items-start sm:items-center gap-4">
-            <div class="w-12 h-12 sm:w-14 sm:h-14 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-2xl flex items-center justify-center flex-shrink-0 shadow-lg shadow-emerald-500/30 group-hover:scale-110 transition-transform duration-300">
-              <i [class]="splitzService.getExpenseIcon(activity.expenseName) + ' text-white text-lg sm:text-xl'"></i>
-            </div>
-            
-            <div class="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-              <div class="min-w-0 flex-1">
-                <p class="text-[0.9rem] sm:text-base text-zinc-900 dark:text-zinc-100 leading-relaxed m-0">
-                  <span class="font-bold">{{ activity.actor }}</span>
-                  <span class="text-zinc-500 dark:text-zinc-400 font-medium"> {{ activity.action }} {{ quote(activity) }}</span>
-                  <span class="font-bold">{{ activity.expenseName }}</span>
-                  <span class="text-zinc-500 dark:text-zinc-400 font-medium">{{ quote(activity) }} in "</span>
-                  <span class="font-bold">{{ activity.groupName }}</span>
-                  <span class="text-zinc-500 dark:text-zinc-400 font-medium">".</span>
-                </p>
-                <p class="text-xs font-semibold text-zinc-400 dark:text-zinc-500 mt-1.5 m-0">
-                  {{ formatDate(activity.createdAt) }}
-                </p>
-              </div>
-
-              <div class="flex-shrink-0">
-                <!-- For get_back impact (green) -->
-                @if (activity.impact.type === 'get_back') {
-                  <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400">
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path></svg>
-                    You get back ₹{{ activity.impact.amount | number:'1.2-2' }}
-                  </span>
-                }
-                
-                <!-- For owe impact (red) -->
-                @if (activity.impact.type === 'owe') {
-                  <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400">
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 10l7-7m0 0l7 7m-7-7v18"></path></svg>
-                    You owe ₹{{ activity.impact.amount | number:'1.2-2' }}
-                  </span>
-                }
-                
-                <!-- For info impact - check action type -->
-                @if (activity.impact.type === 'info') {
-                  <!-- Settled up -->
-                  @if (activity.action === 'settled up') {
-                    <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400">
-                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
-                      Settled ₹{{ activity.impact.amount | number:'1.2-2' }}
-                    </span>
-                  }
-                  
-                  <!-- Updated -->
-                  @if (activity.action === 'updated') {
-                    <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400">
-                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-                      Updated
-                    </span>
-                  }
-                  
-                  <!-- Deleted -->
-                  @if (activity.action === 'deleted') {
-                    <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-colors bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400">
-                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
-                      Deleted
-                    </span>
-                  }
-                }
-              </div>
-            </div>
-          </div>
-        </div>
+      @for (day of days(); track day[0]) {
+      <section class="[content-visibility:auto] [contain-intrinsic-height:auto_100px]"> <!-- not drawn while out of sight -->
+        <h2 class="px-0.5 pb-1.5 text-sm font-medium text-mute">{{ day[0] }}</h2>
+        <ul class="overflow-hidden rounded-card border border-line bg-card py-1">
+          @for (row of day[1]; track row.key) {
+          <li class="border-b border-line last:border-b-0">
+            <app-activity-row [row]="row" [current]="wide() && open() === row.expenseId" (open)="show(row.expenseId!, $event)" />
+          </li>
+          }
+        </ul>
+      </section>
+      } @empty {
+      <p class="py-2 text-mute">{{ filter().none }}</p>
       }
     </div>
-
-    @if (!showLoader && activityData.length === 0) {
-      <div class="flex justify-center items-center py-12 sm:py-24 px-4">
-        <div class="text-center backdrop-blur-xl bg-white/90 dark:bg-zinc-800/90 rounded-3xl p-8 sm:p-16 shadow-2xl border border-zinc-200/50 dark:border-zinc-700/50 max-w-lg w-full">
-          <div class="text-6xl sm:text-8xl mb-6 animate-bounce">📥</div>
-          <h3 class="text-2xl sm:text-3xl font-black text-zinc-900 dark:text-white mb-3">No recent activity</h3>
-          <p class="text-sm sm:text-base text-zinc-500 dark:text-zinc-400 mb-0 mx-auto">Start by adding an expense to a group to see activity here.</p>
-        </div>
-      </div>
+    } @else if (!failed()) {
+    <div role="status" class="flex flex-col gap-3.5">
+      <span class="sr-only">Loading activity</span>
+      <div class="h-11 w-64 rounded-full bg-track motion-safe:animate-pulse"></div>
+      @for (block of [138, 74, 138]; track $index) {
+      <div class="rounded-card bg-track motion-safe:animate-pulse" [style.height.px]="block"></div>
+      }
+    </div>
     }
+
+    @if (open(); as id) {
+    <app-expense-details [expenseId]="id" [panel]="wide()" [group]="openRow()" (close)="close()" (deleted)="onDeleted($event)" />
+    }
+  </div>
   }
 </div>

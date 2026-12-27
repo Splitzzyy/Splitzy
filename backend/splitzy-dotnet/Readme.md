@@ -96,7 +96,7 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
 - **Email verification**: password signups must verify their email before they can log in (`POST /api/Auth/verify-email` with `{ "token": "..." }`, `POST /api/Auth/resend-verification` with `{ "email": "..." }`). Both still accept the value in the query string (`GET` for `verify-email`) for older app versions; don't use that in new code, it ends up in proxy logs.
 - **Authorization**: group-scoped endpoints (expenses, settle-up, group overview/summary, add members, delete group) return `403` unless the caller is a member of the group. Payer and split users must be group members (`400` otherwise). Only the group's creator can delete it (`403` with a message otherwise); groups older than `groups.created_by_user_id` have no known creator, so any member can. `canDelete` in `GetGroupOverview` tells which applies to the caller.
 - **Concurrency**: writes that change a group's balances or members lock that group's row for the duration of the transaction, so parallel requests apply one after another.
-- **Idempotency**: write endpoints (add/update/delete expense, settle-up, create group, add members, delete group, reminders) accept an optional `Idempotency-Key` header (max 100 chars, scoped per user, kept 24 hours).
+- **Idempotency**: write endpoints (add/update/delete expense, settle-up and taking it back, create group, add members, delete group, reminders) accept an optional `Idempotency-Key` header (max 100 chars, scoped per user, kept 24 hours).
   - The first request with a key runs; repeats with the same key and payload get the stored response with `Idempotent-Replayed: true` instead of running again.
   - A repeat that arrives while the first is still running waits for it (up to 10 s, then `409`).
   - Reusing a key for a different request returns `422`.
@@ -164,7 +164,7 @@ Refusals are `{ "success": false, "message": "..." }`, also for an invalid body.
  ```
 
 - **POST** `/api/Group/AddUsersToGroup/{groupId}` – `{ "userEmails": ["..."] }`. Unknown emails are invited as placeholders and listed in `invitedEmails`.
-- **GET** `/api/Group/GetGroupOverview/{groupId}` – expenses, balances, settlements and members.
+- **GET** `/api/Group/GetGroupOverview/{groupId}` – expenses, balances, settlements and members. `debts` lists the transfers that settle the group (`fromUserId` pays `toUserId`), the same as on the dashboard and independent of paging; an expense's `yourShare` is the caller's split, 0 when they aren't part of it.
 - **DELETE** `/api/Group/DeleteGroup/{groupId}` – only when all balances are settled.
 
 Invite links, joining and leaving (#236). Refusals are `{ "success": false, "code", "message" }`; a token that isn't 22 base64url characters gets a plain validation 400.
@@ -199,7 +199,12 @@ An expense that includes someone who left can't be changed or deleted until they
   Split amounts must add up to `amount`.
 - **PUT** `/api/Expense/UpdateExpense` – same body plus `expenseId`; `groupId` must be the expense's group.
 - **DELETE** `/api/Expense/DeleteExpense/{expenseId}`
-- **POST** `/api/Settleup/settle-up` – `{ "groupId": 1, "paidByUserId": 1, "paidToUserId": 2, "amount": 600 }`
+- **POST** `/api/Settleup/settle-up` – `{ "groupId": 1, "paidByUserId": 1, "paidToUserId": 2, "amount": 600 }` → `{ success, message, amount, settlementId }`
+- **DELETE** `/api/Settleup/{settlementId}` – takes a payment back: both balances are as if it was never recorded. Any member can; `404` once it is gone, `400` while the payer or receiver isn't in the group.
+
+### Activity
+
+- **GET** `/api/Dashboard/recent?limit=10` – newest first, `limit` 1 to 50 (default 10). Payments (`action: "settleup"`) carry `settlementId` and `paidToName`; rows with an expense carry `expenseId`, `category` and `yourShare`.
 
 ### Notifications
 

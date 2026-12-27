@@ -1,33 +1,19 @@
-import { Component, OnInit } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { Component, inject } from '@angular/core';
+import { IconComponent } from '../../shared/icon.component';
+import { MessagePageComponent } from '../../shared/message-page.component';
 import { ApiAvailabilityService } from '../services/api-availability.service';
 
+/** Instead of a page that can't load its data, see FILLS_PAGE. */
 @Component({
   selector: 'app-service-unavailable',
-  imports: [CommonModule],
-  templateUrl: './service-unavailable.component.html',
-  styleUrl: './service-unavailable.component.css',
-  standalone: true
+  imports: [IconComponent, MessagePageComponent],
+  templateUrl: './service-unavailable.component.html'
 })
-export class ServiceUnavailableComponent implements OnInit {
-  statusCode: number = 503;
-  errorMessage: string = 'The service is temporarily unavailable. Please try again later.';
-  statusMessage: string = 'Connecting...';
+export class ServiceUnavailableComponent {
+  private readonly apiAvailabilityService = inject(ApiAvailabilityService);
 
-  constructor(private apiAvailabilityService: ApiAvailabilityService) {}
-
-  ngOnInit(): void {
-    // Listen for error details if available
-    this.apiAvailabilityService.getApiStatus().subscribe(status => {
-      if (!status.isAvailable && status.error) {
-        this.errorMessage = status.error;
-      }
-    });
-  }
-
+  /** The page is built again at the same address, and loads its data. No reload of the browser: offline that would leave the app. */
   retry(): void {
-    // Reset API availability and reload the page
     this.apiAvailabilityService.setApiAvailable();
-    window.location.reload();
   }
 }

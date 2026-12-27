@@ -1,0 +1,77 @@
+import { AfterViewInit, booleanAttribute, Component, ElementRef, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild } from '@angular/core';
+import { IconComponent } from './icon.component';
+
+let count = 0;
+
+/**
+ * A modal form or details: a card from 1024px, full screen below. It is open as long as it exists, so show it with @if
+ * and remove it on (closed). Usage: UI/docs/ui-parts.md
+ */
+@Component({
+  selector: 'app-dialog',
+  imports: [IconComponent],
+  // closedby: Chrome lets a second Escape or Back close a dialog even when (cancel) is prevented
+  template: `
+    <dialog #dialog [attr.aria-labelledby]="titleId" [attr.closedby]="busy ? 'none' : 'any'" [style.--dialog-width]="maxWidth"
+      (cancel)="onCancel($event)" (close)="closed.emit()"
+      class="flex-col overflow-hidden p-0 text-[15px] text-ink scheme-light-dark backdrop:bg-scrim open:flex"
+      [class]="small ? 'm-auto h-fit max-h-[calc(100dvh-32px)] w-[calc(100%-32px)] max-w-[420px] rounded-[28px] bg-card'
+        : 'm-0 h-dvh max-h-none w-full max-w-none bg-bg lg:m-auto lg:h-fit lg:max-h-[calc(100dvh-40px)] lg:w-[calc(100%-40px)] lg:max-w-(--dialog-width) lg:rounded-dialog'">
+      <header class="flex flex-none gap-2" [class]="small ? 'px-6 pt-6' : 'px-5 pt-[max(16px,env(safe-area-inset-top))]'">
+        @if (!small) {
+          <button type="button" aria-label="Close" (click)="close()" [disabled]="busy"
+            class="btn btn-text btn-sm -ml-3 w-11 flex-none self-start text-ink"><app-icon name="x" [stroke]="2.2" /></button>
+        }
+        <h2 [id]="titleId" class="min-w-0 text-xl font-bold tracking-[-.03em] wrap-anywhere" [class.py-2]="!small">{{ title }}</h2>
+      </header>
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain" [class]="small ? 'px-6 pt-2 pb-5' : 'px-5 pt-4 pb-5'"><ng-content /></div>
+      <footer class="flex-none empty:hidden" [class]="small ? 'px-6 pb-6' : 'border-t border-line bg-card px-5 pt-4 pb-[max(20px,env(safe-area-inset-bottom))]'"><ng-content select="[footer]" /></footer>
+    </dialog>`
+})
+export class DialogComponent implements AfterViewInit, OnChanges, OnDestroy {
+  @Input({ required: true }) title!: string;
+  /** While saving: Escape, Back, the backdrop and the close button do nothing. */
+  @Input() busy = false;
+  /** From 1024px, as a CSS length */
+  @Input() maxWidth = '460px';
+  /** A question: a box in the middle at every width, without a close button, so its buttons need the safe answer */
+  @Input({ transform: booleanAttribute }) small = false;
+  /** The person closed it. Not sent when the parent removes the dialog itself. */
+  @Output() closed = new EventEmitter<void>();
+
+  @ViewChild('dialog', { static: true }) private dialog!: ElementRef<HTMLDialogElement>;
+  readonly titleId = `dialog-title-${++count}`;
+  private opener: Element | null = null;
+  private lastFocus: Element | null = null;
+
+  ngAfterViewInit(): void {
+    this.opener = document.activeElement;
+    this.dialog.nativeElement.showModal();
+  }
+
+  ngOnChanges({ busy }: SimpleChanges): void {
+    if (!busy || busy.firstChange) return;
+    // A button that is disabled while saving loses the focus; give it back once it is enabled again
+    if (this.busy) this.lastFocus = document.activeElement;
+    else queueMicrotask(() => this.focusIfLost(this.lastFocus));
+  }
+
+  /** Removed by the parent, e.g. after saving: only close() lets the browser give the focus back */
+  ngOnDestroy(): void {
+    this.focusIfLost(this.opener);
+  }
+
+  /** Escape. A method, because Angular prevents the event when a listener's expression is false. */
+  onCancel(event: Event): void {
+    if (this.busy) event.preventDefault();
+  }
+
+  close(): void {
+    if (!this.busy) this.dialog.nativeElement.close();
+  }
+
+  private focusIfLost(element: Element | null): void {
+    // Nowhere, or on the dialog itself after a click on an empty spot
+    if ([document.body, this.dialog.nativeElement].includes(document.activeElement as HTMLElement)) (element as HTMLElement | null)?.focus();
+  }
+}

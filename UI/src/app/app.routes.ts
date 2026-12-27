@@ -1,13 +1,20 @@
-import { Routes, RedirectCommand } from '@angular/router';
-import { inject } from '@angular/core';
+import { ActivatedRouteSnapshot, BaseRouteReuseStrategy, Routes, RedirectCommand } from '@angular/router';
+import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
+import { HomePageComponent } from './splitz/home-page/home-page.component';
+
+/** Going from one group to another opens a new page, so nothing of the first one stays or arrives late. */
+@Injectable()
+export class PageReuseStrategy extends BaseRouteReuseStrategy {
+    override shouldReuseRoute(next: ActivatedRouteSnapshot, current: ActivatedRouteSnapshot): boolean {
+        return super.shouldReuseRoute(next, current) && next.params['groupId'] === current.params['groupId'];
+    }
+}
 
 export const routes: Routes = [
     {
         path: 'welcome',
-        loadComponent: () => 
-            import('./splitz/home-page/home-page.component')
-                .then(m => m.HomePageComponent)
+        component: HomePageComponent // in the first download: loaded later, a new visitor waits one more request for it
     },
     {
         path: 'login',

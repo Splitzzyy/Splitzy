@@ -9,7 +9,9 @@ import { routes } from './app.routes';
 import { authInterceptor } from './interceptors/auth.interceptor';
 import { GroupsComponent } from './splitz/dashboard/groups/groups.component';
 import { SplitzService } from './splitz/services/splitz.service';
+import { GoogleScript } from './splitz/signed-out/google-sign-in.component';
 import { savePendingInvite } from './splitz/utils/pending-invite.util';
+import { until } from './testing/http-testing';
 import { By } from '@angular/platform-browser';
 
 // Opening or reloading an address, with the real routes
@@ -24,6 +26,7 @@ describe('routes', () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(withInterceptors([authInterceptor])), provideHttpClientTesting(), provideRouter(routes)]
     });
+    spyOn(TestBed.inject(GoogleScript), 'load').and.returnValue(new Promise(() => { })); // it never arrives
     const harness = await RouterTestingHarness.create(url);
     await harness.fixture.whenStable();
     return harness;
@@ -60,25 +63,32 @@ describe('routes', () => {
       splitz.setUserId(7);
       splitz.setToken('x');
       splitz.redirectToDashboard(); // login and Google login both end here
-      await new Promise(resolve => setTimeout(resolve, 100));
-      expect(url()).toBe(expected!);
+      await until(() => url() === expected, 2000);
     });
   }
 
-  it('says so and shows the dashboard for a group the person is not in', async () => {
-    await open('/group/7/5');
-    const show = spyOn(TestBed.inject(SplitzService), 'show');
-    TestBed.inject(HttpTestingController).expectOne(`${environment.apiBaseUrl}${environment.endpoints.GROUP}/5`)
-      .flush(null, { status: 403, statusText: 'Forbidden' });
-    await new Promise(resolve => setTimeout(resolve, 100));
-    expect(url()).toBe('/dashboard');
-    expect(show).toHaveBeenCalledOnceWith('This group no longer exists, or you are not in it.', 'error');
-  });
+  for (const [address, status] of [['/group/7/5', 403], ['/group/7/5', 404], ['/group/7/99999999999', 400], ['/group/7/x', null]] as const) {
+    it(`says so for ${address}, answered with ${status}, and leads home`, async () => {
+      const { fixture } = await open(address);
+      const http = TestBed.inject(HttpTestingController);
+      if (status) http.expectOne(r => r.url.includes(environment.endpoints.GROUP)).flush(null, { status, statusText: 'No' });
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const page = fixture.nativeElement.querySelector('app-groups') as HTMLElement;
+      expect(page.querySelector('[role=alert]')!.textContent).toBe("We can't find that groupIt was deleted, or you're no longer a member.");
+      expect(url()).toBe(address);
+      const before = history.length;
+      page.querySelector('a')!.click();
+      await until(() => url() === '/dashboard', 2000);
+      expect(history.length).withContext('Back does not lead there again').toBe(before);
+      http.expectNone(r => r.url.includes(environment.endpoints.GROUP));
+    });
+  }
 
   it('shows the group page as the signed-in person, whoever the link came from', async () => {
     const harness = await open('/group/99/5');
     const page: GroupsComponent = harness.fixture.debugElement.query(By.directive(GroupsComponent)).componentInstance;
-    expect(page.userId).toBe('7');
+    expect(page.me).toBe(7);
     TestBed.inject(HttpTestingController).expectOne(`${environment.apiBaseUrl}${environment.endpoints.GROUP}/5`);
   });
 });
