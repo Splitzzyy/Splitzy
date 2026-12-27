@@ -2,7 +2,7 @@
 const TerserPlugin = require('terser-webpack-plugin');
 
 module.exports = (config, options) => {
-  if (options.configuration !== 'production') {
+  if (!options.configuration?.split(',').includes('production')) { // also "production,e2e"
     return config;
   }
   config.mode = 'production';

@@ -1,0 +1,105 @@
+import { createGroup, expectBalances, newExpense, openGroup, openMembers, openPayment, save } from './app';
+import { expect, expectAccessible, logIn, newEmail, PASSWORD, test, verificationToken } from './fixtures';
+
+test('someone new joins by invite link in a second browser session', async ({ person, visit }) => {
+  const [anna, ben] = await Promise.all([person('Anna'), person('Ben')]);
+  await createGroup(anna.page, 'Ladakh', [ben.email]);
+  const members = await openMembers(anna.page, 'Ladakh');
+  const link = await members.getByLabel('Invite link').inputValue();
+  await expectAccessible(anna.page);
+
+  const page = await visit();
+  const email = newEmail('cara');
+  await page.goto(link);
+  await expect(page.getByRole('heading', { name: "You're invited to a group" })).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('link', { name: 'Create an account' }).click();
+  await page.getByLabel('Name').fill('Cara');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+  await page.goto(`/verify-email?token=${await verificationToken(email)}`);
+  await page.getByRole('link', { name: 'Log in' }).click();
+  await logIn(page, email);
+
+  await expect(page.getByRole('heading', { name: 'Anna invited you' })).toBeVisible();
+  await expect(page.getByText('Created by Anna · 2 members')).toBeVisible();
+  await expectAccessible(page);
+  await page.getByRole('button', { name: 'Join group' }).click();
+  await expect(page.getByRole('heading', { name: 'Ladakh', level: 1 })).toBeVisible();
+
+  await anna.page.reload();
+  await anna.page.getByRole('button', { name: '3 members' }).click();
+  await expect(anna.page.getByRole('dialog', { name: 'Ladakh' }).getByRole('listitem').filter({ hasText: email })).toContainText('Cara');
+});
+
+test('remove, leave and delete are refused with open balances and work after settling', async ({ person }) => {
+  const [anna, ben, cara] = await Promise.all([person('Anna'), person('Ben'), person('Cara')]);
+  await createGroup(anna.page, 'Kerala', [ben.email, cara.email]);
+  await openGroup(ben.page, 'Kerala'); // Ben's page is from before the expense
+  await save(anna.page, await newExpense(anna.page, 'Boat', '300'));
+
+  await test.step('the server refuses to let Ben leave', async () => {
+    const members = await openMembers(ben.page, 'Kerala');
+    await members.getByRole('button', { name: 'Leave group' }).click();
+    const question = ben.page.getByRole('dialog', { name: 'Leave Kerala?' });
+    await expectAccessible(ben.page);
+    await question.getByRole('button', { name: 'Leave group' }).click();
+    const refusal = ben.page.getByRole('dialog', { name: "You can't leave yet" });
+    await expect(refusal).toContainText('You owe ₹100.00 in this group. Settle up first.');
+    await expectAccessible(ben.page);
+    await refusal.getByRole('button', { name: 'OK' }).click();
+  });
+
+  await test.step('Cara can’t leave', async () => {
+    await openGroup(cara.page, 'Kerala');
+    const members = await openMembers(cara.page, 'Kerala');
+    await expect(members.getByRole('button', { name: 'Delete group' })).toBeHidden(); // only for the creator
+    await members.getByRole('button', { name: 'Leave group' }).click();
+    await expect(cara.page.getByRole('dialog', { name: "You can't leave yet" })).toContainText('You still owe ₹100.00 here. Settle that first.');
+  });
+
+  await test.step('Anna can’t remove Ben or delete the group', async () => {
+    await openGroup(anna.page, 'Kerala');
+    const members = await openMembers(anna.page, 'Kerala');
+    await members.getByRole('button', { name: 'Remove Ben' }).click();
+    const remove = anna.page.getByRole('dialog', { name: "Ben can't be removed yet" });
+    await expect(remove).toContainText('Ben still owes ₹100.00 here. Settle that first.');
+    await remove.getByRole('button', { name: 'OK' }).click();
+    await members.getByRole('button', { name: 'Delete group' }).click();
+    await expect(anna.page.getByRole('dialog', { name: "Kerala can't be deleted yet" })).toContainText(/(Ben and Cara|Cara and Ben) still owe money\. Settle their balances first\./);
+  });
+  await expectBalances('Kerala', [[anna, 200], [ben, -100], [cara, -100]]); // 300 / 3
+
+  for (const { page } of [ben, cara]) {
+    await openGroup(page, 'Kerala');
+    const form = await openPayment(page, 'You pay Anna', 'Settle up');
+    await expect(form.getByLabel('Amount')).toHaveValue('100.00');
+    await expectAccessible(page);
+    await form.getByRole('button', { name: 'Record payment' }).click();
+    await expect(page.getByText('Payment recorded')).toBeVisible();
+  }
+  await expectBalances('Kerala', [[anna, 0], [ben, 0], [cara, 0]]);
+
+  await openGroup(cara.page, 'Kerala');
+  await (await openMembers(cara.page, 'Kerala')).getByRole('button', { name: 'Leave group' }).click();
+  await cara.page.getByRole('dialog', { name: 'Leave Kerala?' }).getByRole('button', { name: 'Leave group' }).click();
+  await expect(cara.page.getByText('You left the group')).toBeVisible();
+
+  await openGroup(anna.page, 'Kerala');
+  const members = await openMembers(anna.page, 'Kerala');
+  await expect(members.getByRole('heading', { name: '2 members' })).toBeVisible();
+  await members.getByRole('button', { name: 'Remove Ben' }).click();
+  await anna.page.getByRole('dialog', { name: 'Remove Ben?' }).getByRole('button', { name: 'Remove' }).click();
+  await expect(anna.page.getByText('Member removed')).toBeVisible();
+  await expect(members.getByRole('heading', { name: '1 member' })).toBeVisible();
+  await members.getByRole('button', { name: 'Delete group' }).click();
+  await anna.page.getByRole('dialog', { name: 'Delete Kerala?' }).getByRole('button', { name: 'Delete group' }).click();
+  await expect(anna.page.getByText('Group deleted')).toBeVisible();
+
+  for (const { page } of [anna, ben, cara]) {
+    await page.goto('/all-groups');
+    await expect(page.getByRole('heading', { name: 'Start with a group' })).toBeVisible();
+  }
+});
