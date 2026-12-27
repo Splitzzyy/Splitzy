@@ -1,7 +1,6 @@
 import { of } from 'rxjs';
 import { ExpenseModalComponent } from './expense-modal.component';
 import { SplitzService } from '../../services/splitz.service';
-import { OcrService } from '../../services/ocr.service';
 import { toPaise } from '../../utils/split-amounts.util';
 
 // Split logic of the expense modal, without rendering it
@@ -9,7 +8,7 @@ describe('ExpenseModalComponent splits', () => {
   let component: ExpenseModalComponent;
 
   function setUp(amount: number, memberCount: number, selected: number[]) {
-    component = new ExpenseModalComponent({ supportsMultiplePayers: () => of(true) } as unknown as SplitzService, {} as OcrService);
+    component = new ExpenseModalComponent({ supportsMultiplePayers: () => of(true) } as unknown as SplitzService);
     component.groupId = 1;
     component.addOrEdit = 'Add';
     component.members = Array.from({ length: memberCount }, (_, i) => ({ memberId: i + 1, memberName: `M${i + 1}` }));

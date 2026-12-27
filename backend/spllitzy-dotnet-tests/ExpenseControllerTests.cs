@@ -228,5 +228,61 @@ namespace spllitzy_dotnet_tests
             var result = await _controller.GetExpenseDetails(expense.ExpenseId);
             Assert.That(result, Is.TypeOf<OkObjectResult>());
         }
+
+        // ---------- #257: group, date and who added it ----------
+
+        private async Task<ExpenseDetailsResponseDto> DetailsAsync(int expenseId)
+        {
+            var body = ((OkObjectResult)await _controller.GetExpenseDetails(expenseId)).Value!;
+            return (ExpenseDetailsResponseDto)body.GetType().GetProperty("Data")!.GetValue(body)!;
+        }
+
+        [Test]
+        public async Task GetExpenseDetails_AddedBy_IsWhoEnteredIt_AlsoAfterAnEditBySomeoneElse()
+        {
+            var (group, member, _) = await SeedWithOutsiderAsync();
+            var people = _context.Users.Take(3).ToList();
+            TestHelper.SetCaller(_controller, people[2].UserId);
+            Assert.That(await _controller.AddExpense(Expense(group.GroupId, member.UserId, member.UserId, people[1].UserId)), Is.TypeOf<OkObjectResult>());
+            var expense = _context.Expenses.Single();
+
+            var added = await DetailsAsync(expense.ExpenseId);
+            TestHelper.SetCaller(_controller, people[1].UserId);
+            Assert.That(await _controller.UpdateExpense(new UpdateExpenseDto
+            {
+                ExpenseId = expense.ExpenseId, GroupId = group.GroupId, PaidByUserId = member.UserId, Name = "Changed", Amount = 50,
+                SplitDetails = [new() { UserId = member.UserId, Amount = 50 }]
+            }), Is.TypeOf<OkObjectResult>());
+            var edited = await DetailsAsync(expense.ExpenseId);
+
+            foreach (var details in new[] { added, edited })
+            {
+                Assert.That((details.AddedBy?.UserId, details.AddedBy?.UserName), Is.EqualTo(((int?)people[2].UserId, "User Three")));
+                Assert.That((details.PaidBy.UserId, details.PaidBy.UserName), Is.EqualTo((member.UserId, "User One")));
+                Assert.That((details.GroupId, details.GroupName, details.CreatedAt), Is.EqualTo((group.GroupId, "Test Group", expense.CreatedAt)));
+            }
+            Assert.That(edited.Name, Is.EqualTo("Changed"));
+        }
+
+        [Test]
+        public async Task GetExpenseDetails_WithoutALogRow_AddedByIsNull()
+        {
+            var (group, member, _) = await SeedWithOutsiderAsync();
+            var expense = await AddStoredExpenseAsync(group.GroupId, member.UserId);
+            TestHelper.SetCaller(_controller, member.UserId);
+
+            var details = await DetailsAsync(expense.ExpenseId);
+
+            Assert.That(details.AddedBy, Is.Null);
+            Assert.That((details.GroupId, details.GroupName), Is.EqualTo((group.GroupId, "Test Group")));
+        }
+
+        [Test]
+        public async Task GetExpenseDetails_UnknownId_Returns404()
+        {
+            var (_, member, _) = await SeedWithOutsiderAsync();
+            TestHelper.SetCaller(_controller, member.UserId);
+            Assert.That(await _controller.GetExpenseDetails(99999), Is.TypeOf<NotFoundObjectResult>());
+        }
     }
 }

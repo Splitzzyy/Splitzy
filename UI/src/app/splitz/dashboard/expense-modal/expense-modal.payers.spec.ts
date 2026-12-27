@@ -1,7 +1,6 @@
 import { of } from 'rxjs';
 import { ExpenseModalComponent } from './expense-modal.component';
 import { SplitzService } from '../../services/splitz.service';
-import { OcrService } from '../../services/ocr.service';
 
 // Multiple payers in the expense modal (#189), without rendering it
 describe('ExpenseModalComponent payers', () => {
@@ -13,7 +12,7 @@ describe('ExpenseModalComponent payers', () => {
       supportsMultiplePayers: () => of(multiplePayersSupported),
       show: () => {}
     } as unknown as SplitzService;
-    component = new ExpenseModalComponent(service, {} as OcrService);
+    component = new ExpenseModalComponent(service);
     component.groupId = 1;
     component.currentUserId = 1;
     component.addOrEdit = mode;

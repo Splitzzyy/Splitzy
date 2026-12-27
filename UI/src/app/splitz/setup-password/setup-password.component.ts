@@ -1,134 +1,66 @@
-import { Component, OnInit } from '@angular/core';
-import { FormBuilder, FormGroup, Validators, ReactiveFormsModule, AbstractControl, ValidationErrors } from '@angular/forms';
-
-import { LoaderComponent } from '../loader/loader.component';
+import { Component, DestroyRef, ElementRef, OnDestroy, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormGroup, ReactiveFormsModule } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { SplitzService } from '../services/splitz.service';
-import { Router, ActivatedRoute } from '@angular/router';
+import { FormFieldComponent } from '../signed-out/form-field.component';
+import { newPasswordField, refusal, showProblems } from '../signed-out/forms.util';
+import { SignedOutPageComponent } from '../signed-out/signed-out-page.component';
 
+/** /setup-password?token=..., the page of the link in the "reset your password" email. */
 @Component({
   selector: 'app-setup-password',
-  standalone: true,
-  imports: [ReactiveFormsModule, LoaderComponent],
-  templateUrl: './setup-password.component.html',
-  styleUrl: './setup-password.component.css'
+  imports: [FormFieldComponent, ReactiveFormsModule, RouterLink, SignedOutPageComponent],
+  templateUrl: './setup-password.component.html'
 })
-export class SetupPasswordComponent implements OnInit {
-  setupPasswordForm: FormGroup;
+export class SetupPasswordComponent implements OnInit, OnDestroy {
+  readonly setupPasswordForm = new FormGroup({ newPassword: newPasswordField() });
   isLoading = false;
   errorMessage = '';
   successMessage = '';
-  showLoader = false;
-  showPassword = false;
-  showConfirmPassword = false;
+  /** Only a new link helps */
+  linkRefused = false;
   resetToken = '';
 
-  constructor(
-    private fb: FormBuilder,
-    private splitzService: SplitzService,
-    private router: Router,
-    private route: ActivatedRoute
-  ) {
-    this.setupPasswordForm = this.fb.group({
-      newPassword: ['', [Validators.required, Validators.minLength(8)]],
-      confirmPassword: ['', [Validators.required, Validators.minLength(8)]]
-    }, { validators: this.passwordMatchValidator });
-  }
+  private redirectTimer?: ReturnType<typeof setTimeout>;
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly page: HTMLElement = inject(ElementRef).nativeElement;
+
+  constructor(private splitzService: SplitzService, private router: Router, private route: ActivatedRoute) { }
 
   ngOnInit(): void {
-    // Redirect if already logged in
-    if (this.splitzService.isLoggedIn()) {
-      this.splitzService.redirectToDashboard();
+    if (this.splitzService.isLoggedIn()) this.splitzService.redirectToDashboard();
+
+    this.resetToken = this.route.snapshot.queryParamMap.get('token') ?? '';
+    if (!this.resetToken) {
+      this.linkRefused = true;
+      this.errorMessage = 'This link is not complete. Open it from the email again, or get a new one.';
     }
-
-    // Get reset token from URL
-    this.route.queryParams.subscribe(params => {
-      this.resetToken = params['token'];
-      if (!this.resetToken) {
-        this.errorMessage = 'Invalid reset link. Please request a new one.';
-      }
-    });
   }
 
-  get newPassword() {
-    return this.setupPasswordForm.get('newPassword');
-  }
-
-  get confirmPassword() {
-    return this.setupPasswordForm.get('confirmPassword');
-  }
-
-  passwordMatchValidator(control: AbstractControl): ValidationErrors | null {
-    const newPassword = control.get('newPassword');
-    const confirmPassword = control.get('confirmPassword');
-
-    if (!newPassword || !confirmPassword) {
-      return null;
-    }
-
-    return newPassword.value === confirmPassword.value ? null : { passwordMismatch: true };
-  }
-
-  togglePasswordVisibility(): void {
-    this.showPassword = !this.showPassword;
-  }
-
-  toggleConfirmPasswordVisibility(): void {
-    this.showConfirmPassword = !this.showConfirmPassword;
-  }
-
-  getErrorMessage(field: string): string {
-    const control = this.setupPasswordForm.get(field);
-    if (control?.hasError('required')) {
-      return `${field === 'newPassword' ? 'New password' : 'Confirm password'} is required`;
-    }
-    if (control?.hasError('minlength')) {
-      return 'Password must be at least 8 characters long';
-    }
-    if (this.setupPasswordForm.hasError('passwordMismatch') && field === 'confirmPassword') {
-      return 'Passwords do not match';
-    }
-    return '';
+  ngOnDestroy(): void {
+    clearTimeout(this.redirectTimer);
   }
 
   onSubmit(): void {
-    if (this.setupPasswordForm.valid && this.resetToken) {
-      this.isLoading = true;
-      this.errorMessage = '';
-      this.successMessage = '';
+    if (this.isLoading) return;
+    if (this.setupPasswordForm.invalid) return showProblems(this.setupPasswordForm, this.page);
+    this.isLoading = true;
+    this.errorMessage = '';
 
-      const resetPasswordData = {
-        token: this.resetToken,
-        newPassword: this.setupPasswordForm.value.newPassword
-      };
-
-      // Call the setup password API
-      this.splitzService.setupPassword(resetPasswordData).subscribe({
-        next: (response: any) => {
+    this.splitzService.setupPassword({ token: this.resetToken, newPassword: this.setupPasswordForm.getRawValue().newPassword })
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: response => {
           this.isLoading = false;
-          if (response.success) {
-            this.successMessage = 'Password has been reset successfully. Redirecting to login...';
-            this.setupPasswordForm.reset();
-            // Redirect to login after a delay
-            setTimeout(() => {
-              this.router.navigate(['/login']);
-            }, 2000);
-          } else {
-            this.errorMessage = response.message || 'Failed to reset password. Please try again.';
-          }
+          if (!response.success) return void (this.errorMessage = response.message || 'Could not save the password. Please try again.');
+          this.successMessage = 'Your password is saved. Taking you to log in.';
+          this.redirectTimer = setTimeout(() => this.router.navigate(['/login']), 2000);
         },
-        error: (error: any) => {
+        error: error => {
           this.isLoading = false;
-          console.error('Setup password error:', error);
-
-          if (error.status === 400) {
-            this.errorMessage = 'Invalid or expired reset link. Please request a new one.';
-          } else if (error.status === 500) {
-            this.errorMessage = 'Server error. Please try again later.';
-          } else {
-            this.errorMessage = 'An error occurred. Please try again.';
-          }
+          this.linkRefused = error.status === 401; // expired, used already, or not one of ours
+          this.errorMessage = refusal(error, this.setupPasswordForm, this.page);
         }
       });
-    }
   }
 }

@@ -1,10 +1,9 @@
-@if (visible()) {
-    <div class="banner" [class.online]="state() === 'online'" [class.offline]="state() === 'offline'" [class.minimized]="minimized()">
-        @if (state() === 'offline') {
-            <span> You are offline. Changes can't be saved until you reconnect.</span>
-        }
-        @if (state() === 'online') {
-            <span> Back online.</span>
-        }
+<!-- In the flow of the page, above everything else: it moves the page down instead of covering it -->
+<div role="status" class="banner sticky top-0 z-[45] bg-bg text-[15px] font-medium">
+  @if (state(); as state) {
+  <div class="px-5 pt-[max(12px,env(safe-area-inset-top))]">
+    <p class="rounded-field px-[18px] py-3" [class]="state === 'offline' ? 'bg-owe-bg text-owe' : 'bg-get-bg text-get'">
+      {{ state === 'offline' ? "You are offline. Changes can't be saved until you reconnect." : 'Back online.' }}</p>
+  </div>
+  }
 </div>
-}

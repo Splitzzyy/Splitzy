@@ -45,11 +45,63 @@ export interface ExpensePayment {
   amount: number;
 }
 
+/** Someone's part of an expense: what they paid, or their share. */
+export interface ExpensePart {
+  userId: number;
+  userName: string | null;
+  amount: number;
+}
+/** `data` of GET /api/Expense/{id}. An older API leaves out everything with a question mark. */
+export interface ExpenseDetails {
+  expenseId: number;
+  name: string;
+  amount: number;
+  category?: ExpenseCategory;
+  paidBy: { userId: number; userName: string | null };
+  payments?: ExpensePart[];
+  splits: ExpensePart[];
+  groupId?: number;
+  groupName?: string;
+  createdAt?: string | null; // UTC without Z
+  addedBy?: { userId: number; userName: string | null } | null; // null: unknown
+}
+/** One row of GET /api/Dashboard/recent. An older API leaves out everything with a question mark. */
+export interface ActivityItem {
+  actor: string; // "You" or a name; of an expense: who paid
+  action: string;
+  expenseName: string;
+  groupName: string;
+  createdAt: string | null; // UTC without Z
+  impact: { type: 'get_back' | 'owe' | 'info'; amount: number };
+  groupId?: number | null;
+  expenseId?: number | null;
+  category?: ExpenseCategory | null;
+  yourShare?: number | null;
+  settlementId?: number | null;
+  paidToName?: string | null; // "You" or a name
+  logId?: number | null; // of rows that are neither an expense nor a payment
+  logType?: string | null; // tells apart what `action` calls the same
+}
+
 export interface SettleUpRequest {
   groupId: number;
   paidByUserId: number;
   paidToUserId: number;
   amount: number;
+}
+/** `from` owes `to` this much in a group: what the settle-up form opens with. */
+export interface Debt {
+  groupId: number;
+  groupName: string;
+  from: { id: number; name: string };
+  to: { id: number; name: string };
+  amount: number;
+}
+/** Someone's balance in a group, one of `userSummaries` in GetGroupOverview: below 0 they owe, above 0 they are owed. */
+export interface MemberBalance {
+  userId: number;
+  name: string;
+  balance: number;
 }
 export interface AddMembersRequest {
     groupId: number
@@ -80,11 +132,19 @@ export interface JoinedGroup {
 }
 export type ToastType = 'success' | 'error' | 'info';
 
+/** One button in a toast, e.g. Undo. */
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
+
 export interface Toast {
   id: number;
   message: string;
   type: ToastType;
   duration: number;
+  action?: ToastAction;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 // ReminderRequest Model 
@@ -93,17 +153,39 @@ export interface ReminderRequest {
   owedToUserId: number;
   amount: number;
 }
-export interface OwedFrom {
+/** Someone who owes the signed-in person, or is owed by them, over all groups. */
+export interface PersonAmount {
   name: string;
   amount: number;
   id: number;
+  /** What makes up the amount: above 0 this person owes, below 0 the signed-in one. Missing in an older API */
+  groups?: { groupId: number; groupName: string; amount: number }[];
+}
+export interface GroupSummary {
+  groupId: number;
+  groupName: string;
+  /** Above 0 the person gets money, below 0 they owe. */
+  netBalance: number;
+  /** Missing in an older API */
+  membersCount?: number;
+}
+/** Balances and groups of the signed-in person, see DashboardStore. */
+export interface Dashboard {
+  userId: number;
+  userName: string;
+  totalBalance: number;
+  youOwe: number;
+  youAreOwed: number;
+  oweTo: PersonAmount[];
+  owedFrom: PersonAmount[];
+  groupWiseSummary: GroupSummary[];
 }
 export interface SplitMember {
   id: number;
   name: string;
   amount: number;
   isSelected: boolean;
-  avatarLetter: string;
+  isPending: boolean;
   customAmount?: number;
 }
 

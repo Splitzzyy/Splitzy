@@ -1,40 +1,35 @@
-import { Component, OnInit, signal } from '@angular/core';
-import { RouterOutlet } from '@angular/router';
+import { Component, afterEveryRender, inject, signal } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
+import { filter } from 'rxjs';
 import { ToastComponent } from './splitz/toast/toast.component';
 import { NetworkStatusBannerComponent } from "./splitz/network-status-banner/network-status-banner.component";
 import { ApiAvailabilityService } from './splitz/services/api-availability.service';
 import { ServiceUnavailableComponent } from './splitz/service-unavailable/service-unavailable.component';
-import { CommonModule } from '@angular/common';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, ToastComponent, NetworkStatusBannerComponent, ServiceUnavailableComponent, CommonModule],
+  imports: [RouterOutlet, ToastComponent, NetworkStatusBannerComponent, ServiceUnavailableComponent],
   standalone: true,
-  templateUrl: './app.component.html',
-  styleUrl: './app.component.css'
+  templateUrl: './app.component.html'
 })
-export class AppComponent implements OnInit {
-  isApiAvailable = signal<boolean>(true);
+export class AppComponent {
+  private readonly api = inject(ApiAvailabilityService);
+  private readonly status = toSignal(this.api.getApiStatus(), { requireSync: true });
+  readonly showUnavailable = signal(false);
 
-  constructor(
-    private apiAvailabilityService: ApiAvailabilityService
-  ) {
-    console.log('[APP] constructor');
+  constructor() {
     // Older versions queued offline requests here, with their tokens and passwords, and never sent them
     try {
       indexedDB.deleteDatabase('offline-db');
     } catch (error) {
       console.warn('No access to IndexedDB', error); // blocked by the browser: the app must still start
     }
-  }
 
-  ngOnInit(): void {
-    console.log('[APP] ngOnInit');
-
-    // Monitor API availability status
-    this.apiAvailabilityService.getApiStatus().subscribe(status => {
-      this.isApiAvailable.set(status.isAvailable);
-    });
+    // A form open over a page that can't load keeps what was typed: the page is replaced when the form is closed
+    afterEveryRender(() => this.showUnavailable.set(!this.status().isAvailable && !document.querySelector('dialog:modal')));
+    // Another page may be able to load
+    inject(Router).events.pipe(filter(event => event instanceof NavigationEnd), takeUntilDestroyed())
+      .subscribe(() => this.api.setApiAvailable());
   }
 }
-

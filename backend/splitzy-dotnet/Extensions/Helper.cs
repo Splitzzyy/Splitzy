@@ -73,6 +73,56 @@ namespace splitzy_dotnet.Extensions
             return result;
         }
 
+        public const string BalanceLimitError = "This would take a balance past 99,999,999.99";
+
+        /// <summary>
+        /// Applies the changes to the group's balances, loading every affected balance in one query. Returns false,
+        /// changing nothing, when a balance would go past what its column can store (a 500 from the database
+        /// otherwise). Call after locking the group, before changing anything else.
+        /// </summary>
+        public static async Task<bool> TryApplyBalanceChangesAsync(this SplitzyContext db, int groupId, IEnumerable<(int UserId, decimal Change)> changes)
+        {
+            var totals = changes.GroupBy(c => c.UserId).ToDictionary(g => g.Key, g => g.Sum(c => c.Change));
+            var userIds = totals.Keys.ToList();
+            var balances = await db.GroupBalances
+                .Where(b => b.GroupId == groupId && userIds.Contains(b.UserId))
+                .ToDictionaryAsync(b => b.UserId);
+
+            if (totals.Any(t => Math.Abs((balances.GetValueOrDefault(t.Key)?.NetBalance ?? 0) + t.Value) > MaxAmount))
+                return false;
+
+            foreach (var (userId, change) in totals)
+            {
+                if (!balances.TryGetValue(userId, out var balance))
+                {
+                    balance = new GroupBalance { GroupId = groupId, UserId = userId, NetBalance = 0 };
+                    db.GroupBalances.Add(balance);
+                }
+                balance.NetBalance = Normalize(balance.NetBalance + change);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// People leave a group with a settled balance (#236). Changing or deleting an expense or a payment they were part
+        /// of would give them a balance again, in a group they can't open. Null when everyone involved is still a member.
+        /// </summary>
+        /// <param name="what">"expense" or "payment", for the message.</param>
+        public static async Task<string?> FormerMembersErrorAsync(this SplitzyContext db, string what, IEnumerable<int> involved, HashSet<int> memberIds)
+        {
+            var former = involved.Where(id => !memberIds.Contains(id)).Distinct().ToList();
+            if (former.Count == 0)
+                return null;
+
+            var users = await db.Users.Where(u => former.Contains(u.UserId)).OrderBy(u => u.UserId).Select(u => new { u.Name, u.Email }).ToListAsync();
+            if (users.Any(u => User.IsDeletedEmail(u.Email)))
+                return $"Someone in this {what} has deleted their account, so it can't be changed.";
+
+            var names = users.Select(u => u.Name).ToList();
+            return $"{string.Join(", ", names)} {(names.Count == 1 ? "is" : "are")} no longer in this group. Add them back to change this {what}.";
+        }
+
         // Row locks held until the current transaction ends, so concurrent writers to the same group/user run
         // one after another and read each other's committed state. FOR NO KEY UPDATE still lets other
         // transactions insert rows that reference the locked one. No-op on the in-memory test provider.
