@@ -11,8 +11,7 @@ import { ServiceUnavailableComponent } from './splitz/service-unavailable/servic
   selector: 'app-root',
   imports: [RouterOutlet, ToastComponent, NetworkStatusBannerComponent, ServiceUnavailableComponent],
   standalone: true,
-  templateUrl: './app.component.html',
-  styleUrl: './app.component.css'
+  templateUrl: './app.component.html'
 })
 export class AppComponent {
   private readonly api = inject(ApiAvailabilityService);

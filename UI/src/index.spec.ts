@@ -27,14 +27,13 @@ describe('index.html', () => {
     expect(structuredData(page).url).toBe('https://example.com/');
   });
 
-  it('keeps the font, the icons and the manifest', () => {
+  it('keeps the font, small icons and the manifest', () => {
     const links = [...page.querySelectorAll('link')].map(link => `${link.rel} ${link.getAttribute('href')}`);
-    expect(links).toEqual(jasmine.arrayContaining(['preload /fonts/inter.woff2', 'icon ./splitzy.png', 'apple-touch-icon ./splitzy.png', 'manifest manifest.webmanifest']));
+    expect(links).toEqual(jasmine.arrayContaining(['preload /fonts/inter.woff2', 'icon icons/icon-96x96.png', 'apple-touch-icon icons/icon-192x192.png', 'manifest manifest.webmanifest']));
   });
 
   it('shows the page without waiting for another site', () => {
-    const blocking = [...page.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]:not([media=print])')].map(link => link.getAttribute('href'));
-    expect(blocking).toEqual([]);
+    expect([...page.querySelectorAll('link[rel=stylesheet]')].map(link => link.getAttribute('href'))).toEqual([]);
     expect([...page.querySelectorAll('script[src]')].map(script => script.getAttribute('src'))).toEqual([]);
   });
 });

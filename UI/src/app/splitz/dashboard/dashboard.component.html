@@ -1,7 +1,7 @@
 <div class="flex flex-col gap-5 p-5 text-[15px] text-ink lg:gap-7 lg:px-[clamp(20px,2.4vw,48px)] lg:pt-8 lg:pb-7">
   <div class="flex min-h-[42px] items-center justify-between gap-3 lg:min-h-[50px]">
     <h1 class="min-w-0 text-[28px] leading-tight font-bold tracking-[-.03em] wrap-anywhere lg:text-[34px]">Hi{{ firstName ? ', ' + firstName : '' }}</h1>
-    <img src="splitzy.png" alt="" width="42" height="42" class="flex-none lg:hidden">
+    <img src="logo.webp" alt="" width="42" height="42" class="flex-none lg:hidden">
     @if (groups()?.length) {
     <button type="button" class="btn btn-main flex-none max-lg:hidden" (click)="frame.addExpense()">
       <app-icon name="plus" [size]="18" [stroke]="2.6" />Add expense</button>
