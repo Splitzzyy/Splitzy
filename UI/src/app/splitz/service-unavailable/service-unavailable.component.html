@@ -1,6 +1,5 @@
 <app-message-page title="Splitzy isn't responding" text="Your groups and expenses are safe. Try again in a few minutes.">
-  <!-- cloud-off. Not app-icon: this is in the first download, and all icons would come with it -->
-  <svg icon aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78M2 2l20 20" /></svg>
+  <app-icon icon name="cloud-off" [size]="26" />
   <button type="button" class="btn btn-main" (click)="retry()">Try again</button>
   <a class="btn btn-text btn-sm" href="https://github.com/Splitzzyy/Splitzy/issues" target="_blank" rel="noopener">Report a problem</a>
 </app-message-page>

@@ -54,7 +54,7 @@ export class MainLayoutComponent implements OnInit {
   }
 
   constructor(
-    private router: Router,
+    router: Router,
     private splitzService: SplitzService
   ) {
     this.url.set(router.url);
