@@ -11,6 +11,21 @@ npm run build                                          # production build into d
 npx ng test --watch=false --browsers=ChromeHeadless    # unit tests (Karma + Jasmine)
 ```
 
+## End-to-end tests
+
+Playwright drives the built web app against the real API in Chromium (1366 and 412px, with axe on the pages and dialogs it opens), Firefox and WebKit. It needs the .NET SDK and a throwaway PostgreSQL on this computer; the run makes a database `splitzy_e2e` there and drops it at the end.
+
+```bash
+npx playwright install                                 # once: the browsers
+docker run -d --rm --name splitzy-e2e -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=test postgres:17-alpine
+export SPLITZY_TEST_POSTGRES="Host=localhost;Port=55432;Username=postgres;Password=test"
+npm run e2e                                            # builds both, then runs everything
+npx playwright test -c e2e --project=phone settle      # without building again: one browser, one file
+npx playwright show-trace test-results/.../trace.zip   # what happened in a failed test
+```
+
+`e2e/setup.ts` starts and stops the API (its log: `test-results/api.log`) and serves the web app; no email is sent. The build uses `environment.e2e.ts`, and `e2e/fixtures.ts` fails a test that asks for any other host, so the live site is never reached. New endpoints in `environment.ts` go into `environment.e2e.ts` too.
+
 ## Configuration
 
 - `src/environments/environment.ts`: API base URL (`apiBaseUrl`), endpoint paths, Google client ID, refresh timing. Used by `ng serve` and tests.
@@ -35,6 +50,7 @@ Never print an answer of the API or its error to the console, only the status: t
 | `src/app/splitz/all-groups/`, `recentactivity/`, `expense-details/`, `profile/` | Groups, Activity, one expense, Profile |
 | `src/app/splitz/utils/` | Paise-exact split maths, API error messages, expense categories |
 | `src/app/testing/` | Test helpers |
+| `e2e/` | End-to-end tests; `app.ts` holds the steps they share |
 
 ## Docker
 

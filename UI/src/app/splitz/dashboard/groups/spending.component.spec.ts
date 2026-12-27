@@ -8,7 +8,7 @@ describe('SpendingComponent', () => {
   const text = (selector: string) => page.querySelector(selector)?.textContent!.trim().replace(/\s+/g, ' ');
   const bars = () => [...page.querySelectorAll<HTMLButtonElement>('[role=group] button')];
   const pressed = () => bars().filter(bar => bar.ariaPressed === 'true').map(bar => bar.ariaLabel);
-  const written = () => bars().map(bar => bar.querySelector('span')!.textContent).filter(Boolean);
+  const written = () => bars().map(bar => bar.querySelector('span')!.textContent!.trim()).filter(Boolean);
   const click = (button: HTMLElement) => { button.click(); fixture.detectChanges(); };
   const yearButton = () => page.querySelector<HTMLButtonElement>('h3 + button')!;
   const expense = (date: string, amount: number, category?: number, yourShare?: number) =>
@@ -35,7 +35,7 @@ describe('SpendingComponent', () => {
     expect(text('h3')).toBe('December');
     expect(text('div > p')).toBe('₹6,541.50');
     expect(text('div > p + p')).toBe('21% more than NovemberYour share ₹2,180.50');
-    expect(pressed()).toEqual(['December, ₹6,541.50']);
+    expect(pressed()).toEqual(['₹6.5k Dec, ₹6,541.50']);
     expect([...page.querySelectorAll('li')].map(li => li.textContent!.trim().replace(/\s+/g, ' '))).toEqual(['Food₹3,900.00', 'Utilities₹2,641.50']);
     expect(bars().length).toBe(12);
     expect(written()).withContext('only the chosen and the highest month').toEqual(['₹12.4k', '₹6.5k']);
@@ -44,7 +44,7 @@ describe('SpendingComponent', () => {
   it('a bar chooses its month, and the chosen one again or the button the whole year', () => {
     render(YEAR);
     click(bars()[9]);
-    expect(pressed()).toEqual(['October, ₹12,400.00']);
+    expect(pressed()).toEqual(['₹12.4k Oct, ₹12,400.00']);
     expect(text('ul')).toBe('Travel₹12,400.00');
     expect(yearButton().textContent).toBe('Show all of 2026');
     click(yearButton());
@@ -52,9 +52,14 @@ describe('SpendingComponent', () => {
     expect([text('h3'), text('div > p'), text('div > p + p')]).toEqual(['All of 2026', '₹24,441.50', 'Highest month: OctoberYour share ₹4,130.50']);
     expect(yearButton().textContent).toBe('Show December');
     click(yearButton());
-    expect(pressed()).toEqual(['December, ₹6,541.50']);
+    expect(pressed()).toEqual(['₹6.5k Dec, ₹6,541.50']);
     click(bars()[11]);
     expect(text('h3')).toBe('All of 2026');
+  });
+
+  it('names each bar with the text it shows, for speech input', () => {
+    render(YEAR);
+    for (const bar of bars()) expect(bar.ariaLabel!.split(', ₹')[0]).toBe(bar.textContent!.trim());
   });
 
   it('compares with the month before only if there was one with spending', () => {
@@ -68,7 +73,7 @@ describe('SpendingComponent', () => {
     render(YEAR);
     click(bars()[9]);
     render([...YEAR, expense('2026-10-11', 1, 1, 1)]);
-    expect(pressed()).toEqual(['October, ₹12,401.00']);
+    expect(pressed()).toEqual(['₹12.4k Oct, ₹12,401.00']);
   });
 
   it('nothing spent this year, and older API without category and share', () => {

@@ -15,7 +15,7 @@
     @for (bar of bars(); track bar.month) {
     <button type="button" [attr.aria-pressed]="bar.chosen" [attr.aria-label]="bar.label" [title]="bar.label" (click)="choose(bar.month)"
       class="group flex h-[172px] min-w-0 cursor-pointer flex-col items-center justify-end rounded-lg focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-brand aria-pressed:font-bold aria-pressed:text-ink">
-      <span class="font-semibold whitespace-nowrap tabular-nums" [class.pb-4]="bar.raised">{{ bar.value }}</span>
+      <span class="font-semibold whitespace-nowrap tabular-nums" [class.pb-4]="bar.raised">{{ bar.value }} </span>
       <span class="w-[62%] max-w-6 rounded-t-md bg-bar group-hover:brightness-90 group-aria-pressed:bg-brand" [style.height.px]="bar.height"></span>
       <span class="w-full border-t border-edge pt-1.5">{{ bar.name }}</span>
     </button>
