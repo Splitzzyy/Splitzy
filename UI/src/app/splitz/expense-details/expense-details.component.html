@@ -37,7 +37,9 @@
       <dl class="*:flex *:min-h-11 *:py-1 *:items-center *:justify-between *:gap-3 *:border-b *:border-line [&_dd]:min-w-0 [&_dd]:text-right [&_dd]:font-semibold [&_dd]:wrap-anywhere [&_dt]:flex-none [&_dt]:text-mute">
         @if (groupName) {
         <div><dt>Group</dt><dd>
-          @if (groupId) {
+          @if (onGroupPage) {
+          <button type="button" (click)="close.emit()" class="-my-1 min-h-11 cursor-pointer text-right font-semibold text-brand hover:underline">{{ groupName }}</button>
+          } @else if (groupId) {
           <a [routerLink]="['/group', me, groupId]" class="-my-1 inline-flex min-h-11 items-center text-brand hover:underline">{{ groupName }}</a>
           } @else { {{ groupName }} }
         </dd></div>

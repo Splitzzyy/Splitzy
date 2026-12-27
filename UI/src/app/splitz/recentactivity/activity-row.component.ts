@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { booleanAttribute, Component, EventEmitter, Input, Output } from '@angular/core';
+import { booleanAttribute, ChangeDetectionStrategy, Component, EventEmitter, Input, Output } from '@angular/core';
 import { IconComponent } from '../../shared/icon.component';
 import { MoneyPipe } from '../../shared/money.pipe';
 import { TileComponent } from '../../shared/tile.component';
@@ -8,6 +8,7 @@ import { ActivityRow } from './activity-rows';
 /** One of `activityRows(...)` for an <li> of any list: a button if it has an expense to open, otherwise only text. */
 @Component({
   selector: 'app-activity-row',
+  changeDetection: ChangeDetectionStrategy.OnPush, // a page has many of them
   imports: [IconComponent, MoneyPipe, NgTemplateOutlet, TileComponent],
   template: `
     @if (row.expenseId; as id) {

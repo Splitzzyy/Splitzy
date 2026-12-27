@@ -159,7 +159,7 @@ providers: [ExpenseDetailsStore],  // of the page: keeps what was opened until s
 <li><app-activity-row [row]="row" (open)="openId = row.expenseId!" /></li>   <!-- one of activityRows(items), the items of getRecentActivity() -->
 ```
 
-It loads, edits and deletes by itself. Reload your own data on `changed$` as usual, there is no output for an edit. `group` is only needed with an older API.
+It loads, edits and deletes by itself. Reload your own data on `changed$` as usual, there is no output for an edit. `group` is only needed with an older API; with its `members` Edit opens without a request. On the page of the group itself add `[onGroupPage]="true"`, so that the group's name closes the details instead of leading there.
 
 In a list without days as headings, `showDay` on the row shows the day before the group; Home does that, with `getRecentActivity(false, 4)`.
 
@@ -169,7 +169,7 @@ In a list without days as headings, `showDay` on the row shows the day before th
 A failed request never replaces the page: show the error where it was started, and keep the form open. Only a page that has nothing to show without its data is replaced by "Splitzy isn't responding". Its request says so, and only while the page is empty, not when it loads again after a change:
 
 ```ts
-this.splitzService.onFetchGroupData(groupId, !this.groupData);   // sets FILLS_PAGE, see api-availability.service.ts
+this.splitzService.onFetchGroupData(this.groupId, !this.overview());   // sets FILLS_PAGE, see api-availability.service.ts
 ```
 
 This covers no connection, a timeout, a 5xx and a 429, not 400, 401, 403 and 404: a page handles those itself. "Try again" builds the page again at the same address, without reloading the browser. A dialog that is open stays; the page is replaced once it is closed.

@@ -179,6 +179,23 @@ describe('ExpenseDetailsComponent', () => {
   });
 
   describe('edit', () => {
+    it("on the group's page: opens with the members it has, and the group's name only closes the details", async () => {
+      const close = jasmine.createSpy();
+      fixture.componentInstance.close.subscribe(close);
+      fixture.componentRef.setInput('group', { groupId: 1, groupName: 'Goa trip', members: MEMBERS });
+      fixture.componentRef.setInput('onGroupPage', true);
+      await answer();
+      await click('Goa trip');
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(page.querySelector('dl a')).toBeNull();
+      await click('Edit expense');
+      http.expectNone(GROUP);
+      await until(() => (fixture.detectChanges(), !!form()), 3000);
+      expect(form()!.members!.length).toBe(4);
+      http.expectOne(`${EXPENSE}/23`);
+      http.match(`${EXPENSE}/capabilities`);
+    });
+
     it('asks for the group only when Edit is clicked, once', async () => {
       await answer();
       http.expectNone(GROUP);

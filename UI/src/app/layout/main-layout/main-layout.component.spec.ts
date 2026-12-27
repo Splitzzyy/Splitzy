@@ -235,11 +235,11 @@ describe('MainLayoutComponent', () => {
   it('opens another group from the sidebar as a new page', async () => {
     await open('/group/7/1');
     dashboard();
-    http.expectOne(`${GROUP}/1`).flush({ groupId: 1, name: 'Goa trip', members: [], expenses: [{ expenseId: 1, name: 'Shack', amount: 1, createdAt: '2026-12-01T10:00:00' }] });
+    http.expectOne(`${GROUP}/1`).flush({ groupId: 1, name: 'Goa trip', members: [], settlements: [], userSummaries: [], expenses: [{ expenseId: 1, name: 'Shack', amount: 1, createdAt: '2026-12-01T10:00:00' }] });
     await click(groupLinks()[1] as HTMLElement);
     expect(TestBed.inject(Router).url).toBe('/group/7/2');
     expect(text(page.querySelector('app-groups'))).not.toContain('Goa trip');
-    http.expectOne(`${GROUP}/2`).flush({ groupId: 2, name: 'Flat 302', members: [], expenses: [] });
+    http.expectOne(`${GROUP}/2`).flush({ groupId: 2, name: 'Flat 302', members: [], settlements: [], userSummaries: [], expenses: [] });
     await fixture.whenStable();
     fixture.detectChanges();
     expect(text(page.querySelector('app-groups h1'))).toBe('Flat 302');

@@ -88,7 +88,7 @@ describe('routes', () => {
   it('shows the group page as the signed-in person, whoever the link came from', async () => {
     const harness = await open('/group/99/5');
     const page: GroupsComponent = harness.fixture.debugElement.query(By.directive(GroupsComponent)).componentInstance;
-    expect(page.userId).toBe('7');
+    expect(page.me).toBe(7);
     TestBed.inject(HttpTestingController).expectOne(`${environment.apiBaseUrl}${environment.endpoints.GROUP}/5`);
   });
 });

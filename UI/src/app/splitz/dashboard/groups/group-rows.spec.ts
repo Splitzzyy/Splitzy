@@ -1,0 +1,48 @@
+import { GroupExpense, GroupOverview, GroupPayment } from './group-overview';
+import { groupRows } from './group-rows';
+
+describe('groupRows', () => {
+  const members = [[7, 'Ananya'], [8, 'Dev'], [9, 'Meera']].map(([memberId, memberName]) => ({ memberId, memberName })) as GroupOverview['members'];
+  const expense = (more: Partial<GroupExpense>): GroupExpense =>
+    ({ expenseId: 1, name: 'Dinner', amount: 3860, paidBy: 'Meera', createdAt: '2026-12-12T15:00:00', youOwe: 0, youLent: 0, ...more });
+  const payment = (from: number, to: number, createdAt: string): GroupPayment => ({
+    settlementId: from, paidByUserId: from, paidByName: members.find(m => m.memberId === from)!.memberName, paidToUserId: to,
+    paidToName: members.find(m => m.memberId === to)!.memberName, amount: 1500, createdAt
+  });
+  const rows = (expenses: GroupExpense[], settlements: GroupPayment[] = [], people = members) =>
+    groupRows({ expenses, settlements, members: people } as GroupOverview, 7);
+  const row = (more: Partial<GroupExpense>, people = members) => rows([expense(more)], [], people)[0];
+
+  it('says who paid, and how many others', () => {
+    expect(row({}).groupName).toBe('Meera paid ₹3,860.00');
+    expect(row({ payerCount: 3 }).groupName).toBe('Meera +2 paid ₹3,860.00');
+    expect(row({ paidBy: 'Ananya', payerCount: 1 }).groupName).toBe('You paid ₹3,860.00');
+  });
+
+  it('does not say "You" when two people have the same name', () => {
+    expect(row({ paidBy: 'Ananya' }, [...members, { memberId: 10, memberName: 'Ananya', memberEmail: '' }]).groupName).toBe('Ananya paid ₹3,860.00');
+  });
+
+  for (const [name, more, label, amount] of [
+    ['your share', { youOwe: 965, yourShare: 965 }, 'Your share', 965],
+    ['the whole share when you paid a part of it', { youOwe: 65, yourShare: 965 }, 'Your share', 965],
+    ['what you lent', { youLent: 9300, yourShare: 3100 }, 'You lent', 9300],
+    ['nothing when you are not part of it', { yourShare: 0 }, undefined, undefined],
+    ['what you borrowed with an older API', { youOwe: 65 }, 'You borrowed', 65],
+    ['nothing with an older API when nothing is open', {}, undefined, undefined]
+  ] as const) {
+    it(`shows ${name}`, () => expect([row(more).label, row(more).amount as number | undefined]).toEqual([label, amount]));
+  }
+
+  it('puts payments between the expenses, the newest first', () => {
+    const list = rows([expense({ createdAt: '2026-12-13T10:00:00' }), expense({ expenseId: 2, createdAt: '2026-12-11T10:00:00.5' })],
+      [payment(8, 7, '2026-12-14T10:00:00'), payment(7, 9, '2026-12-12T10:00:00.123'), payment(8, 9, '2026-12-11T10:00:00')]);
+    expect(list.map(item => [item.text, item.expenseId])).toEqual([
+      ['Dev paid you', undefined], ['Dinner', 1], ['You paid Meera', undefined], ['Dinner', 2], ['Dev paid Meera', undefined]]);
+  });
+
+  it('gives rows of one Indian day the same day', () => {
+    const [a, b, c] = rows(['2026-12-12T18:30:00', '2026-12-12T18:29:00', '2026-12-11T18:30:00'].map(createdAt => expense({ createdAt })));
+    expect([a.day, b.day, c.day]).toEqual(['2026-12-13', '2026-12-12', '2026-12-12']);
+  });
+});
