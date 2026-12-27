@@ -38,7 +38,7 @@ jobs:
       api: ${{ (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'api')) || (github.event_name == 'push' && steps.filter.outputs.backend == 'true') }}
       ui: ${{ (github.event_name == 'workflow_dispatch' && (inputs.target == 'all' || inputs.target == 'ui')) || (github.event_name == 'push' && steps.filter.outputs.frontend == 'true') }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -63,7 +63,7 @@ jobs:
     if: needs.changes.outputs.api == 'true'
     runs-on: splitzy-build
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Log in to Docker Hub
         env:
@@ -81,7 +81,7 @@ jobs:
     if: needs.changes.outputs.ui == 'true'
     runs-on: splitzy-build
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # The Angular production build reads environment.prod.ts (empty in git)
       - name: Write UI environment file from secrets
