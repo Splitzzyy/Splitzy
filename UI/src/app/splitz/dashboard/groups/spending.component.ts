@@ -39,10 +39,12 @@ export class SpendingComponent {
   readonly bars = computed(() => {
     const { months, highest } = this.spending();
     const height = (month: number) => months[month].amount && Math.max(4, months[month].amount / months[highest!].amount * BAR);
+    const value = (month: number) => months[month].amount && (month === this.month() || month === highest) ? shortMoney(months[month].amount) : '';
     return months.map(({ amount }, month) => ({
-      month, name: MONTHS[month].slice(0, 3), label: `${MONTHS[month]}, ${money(amount)}`, height: height(month),
+      month, name: MONTHS[month].slice(0, 3), height: height(month), value: value(month),
+      // Starts with the text the bar shows, so that speech input finds it
+      label: `${value(month)} ${MONTHS[month].slice(0, 3)}, ${money(amount)}`.trim(),
       chosen: month === this.month(),
-      value: amount && (month === this.month() || month === highest) ? shortMoney(amount) : '',
       // Amounts of two months next to each other are wider than their bars: the higher one moves up a line
       raised: month === highest && Math.abs(month - (this.month() ?? month)) === 1 && BAR - height(this.month()!) < LABEL
     }));
