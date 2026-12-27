@@ -25,7 +25,7 @@ export interface ActivityRow {
 
 export function activityRows(items: ActivityItem[], now = Date.now()): ActivityRow[] {
   return items.map(item => ({
-    key: [item.action, item.settlementId ?? item.expenseId, item.createdAt].join(' '),
+    key: [item.action, item.logId ?? item.settlementId ?? item.expenseId, item.createdAt].join(' '),
     day: dayLabel(item.createdAt, now) || 'No date',
     groupId: item.groupId ?? undefined,
     groupName: item.groupName,
@@ -52,7 +52,7 @@ function content(item: ActivityItem): Partial<ActivityRow> & Pick<ActivityRow, '
     case 'joined': return { kind: 'other', text: `${actor} joined ${groupName} ${what}`, groupName: '', icon: 'user-plus' };
     case 'left': return { kind: 'other', text: `${actor} left ${groupName}`, groupName: '', icon: 'log-out' };
     case 'removed':
-      return what.startsWith('a payment of ') ? { kind: 'payment', text: `${actor} removed ${what}`, category: 'payment' }
+      return item.logType === 'UndoSettleUp' ? { kind: 'payment', text: `${actor} removed ${what}`, category: 'payment' }
         : { kind: 'other', text: `${actor} removed ${what} from ${groupName}`, groupName: '', icon: 'users' };
     default: return { kind: 'other', text: [actor, action, what].filter(Boolean).join(' '), icon: 'activity' };
   }

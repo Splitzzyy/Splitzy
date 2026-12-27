@@ -181,7 +181,7 @@ namespace spllitzy_dotnet_tests
                 $$"""{"actor":"{{actor}}","action":"{{action}}","expenseName":"{{name}}","groupName":"Goa trip","createdAt":"2026""" +
                 $$"""-02-01T10:{{minute:00}}:00","impact":{"type":"{{impact}}","amount":{{amount}}},"groupId":{{group}},"expenseId":{{expense?.ToString() ?? "null"}}}""";
             var feed = await GetAsync(client, ann, "/api/Dashboard/recent");
-            Assert.That(Without(feed, "category", "yourShare", "settlementId", "paidToName").Replace("},{", "},\n{"), Is.EqualTo("[" + string.Join(",\n",
+            Assert.That(Without(feed, "category", "yourShare", "settlementId", "paidToName", "logId", "logType").Replace("},{", "},\n{"), Is.EqualTo("[" + string.Join(",\n",
                 Row("Bob", "left", "the group", 9, "info", "0", null),
                 Row("You", "removed", "Cara", 8, "info", "0", null),
                 Row("Bob", "joined", "via link", 7, "info", "0", null),
@@ -256,7 +256,7 @@ namespace spllitzy_dotnet_tests
             foreach (var id in ids)
                 details.Add(Json(await Expenses(check, eve.UserId).GetExpenseDetails(id)).GetProperty("data"));
 
-            Assert.That(commands, Has.Count.EqualTo(2 * 4), "expense, members, names, and who added it");
+            Assert.That(commands, Has.Count.EqualTo(2 * 5), "group, membership, expense, names, and who added it");
             Assert.That(details.Select(d => d.GetProperty("addedBy").GetProperty("userName").GetString()), Is.EqualTo(new[] { "Deleted user", "Dan" }));
             Assert.That(details[0].GetProperty("createdAt").GetString(), Does.StartWith($"{DateTime.UtcNow:yyyy-}").And.Not.EndWith("Z"));
         }

@@ -79,6 +79,8 @@ export interface ActivityItem {
   yourShare?: number | null;
   settlementId?: number | null;
   paidToName?: string | null; // "You" or a name
+  logId?: number | null; // of rows that are neither an expense nor a payment
+  logType?: string | null; // tells apart what `action` calls the same
 }
 
 export interface SettleUpRequest {

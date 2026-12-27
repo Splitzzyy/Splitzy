@@ -5,7 +5,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 /**
  * Presses the submit button of an open, filled form whose answers get lost, and checks what every form needs: one
  * request at a time, no closing meanwhile, the form still there afterwards, and the same Idempotency-Key until
- * `edit` changes the content (a PUT has no key: repeating it changes nothing). The form is the first <div> of the element `form`, or an app-dialog anywhere in it; its main
+ * `edit` changes the content. The form is the first <div> of the element `form`, or an app-dialog anywhere in it; its main
  * button may change its text while it is aria-busy.
  */
 export function expectSavedOnce(fixture: ComponentFixture<any>, http: HttpTestingController, form: string, url: string, submitText: string, edit: () => void) {
@@ -43,10 +43,10 @@ export function expectSavedOnce(fixture: ComponentFixture<any>, http: HttpTestin
   refresh();
   const edited = lose();
   const key = (request: HttpRequest<unknown>) => request.headers.get('Idempotency-Key');
-  expect(!!key(first)).withContext('key').toBe(first.method !== 'PUT');
+  expect(!!key(first)).withContext('key').toBeTrue();
   expect(key(again)).withContext('same content').toBe(key(first));
   expect(again.body).toEqual(first.body);
-  if (key(first)) expect(key(edited)).withContext('edited').not.toBe(key(first));
+  expect(key(edited)).withContext('edited').not.toBe(key(first));
   close();
   expect(backdrop()).withContext('can be closed again').toBeNull();
 }

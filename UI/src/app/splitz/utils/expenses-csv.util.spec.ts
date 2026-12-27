@@ -20,6 +20,11 @@ describe('expensesCsv', () => {
     expect(row({ createdAt: '2026-12-15T20:00:00' })).toMatch(/^16\/12\/2026,/);
   });
 
+  it('reads times with a Z or an offset too', () => {
+    expect(row({ createdAt: '2026-12-15T20:00:00Z' })).toMatch(/^16\/12\/2026,/);
+    expect(row({ createdAt: '2026-12-15T20:00:00+05:30' })).toMatch(/^15\/12\/2026,/);
+  });
+
   it('names the primary payer and how many others paid, also with an API without payerCount', () => {
     expect(row({ paidBy: 'Alice Smith', payerCount: 3 })).toContain(',"Alice Smith +2",');
     expect(row({ paidBy: 'Alice Smith', payerCount: undefined })).toContain(',"Alice Smith",');

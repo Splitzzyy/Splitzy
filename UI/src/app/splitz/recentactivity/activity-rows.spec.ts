@@ -27,10 +27,11 @@ describe('activityRows', () => {
     ['a payment by you', { actor: 'You', action: 'settleup', paidToName: 'Kabir', impact: { type: 'info', amount: 320 } }, { text: 'You paid Kabir', amount: 320 }],
     ['a payment between others', { actor: 'Dev', action: 'settleup', paidToName: 'Riya' }, { text: 'Dev paid Riya' }],
     ['a payment from an older API', { action: 'settleup', expenseName: 'Paid 1500', impact: { type: 'info', amount: 1500 } }, { kind: 'payment', text: 'Riya paid', amount: 1500 }],
-    ['a payment taken back', { action: 'removed', expenseName: 'a payment of ₹1,500.00' }, { kind: 'payment', text: 'Riya removed a payment of ₹1,500.00', groupName: 'Goa trip' }],
+    ['a payment taken back', { action: 'removed', logType: 'UndoSettleUp', expenseName: 'a payment of ₹1,500.00' }, { kind: 'payment', text: 'Riya removed a payment of ₹1,500.00', groupName: 'Goa trip' }],
     ['joining', { actor: 'Bob', action: 'joined', expenseName: 'via link' }, { kind: 'other', text: 'Bob joined Goa trip via link', groupName: '' }],
     ['leaving', { actor: 'You', action: 'left', expenseName: 'the group' }, { kind: 'other', text: 'You left Goa trip', groupName: '' }],
     ['removing someone', { action: 'removed', expenseName: 'Bob' }, { kind: 'other', text: 'Riya removed Bob from Goa trip', groupName: '' }],
+    ['removing someone with a name like that', { action: 'removed', logType: 'RemoveMember', expenseName: 'a payment of 5' }, { kind: 'other', text: 'Riya removed a payment of 5 from Goa trip' }],
     ['an unknown action', { action: 'renamegroup', expenseName: 'Goa 2027' }, { kind: 'other', text: 'Riya renamegroup Goa 2027', groupName: 'Goa trip', expenseId: undefined }],
     ['an unknown action without a text', { action: 'archived', expenseName: '' }, { text: 'Riya archived' }]
   ] as [string, Partial<ActivityItem>, object][]) {

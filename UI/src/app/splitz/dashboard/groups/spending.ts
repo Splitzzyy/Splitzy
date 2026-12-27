@@ -1,6 +1,7 @@
 import { ExpenseCategory } from '../../splitz.model';
 import { toPaise } from '../../utils/split-amounts.util';
-import { GroupExpense, inIndia, serverTime } from './group-overview';
+import { serverTime } from '../../utils/day-label.util';
+import { GroupExpense, inIndia } from './group-overview';
 
 export interface Spent {
   amount: number;
@@ -41,16 +42,16 @@ export function spendingOf(expenses: GroupExpense[], now = Date.now()): Spending
 export const sumOf = (amounts: number[]) => amounts.reduce((sum, amount) => sum + toPaise(amount), 0) / 100;
 
 function spent(expenses: GroupExpense[], sharesKnown: boolean): Spent {
-  const amounts = new Map<ExpenseCategory, number[]>();
+  const paise = new Map<ExpenseCategory, number>();
   for (const { category, amount } of expenses) {
     if (category == null) continue;
     const known = ExpenseCategory[category] ? category : ExpenseCategory.Other; // a newer API may have more
-    amounts.set(known, [...amounts.get(known) ?? [], amount]);
+    paise.set(known, (paise.get(known) ?? 0) + toPaise(amount));
   }
   return {
     amount: sumOf(expenses.map(expense => expense.amount)),
     share: sharesKnown ? sumOf(expenses.map(expense => expense.yourShare!)) : undefined,
-    categories: [...amounts].map(([category, list]) => ({ category, name: ExpenseCategory[category], amount: sumOf(list) }))
+    categories: [...paise].map(([category, sum]) => ({ category, name: ExpenseCategory[category], amount: sum / 100 }))
       .sort((a, b) => b.amount - a.amount)
   };
 }

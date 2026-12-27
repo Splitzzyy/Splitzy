@@ -112,7 +112,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: UI
-        run: npm install
+        run: npm ci
 
       - name: Test
         working-directory: UI
@@ -163,7 +163,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: UI
-        run: npm install
+        run: npm ci
 
       - name: Install browsers
         working-directory: UI

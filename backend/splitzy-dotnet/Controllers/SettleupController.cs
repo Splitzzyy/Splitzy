@@ -6,7 +6,6 @@ using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using splitzy_dotnet.Services.Push;
-using System.Globalization;
 
 namespace splitzy_dotnet.Controllers
 {
@@ -185,7 +184,6 @@ namespace splitzy_dotnet.Controllers
                 GroupId = settlement.GroupId,
                 UserId = callerId,
                 ActionType = "UndoSettleUp",
-                Description = $"a payment of ₹{settlement.Amount.ToString("N2", IndianNumbers)}",
                 Amount = settlement.Amount,
                 CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
             });
@@ -195,8 +193,5 @@ namespace splitzy_dotnet.Controllers
 
             return Ok(new { success = true, message = "Payment taken back" });
         }
-
-        /// <summary>1,23,456.00, whatever cultures the machine has.</summary>
-        private static readonly NumberFormatInfo IndianNumbers = new() { NumberGroupSizes = [3, 2] };
     }
 }

@@ -173,8 +173,11 @@ describe('ToastComponent', () => {
       document.body.append(dialog);
       dialog.showModal();
       show('Two');
-      dialog.remove();
       expect(raise).toHaveBeenCalledTimes(1);
+      const service = TestBed.inject(SplitzService);
+      service.dismiss(service['toasts$'].value[0].id);
+      expect(raise).withContext('one leaves').toHaveBeenCalledTimes(1);
+      dialog.remove();
       expect(container.matches(':popover-open')).toBeTrue();
     });
   });

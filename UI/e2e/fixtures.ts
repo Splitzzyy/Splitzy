@@ -5,7 +5,7 @@ import { DATABASE, sql } from './database';
 
 export { expect };
 
-export const PASSWORD = 'only-for-tests-1';
+export const PASSWORD = randomUUID(); // only for the accounts of this run
 
 export interface Person { name: string; email: string; page: Page }
 

@@ -9,8 +9,9 @@ export class GoogleScript {
   private api?: Promise<any>;
 
   load(): Promise<any> {
-    return this.api ??= new Promise<any>((resolve, reject) => {
-      const script = document.createElement('script');
+    if (this.api) return this.api;
+    const script = document.createElement('script');
+    return this.api = new Promise<any>((resolve, reject) => {
       script.src = this.url;
       script.onload = () => {
         const api = (window as any).google?.accounts?.id;
@@ -20,6 +21,7 @@ export class GoogleScript {
       script.onerror = () => reject(new Error('Google sign-in could not be loaded'));
       document.head.append(script);
     }).catch(error => {
+      script.remove();
       this.api = undefined;
       throw error;
     });

@@ -144,6 +144,20 @@ describe('RecentactivityComponent', () => {
       await all(50);
     });
 
+    it('draws in one chain, also when filters are chosen quickly, and stops when the page is left', async () => {
+      await open();
+      http.expectOne(RECENT).flush(Array.from({ length: 50 }, (_, i) => ({ ...BILL, expenseId: i + 1 })));
+      const activity = harness.routeDebugElement!.componentInstance as RecentactivityComponent;
+      const waiting = new Set<unknown>();
+      const [set, clear] = [window.setTimeout, window.clearTimeout];
+      spyOn(window, 'setTimeout').and.callFake(((run: () => void, ms?: number) => { const id = set(run, ms); if (!ms) waiting.add(id); return id; }) as any);
+      spyOn(window, 'clearTimeout').and.callFake((id: any) => { waiting.delete(id); clear(id); });
+      for (const filter of [...activity.filters, ...activity.filters].filter(filter => filter.kind !== 'payment')) activity.choose(filter);
+      expect(waiting.size).toBe(1);
+      fixture.destroy();
+      expect(waiting.size).toBe(0);
+    });
+
     it('says when a filter has nothing', async () => {
       await open();
       await feed([BILL]);

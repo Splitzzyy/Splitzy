@@ -32,8 +32,9 @@ export class ToastComponent implements AfterViewInit, OnDestroy {
     let newest = 0;
     this.subscription = this.toasts$.subscribe(toasts => {
       const last = toasts.at(-1);
-      if (last?.action && last.id > newest) afterNextRender(() => this.followFocus(), { injector: this.injector });
-      newest = Math.max(newest, last?.id ?? 0);
+      if (!last || last.id <= newest) return; // only one left
+      newest = last.id;
+      if (last.action) afterNextRender(() => this.followFocus(), { injector: this.injector });
       if (!document.querySelector('dialog:modal')) return;
       container.hidePopover?.();
       container.showPopover?.();

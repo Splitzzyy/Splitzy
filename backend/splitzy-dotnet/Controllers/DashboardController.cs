@@ -63,6 +63,8 @@ namespace splitzy_dotnet.Controllers
             // Current user's balances per group
             var myBalances = allGroupBalances.Where(b => b.UserId == userId).ToList();
 
+            var myBalanceIn = myBalances.ToDictionary(b => b.GroupId, b => b.NetBalance);
+
             decimal totalBalance = myBalances.Sum(b => b.NetBalance);
             decimal youAreOwed = myBalances.Where(b => b.NetBalance > 0).Sum(b => b.NetBalance);
             decimal youOwe = myBalances.Where(b => b.NetBalance < 0).Sum(b => Math.Abs(b.NetBalance));
@@ -95,16 +97,12 @@ namespace splitzy_dotnet.Controllers
             }
 
             var groupWiseSummary = groupMemberships
-                .Select(gm =>
+                .Select(gm => new GroupSummary
                 {
-                    var balance = myBalances.FirstOrDefault(b => b.GroupId == gm.GroupId);
-                    return new GroupSummary
-                    {
-                        GroupId = gm.GroupId,
-                        GroupName = gm.GroupName,
-                        NetBalance = balance?.NetBalance ?? 0,
-                        MembersCount = gm.MembersCount
-                    };
+                    GroupId = gm.GroupId,
+                    GroupName = gm.GroupName,
+                    NetBalance = myBalanceIn.GetValueOrDefault(gm.GroupId),
+                    MembersCount = gm.MembersCount
                 })
                 .ToList();
 
@@ -172,10 +170,13 @@ namespace splitzy_dotnet.Controllers
                     .Select(gm => gm.GroupId)
                     .ToListAsync();
 
+                if (groupIds.Count == 0)
+                    return Ok(new List<RecentActivityDTO>());
+
                 // Only the columns the feed shows: no tracked entities, no user rows
                 var expenses = await _context.Expenses
                     .Where(e => groupIds.Contains(e.GroupId))
-                    .OrderByDescending(e => e.CreatedAt)
+                    .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.ExpenseId)
                     .Take(rows)
                     .Select(e => new
                     {
@@ -228,10 +229,11 @@ namespace splitzy_dotnet.Controllers
                 var logs = await _context.ActivityLogs
                     .Where(a => groupIds.Contains(a.GroupId) && a.ActionType != "SettleUp"
                         && !(a.ActionType == "AddExpense" && a.ExpenseId != null))
-                    .OrderByDescending(a => a.CreatedAt)
+                    .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id)
                     .Take(rows)
                     .Select(a => new
                     {
+                        a.Id,
                         a.GroupId,
                         a.ExpenseId,
                         a.UserId,
@@ -276,7 +278,8 @@ namespace splitzy_dotnet.Controllers
                             "UndoSettleUp" => "removed",
                             _ => log.ActionType.ToLower()
                         },
-                        ExpenseName = log.ActionType == "RemoveMember" && ActivityLog.RemovedUserId(log.Description) is int removedId
+                        ExpenseName = log.ActionType == "UndoSettleUp" ? $"a payment of ₹{(log.Amount ?? 0).ToString("N2", IndianNumbers)}"
+                            : log.ActionType == "RemoveMember" && ActivityLog.RemovedUserId(log.Description) is int removedId
                             && removedNames.TryGetValue(removedId, out var removedName) ? removedName : log.Description ?? "",
                         GroupName = groupName,
                         CreatedAt = log.CreatedAt,
@@ -289,14 +292,16 @@ namespace splitzy_dotnet.Controllers
                         // Null once the expense is deleted (activity_log.expense_id is ON DELETE SET NULL)
                         ExpenseId = log.ExpenseId,
                         Category = (int?)log.Category,
-                        YourShare = log.ExpenseId == null ? null : log.UserSplit ?? 0
+                        YourShare = log.ExpenseId == null ? null : log.UserSplit ?? 0,
+                        LogId = log.Id,
+                        LogType = log.ActionType
                     });
                 }
 
                 // From the settlements, not from their SettleUp logs: those don't say who was paid
                 var payments = await _context.Settlements
                     .Where(s => groupIds.Contains(s.GroupId))
-                    .OrderByDescending(s => s.CreatedAt)
+                    .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
                     .Take(rows)
                     .Select(s => new
                     {
@@ -339,6 +344,9 @@ namespace splitzy_dotnet.Controllers
                 return StatusCode(500, "An error occurred while fetching recent activity.");
             }
         }
+
+        /// <summary>1,23,456.00, whatever cultures the machine has.</summary>
+        private static readonly NumberFormatInfo IndianNumbers = new() { NumberGroupSizes = [3, 2] };
 
         /// <summary>One reminder per creditor and debtor in this time.</summary>
         public static readonly TimeSpan ReminderCooldown = IdempotentAttribute.Retention;

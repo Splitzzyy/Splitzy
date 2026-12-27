@@ -12,6 +12,7 @@ import { ExpenseModalComponent } from '../dashboard/expense-modal/expense-modal.
 import { SplitzService } from '../services/splitz.service';
 import { ExpenseCategory, ExpenseDetails } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
+import { IdempotencyKeys } from '../utils/idempotency.util';
 import { dayLabel } from '../utils/day-label.util';
 import { toPaise } from '../utils/split-amounts.util';
 import { ExpenseDetailsStore } from './expense-details.store';
@@ -138,11 +139,15 @@ export class ExpenseDetailsComponent implements OnChanges {
     this.title?.nativeElement.focus();
   }
 
+  /** New each time the form opens: the same content may be right again after someone else's change */
+  private idempotencyKeys = new IdempotencyKeys();
+
   edit(): void {
     if (this.editing()) return;
     this.problem.set('');
     this.saveError.set('');
     this.members.set(null);
+    this.idempotencyKeys = new IdempotencyKeys();
     this.editing.set(true);
     if (this.group?.members) return this.members.set(this.group.members);
     this.people = this.splitzService.onFetchGroupData(this.groupId).subscribe({
@@ -154,12 +159,12 @@ export class ExpenseDetailsComponent implements OnChanges {
     });
   }
 
-  save(changes: unknown): void {
+  save(changes: object): void {
     if (this.saving()) return; // a double click, before the button is disabled
     const id = this.expenseId;
     this.saving.set(true);
     this.saveError.set('');
-    this.splitzService.onUpdateExpense(changes).pipe(finalize(() => this.saving.set(false))).subscribe({
+    this.splitzService.onUpdateExpense(this.idempotencyKeys.addTo(changes)).pipe(finalize(() => this.saving.set(false))).subscribe({
       next: () => {
         if (this.left) return;
         if (id === this.expenseId) this.editing.set(false);

@@ -48,4 +48,3 @@ const AHEAD = 5.5 * 60 * 60 * 1000;
 
 /** The date in India, to be read with getUTC...() and toISOString(). Cheap: Intl takes a second for 400 expenses on a slow phone. */
 export const inIndia = (time: number) => new Date(time + AHEAD);
-export const serverTime = (time: string) => Date.parse(time + 'Z');

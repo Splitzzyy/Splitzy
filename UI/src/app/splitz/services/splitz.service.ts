@@ -130,16 +130,16 @@ export class SplitzService {
   }
 
   /** The API does a request with the same key and body once, and answers a repeat with the first result. */
-  private postOnce(endpoint: string, { idempotencyKey, ...body }: Idempotent<object>) {
-    return this.http.post<any>(`${this.BASE_URL}${endpoint}`, body, { headers: { 'Idempotency-Key': idempotencyKey } });
+  private sendOnce(method: 'POST' | 'PUT', endpoint: string, { idempotencyKey, ...body }: Idempotent<object>) {
+    return this.http.request<any>(method, `${this.BASE_URL}${endpoint}`, { body, headers: { 'Idempotency-Key': idempotencyKey } });
   }
 
   onSaveExpense(expense: any) {
-    return this.changing(this.postOnce(this.ENDPOINTS.EXPENSE, expense));
+    return this.changing(this.sendOnce('POST', this.ENDPOINTS.EXPENSE, expense));
   }
 
   onCreateGroup(group: any) {
-    return this.changing(this.postOnce(this.ENDPOINTS.CREATE_GROUP, group));
+    return this.changing(this.sendOnce('POST', this.ENDPOINTS.CREATE_GROUP, group));
   }
 
   /** The newest rows; an older API ignores the limit and sends 10. fillsPage: when the page has nothing to show without it, see FILLS_PAGE */
@@ -205,7 +205,7 @@ export class SplitzService {
     return this.http.post<any>(url, resetData);
   }
   onSettleExpense(request: Idempotent<SettleUpRequest>) {
-    return this.changing(this.postOnce(this.ENDPOINTS.SETTLEUP, request));
+    return this.changing(this.sendOnce('POST', this.ENDPOINTS.SETTLEUP, request));
   }
   /** Takes a recorded payment back. Not in environment.endpoints, see GROUP_API */
   onTakeBackSettlement(settlementId: number) {
@@ -324,9 +324,8 @@ export class SplitzService {
     return this.http.post<any>(url, reminderData);
   }
 
-  onUpdateExpense(expense: any) {
-    const url = `${this.BASE_URL}${this.ENDPOINTS.UPDATE_EXPENSE}`;
-    return this.changing(this.http.put<any>(url, expense));
+  onUpdateExpense(expense: Idempotent<object>) {
+    return this.changing(this.sendOnce('PUT', this.ENDPOINTS.UPDATE_EXPENSE, expense));
   }
 
   onGetExpenseDetails(expenseId: number) {

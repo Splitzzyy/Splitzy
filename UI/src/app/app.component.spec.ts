@@ -199,7 +199,6 @@ describe('when the server does not answer', () => {
     const FAILURES = [
       ['a 503', (url: string) => http.expectOne(url).flush('<html>down</html>', DOWN)],
       ['no connection', (url: string) => http.expectOne(url).error(new ProgressEvent('error'))],
-      ['too many requests', (url: string) => http.expectOne(url).flush('Slow down', { status: 429, statusText: 'Too Many Requests' })],
       ['a web page of a proxy', (url: string) => http.expectOne(url).error(new ProgressEvent('error'), { status: 200, statusText: 'OK' })]
     ] as const;
     for (const [what, fail] of FAILURES) {
@@ -221,6 +220,20 @@ describe('when the server does not answer', () => {
         expect(page().querySelector('main h1')!.textContent).toContain('Goa trip');
       });
     }
+
+    it('but not after too many requests: the page stays and loads with its own "Try again"', async () => {
+      await go('/group/7/1');
+      dashboard();
+      http.expectOne(group(1)).flush('Slow down', { status: 429, statusText: 'Too Many Requests' });
+      await settled();
+      expect(unavailable()).toBeFalse();
+      expect(page().querySelector('main [role=alert]')!.textContent).toContain("Couldn't load this group.");
+      button('Try again').click();
+      await settled();
+      http.expectOne(group(1)).flush(goa);
+      await settled();
+      expect(page().querySelector('main h1')!.textContent).toContain('Goa trip');
+    });
 
     it('the activity page', async () => {
       await go('/recent-activity');

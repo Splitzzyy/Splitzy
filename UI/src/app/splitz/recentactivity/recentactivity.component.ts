@@ -44,10 +44,13 @@ export class RecentactivityComponent {
   readonly rows = signal<ActivityRow[] | null>(null);
   readonly failed = signal(false);
   readonly again = new Subject<void>();
-  readonly days = computed(() => {
+  private readonly shown = computed(() => {
     const { kind } = this.filter();
+    return (this.rows() ?? []).filter(row => !kind || row.kind === kind);
+  });
+  readonly days = computed(() => {
     const days = new Map<string, ActivityRow[]>();
-    for (const row of (this.rows() ?? []).filter(row => !kind || row.kind === kind).slice(0, this.drawn())) {
+    for (const row of this.shown().slice(0, this.drawn())) {
       days.set(row.day, [...days.get(row.day) ?? [], row]);
     }
     return [...days];
@@ -90,7 +93,10 @@ export class RecentactivityComponent {
 
     const resized = () => this.wide.set(this.media.matches);
     this.media.addEventListener('change', resized);
-    inject(DestroyRef).onDestroy(() => this.media.removeEventListener('change', resized));
+    inject(DestroyRef).onDestroy(() => {
+      this.media.removeEventListener('change', resized);
+      clearTimeout(this.drawing);
+    });
   }
 
   choose(filter: (typeof this.filters)[number]): void {
@@ -99,8 +105,11 @@ export class RecentactivityComponent {
     this.drawMore();
   }
 
+  private drawing?: ReturnType<typeof setTimeout>;
+
   private drawMore(): void {
-    if (this.drawn() < (this.rows()?.length ?? 0)) setTimeout(() => {
+    clearTimeout(this.drawing);
+    if (this.drawn() < this.shown().length) this.drawing = setTimeout(() => {
       this.drawn.update(rows => rows + AT_ONCE);
       this.drawMore();
     });
@@ -157,7 +166,7 @@ export class RecentactivityComponent {
   private focusRow(expenseId?: number | null): void {
     this.afterRender(() => {
       const rows = [...this.page.querySelectorAll<HTMLElement>(`[data-expense="${expenseId}"]`)];
-      (rows.find(row => row === this.opener) ?? rows[0] ?? this.page.querySelector<HTMLElement>('h1')!).focus();
+      (rows.find(row => row === this.opener) ?? rows[0] ?? this.page.querySelector<HTMLElement>('h1'))?.focus();
     });
   }
 

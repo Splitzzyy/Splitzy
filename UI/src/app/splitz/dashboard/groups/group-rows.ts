@@ -1,6 +1,7 @@
 import { MoneyPipe } from '../../../shared/money.pipe';
 import { ActivityRow } from '../../recentactivity/activity-rows';
-import { GroupExpense, GroupOverview, inIndia, serverTime } from './group-overview';
+import { GroupExpense, GroupOverview, inIndia } from './group-overview';
+import { serverTime } from '../../utils/day-label.util';
 
 const money = (amount: number) => new MoneyPipe().transform(amount);
 

@@ -341,6 +341,39 @@ namespace spllitzy_dotnet_tests
             Assert.That(rows.Select(a => (a.ExpenseId, a.Category, a.YourShare)), Is.All.EqualTo(((int?)null, (int?)null, (decimal?)null)));
         }
 
+        [Test]
+        public async Task RecentActivity_WithoutGroups_IsEmpty()
+        {
+            var me = TestHelper.CreateTestUser("me@example.com", "Me");
+            _context.Add(me);
+            await _context.SaveChangesAsync();
+            TestHelper.SetCaller(_controller, me.UserId);
+
+            Assert.That(await RecentAsync(50), Is.Empty);
+        }
+
+        [Test]
+        public async Task RecentActivity_RowsOfTheSameTime_AreNewestFirst_AndLogRowsHaveTheirOwnId()
+        {
+            var (_, friend, groupId) = await SeedGroupAsync();
+            var time = new DateTime(2026, 1, 1);
+            for (var i = 0; i < 3; i++)
+            {
+                var expense = TestHelper.CreateTestExpense(groupId, friend, 1, $"Expense {i}");
+                expense.CreatedAt = time;
+                _context.Add(expense);
+                _context.Add(new ActivityLog { GroupId = groupId, UserId = friend, ActionType = "JoinGroup", Description = $"Log {i}", CreatedAt = time });
+                await _context.SaveChangesAsync();
+            }
+
+            var feed = await RecentAsync(50);
+
+            Assert.That(feed.Select(a => a.ExpenseName), Is.EqualTo(new[] { "Expense 2", "Expense 1", "Expense 0", "Log 2", "Log 1", "Log 0" }));
+            Assert.That(feed.Take(3).Select(a => (a.LogId, a.LogType)), Is.All.EqualTo(((int?)null, (string?)null)));
+            Assert.That(feed.Skip(3).Select(a => a.LogId), Is.Unique.And.All.Not.Null);
+            Assert.That(feed.Skip(3).Select(a => a.LogType), Is.All.EqualTo("JoinGroup"));
+        }
+
         [TestCase(null, 10)]
         [TestCase(0, 1)]
         [TestCase(-5, 1)]
@@ -393,6 +426,8 @@ namespace spllitzy_dotnet_tests
             var row = (await RecentAsync()).Single();
 
             Assert.That((row.Actor, row.Action, row.ExpenseName, row.GroupName, row.Impact.Type, row.Impact.Amount), Is.EqualTo(("Friend", "removed", text, "Trip", "info", amount)));
+            Assert.That(row.LogType, Is.EqualTo("UndoSettleUp"));
+            Assert.That(_context.ActivityLogs.Single(a => a.ActionType == "UndoSettleUp").Description, Is.Null, "the text is made when it is read");
             Assert.That((row.ExpenseId, row.SettlementId, row.PaidToName, row.Category, row.YourShare),
                 Is.EqualTo(((int?)null, (int?)null, (string?)null, (int?)null, (decimal?)null)));
         }

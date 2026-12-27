@@ -2,7 +2,7 @@ import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectorRef, Component, DestroyRef, Injector, OnInit, afterNextRender, inject } from '@angular/core';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { Observable, finalize } from 'rxjs';
+import { Observable, finalize, takeUntil } from 'rxjs';
 import { AvatarComponent } from '../../shared/avatar.component';
 import { DialogComponent } from '../../shared/dialog.component';
 import { IconComponent } from '../../shared/icon.component';
@@ -71,7 +71,7 @@ export class ProfileComponent implements OnInit {
 
   load(): void {
     this.loadError = '';
-    this.splitzService.getProfile().subscribe({
+    this.splitzService.getProfile().pipe(takeUntil(this.splitzService.session$)).subscribe({
       next: profile => this.showProfile(profile),
       error: error => this.loadError = this.errorText(error, 'Could not load your profile. Please try again.')
     });

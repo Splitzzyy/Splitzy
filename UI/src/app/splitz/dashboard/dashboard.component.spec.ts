@@ -12,6 +12,7 @@ import { renderAtWidth } from '../../testing/render-at-width';
 import { expectSavedOnce } from '../../testing/save-once';
 import { FILLS_PAGE } from '../services/api-availability.service';
 import { SplitzService } from '../services/splitz.service';
+import { Idempotent } from '../utils/idempotency.util';
 import { ToastAction } from '../splitz.model';
 import { ExpenseModalComponent } from './expense-modal/expense-modal.component';
 import { SettleupComponent } from './settleup/settleup.component';
@@ -388,7 +389,7 @@ describe('DashboardComponent', () => {
       answer();
       feed();
       openBill();
-      TestBed.inject(SplitzService).onUpdateExpense({ expenseId: 23 }).subscribe();
+      TestBed.inject(SplitzService).onUpdateExpense({ expenseId: 23, idempotencyKey: 'k' } as Idempotent<object>).subscribe();
       http.expectOne(UPDATE_EXPENSE).flush({});
       answer();
       details();

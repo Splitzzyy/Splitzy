@@ -95,6 +95,7 @@ describe('GoogleSignInComponent', () => {
     page.detectChanges();
     expect(page.nativeElement.textContent).toContain('Use your email instead');
     page.destroy();
+    expect(document.querySelector('script[src*="missing-script"]')).toBeNull();
 
     script.url = FAKE;
     const next = open();

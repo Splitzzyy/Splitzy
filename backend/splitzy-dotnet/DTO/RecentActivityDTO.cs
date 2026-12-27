@@ -20,6 +20,10 @@
         public int? SettlementId { get; set; }
         /// <summary>For payments: "You" or the receiver's name.</summary>
         public string? PaidToName { get; set; }
+        /// <summary>Unique among the rows from the activity log; null for expenses and payments, which have their own id.</summary>
+        public int? LogId { get; set; }
+        /// <summary>Tells apart what <see cref="Action"/> calls the same, e.g. "RemoveMember" and "UndoSettleUp"; null like LogId.</summary>
+        public string? LogType { get; set; }
     }
     public class ActivityImpact
     {

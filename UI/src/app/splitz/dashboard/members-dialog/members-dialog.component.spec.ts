@@ -511,6 +511,7 @@ describe('MembersDialogComponent', () => {
   it('exports every expense as a file named after the group', async () => {
     let blob: Blob | undefined;
     let file = '';
+    const revoke = spyOn(URL, 'revokeObjectURL');
     spyOn(URL, 'createObjectURL').and.callFake(b => (blob = b as Blob, 'blob:test'));
     spyOn(HTMLAnchorElement.prototype, 'click').and.callFake(function (this: HTMLAnchorElement) { file = this.download; });
     const expenses = Array.from({ length: 300 }, (_, i) => ({ createdAt: '2026-12-15T10:00:00', name: `Chai ${i}`, amount: 100, paidBy: 'Ann', youOwe: 0, youLent: 50 }));
@@ -518,6 +519,8 @@ describe('MembersDialogComponent', () => {
     click('Export expenses as CSV');
     expect(file).toBe('Goa trip_Expenses.csv');
     expect((await blob!.text()).split('\n').length).toBe(301);
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    expect(revoke).toHaveBeenCalledOnceWith('blob:test');
   });
 
   it('has nothing to export without expenses', () => {

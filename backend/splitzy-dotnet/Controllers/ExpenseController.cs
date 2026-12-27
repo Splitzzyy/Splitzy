@@ -308,6 +308,15 @@ namespace splitzy_dotnet.Controllers
         [HttpGet("{expenseId:int}")]
         public async Task<IActionResult> GetExpenseDetails(int expenseId)
         {
+            var notFound = NotFound(new ApiResponse<object> { Success = false, Message = "Expense not found" });
+            var groupId = await _context.Expenses.Where(e => e.ExpenseId == expenseId).Select(e => (int?)e.GroupId).FirstOrDefaultAsync();
+            if (groupId == null)
+                return notFound;
+
+            var callerId = HttpContext.GetCurrentUserId();
+            if (!await _context.GroupMembers.AnyAsync(gm => gm.GroupId == groupId && gm.UserId == callerId))
+                return Forbid();
+
             var expense = await _context.Expenses
                 .AsNoTracking()
                 .Include(e => e.Group)
@@ -315,17 +324,8 @@ namespace splitzy_dotnet.Controllers
                 .Include(e => e.Payers)
                 .FirstOrDefaultAsync(e => e.ExpenseId == expenseId);
 
-            if (expense == null)
-            {
-                return NotFound(new ApiResponse<object>
-                {
-                    Success = false,
-                    Message = "Expense not found"
-                });
-            }
-
-            if (!(await GetMemberIdsAsync(expense.GroupId)).Contains(HttpContext.GetCurrentUserId()))
-                return Forbid();
+            if (expense == null) // deleted meanwhile
+                return notFound;
 
             var userIds = expense.ExpenseSplits
                                 .Select(s => s.UserId)

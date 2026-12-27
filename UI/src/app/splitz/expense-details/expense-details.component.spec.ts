@@ -1,5 +1,5 @@
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
@@ -247,6 +247,32 @@ describe('ExpenseDetailsComponent', () => {
       http.expectOne(UPDATE).error(new ProgressEvent('error'));
       await refresh();
       expect(problem()).toBe('Could not save the expense. Please try again.');
+    });
+
+    it('sends the same key when the same edit is tried again, and a new one when the form is opened again', async () => {
+      const keys: (string | null)[] = [];
+      const save = async (finish: (request: TestRequest) => void) => {
+        form()!.saveExpense();
+        const request = http.expectOne(UPDATE);
+        keys.push(request.request.headers.get('Idempotency-Key'));
+        expect(request.request.body.idempotencyKey).toBeUndefined();
+        finish(request);
+        await refresh();
+      };
+      await answer();
+      await openForm();
+      await save(request => request.error(new ProgressEvent('error')));
+      await save(request => request.flush({}));
+      await answer();
+      await click('Edit expense');
+      http.expectOne(GROUP).flush({ groupId: 1, name: 'Goa trip', members: MEMBERS });
+      await until(() => (fixture.detectChanges(), !!form()), 3000);
+      await answer();
+      await save(request => request.flush({}));
+      await answer();
+      expect(keys[0]).toBeTruthy();
+      expect(keys[1]).toBe(keys[0]);
+      expect(keys[2]).not.toBe(keys[0]);
     });
 
     it('says why the form does not open', async () => {

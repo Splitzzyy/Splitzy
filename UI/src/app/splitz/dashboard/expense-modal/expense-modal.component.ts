@@ -371,7 +371,7 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
 
     const me = this.splitMembers.find(m => m.id === this.currentUserId);
     const share = me ? this.getSplitAmount(me) : 0;
-    const paid = this.multiplePayers ? this.paidAmounts[this.currentUserId] : this.paidBy === this.currentUserId ? this.amount! : 0;
+    const paid = this.multiplePayers ? this.paidAmounts[this.currentUserId] ?? 0 : this.paidBy === this.currentUserId ? this.amount! : 0;
     const change = toPaise(paid) - toPaise(share);
     if (change > 0) return { text: 'You get back', amount: change / 100, color: 'text-get' };
     if (change === 0) return { text: 'No change for you' };

@@ -232,11 +232,12 @@ export class MembersDialogComponent implements OnInit, OnChanges {
   // ---------- the group ----------
 
   exportCsv(): void {
-    const url = URL.createObjectURL(new Blob([expensesCsv(this.overview.expenses!)], { type: 'text/csv;charset=utf-8;' }));
+    const url = URL.createObjectURL(new Blob([expensesCsv(this.overview.expenses ?? [])], { type: 'text/csv;charset=utf-8;' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = `${this.overview.name}_Expenses.csv`;
     link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000); // after the download has started
   }
 
   askLeave(): void {

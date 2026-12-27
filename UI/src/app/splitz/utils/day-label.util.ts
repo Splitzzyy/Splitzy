@@ -6,12 +6,16 @@ function dayIn(time: number): { day: string; year: string } {
   return { day: `${parts['weekday']} ${parts['day']} ${parts['month']}`, year: parts['year'] };
 }
 
+/** Server times are UTC, most of them without a Z. NaN for a missing time. */
+export const serverTime = (time: string | null | undefined) =>
+  Date.parse(/(Z|[+-]\d\d:\d\d)$/.test(time ?? '') ? time! : time + 'Z');
+
 /**
  * "Today", "Yesterday", "Sat 12 Dec", or "Sat 13 Dec 2025" when it isn't this year: calendar days in India, wherever
- * the browser is. Server times are UTC, most of them without a Z. Nothing for a missing time.
+ * the browser is. Nothing for a missing time.
  */
-export function dayLabel(serverTime: string | null | undefined, now = Date.now()): string {
-  const time = Date.parse(/(Z|[+-]\d\d:\d\d)$/.test(serverTime ?? '') ? serverTime! : serverTime + 'Z');
+export function dayLabel(value: string | null | undefined, now = Date.now()): string {
+  const time = serverTime(value);
   if (!(time > 0)) return ''; // also the year 1, which the API sends when it has no time
   const { day, year } = dayIn(time);
   const isDay = (other: number) => dayIn(other).day === day && dayIn(other).year === year;

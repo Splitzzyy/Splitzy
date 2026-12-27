@@ -88,7 +88,7 @@ describe('SplitzService', () => {
   describe('changed$', () => {
     const changes: Record<string, () => Observable<unknown>> = {
       'adding an expense': () => service.onSaveExpense({ idempotencyKey: 'k' }),
-      'editing an expense': () => service.onUpdateExpense({}),
+      'editing an expense': () => service.onUpdateExpense({ idempotencyKey: 'k' }),
       'deleting an expense': () => service.onDeleteExpense(1),
       'settling up': () => service.onSettleExpense({ groupId: 1, paidByUserId: 1, paidToUserId: 2, amount: 1, idempotencyKey: 'k' }),
       'taking a payment back': () => service.onTakeBackSettlement(1),

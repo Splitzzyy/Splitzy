@@ -74,6 +74,14 @@ describe('profile page', () => {
     localStorage.clear();
   });
 
+  it('stores no name when the profile arrives after logging out', async () => {
+    await open(null);
+    const request = http.expectOne(`${USER}/me`);
+    TestBed.inject(SplitzService).clearLocalSession();
+    if (!request.cancelled) request.flush(ANN);
+    expect(localStorage.getItem('userName')).toBeNull();
+  });
+
   it('shows the name, the read-only email and since when', async () => {
     await open();
     expect(field('name').value).toBe('Ann Lee');

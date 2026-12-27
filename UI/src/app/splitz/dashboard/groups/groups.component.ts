@@ -93,6 +93,7 @@ export class GroupsComponent {
   private readonly canGoBack: boolean;
 
   constructor() {
+    this.destroyRef.onDestroy(() => clearTimeout(this.drawing));
     const opened = this.router.getCurrentNavigation();
     this.canGoBack = !!opened?.previousNavigation && opened.trigger !== 'popstate' && !opened.extras.replaceUrl;
 
@@ -137,10 +138,13 @@ export class GroupsComponent {
     afterNextRender(() => this.sections()!.nativeElement.querySelectorAll<HTMLElement>('li[data-row]')[first]?.focus({ preventScroll: true }), { injector: this.injector });
   }
 
+  private drawing?: ReturnType<typeof setTimeout>;
+
   private drawMore(): void {
+    clearTimeout(this.drawing);
     if (this.drawn() >= Math.min(this.limit(), this.rows().length)) return;
     this.drawn.update(rows => rows + AT_ONCE);
-    setTimeout(() => this.drawMore());
+    this.drawing = setTimeout(() => this.drawMore());
   }
 
   /** From the bar at the bottom of a phone, which is there when the person owes something. */
@@ -165,7 +169,7 @@ export class GroupsComponent {
       const page = this.page.nativeElement;
       const rows = [...page.querySelectorAll<HTMLElement>('[data-expense]')];
       const at = rows.findIndex(row => row.dataset['expense'] === `${id}`);
-      (rows[deleted ? at + 1 : at] ?? rows[at - 1] ?? page.querySelector<HTMLElement>('h1')!).focus();
+      (rows[deleted ? at + 1 : at] ?? rows[at - 1] ?? page.querySelector<HTMLElement>('h1'))?.focus();
     }, { injector: this.injector });
   }
 
