@@ -32,7 +32,7 @@
       <form [formGroup]="nameForm" (ngSubmit)="saveName()" class="flex flex-col gap-3.5">
         <div class="flex flex-col gap-1.5">
           <label for="name" class="font-medium">Name</label>
-          <input id="name" type="text" formControlName="name" autocomplete="name" [class]="input"
+          <input appLeftAfterPress id="name" type="text" formControlName="name" autocomplete="name" [class]="input"
             [attr.aria-invalid]="invalid(nameForm.controls.name)" aria-describedby="name-error">
           <p id="name-error" [class]="fieldError">
             @if (invalid(nameForm.controls.name)) { Enter a name of at most 100 characters }</p>
@@ -62,7 +62,7 @@
         @for (field of passwordFields; track field.name) {
         <div class="flex flex-col gap-1.5">
           <label [for]="field.name" class="font-medium">{{ field.label }}</label>
-          <input [id]="field.name" [type]="showPasswords ? 'text' : 'password'" [formControlName]="field.name"
+          <input appLeftAfterPress [id]="field.name" [type]="showPasswords ? 'text' : 'password'" [formControlName]="field.name"
             [attr.autocomplete]="field.autocomplete" [class]="input" [attr.aria-invalid]="invalid(passwordForm.get(field.name)!)"
             [attr.aria-describedby]="field.name + '-error' + (field.name === 'newPassword' ? ' password-rule' : '')">
           @if (field.name === 'newPassword') {
@@ -122,7 +122,7 @@
     <div class="flex flex-col gap-1.5">
       <label for="confirmation" class="font-medium wrap-anywhere">
         {{ profile.hasPassword ? 'Your password' : 'Type your email (' + profile.email + ') to confirm' }}</label>
-      <input id="confirmation" [type]="profile.hasPassword ? 'password' : 'email'" formControlName="confirmation" [attr.autofocus]="unsettled.length ? null : ''"
+      <input appLeftAfterPress id="confirmation" [type]="profile.hasPassword ? 'password' : 'email'" formControlName="confirmation" [attr.autofocus]="unsettled.length ? null : ''"
         [attr.autocomplete]="profile.hasPassword ? 'current-password' : 'off'" [class]="input"
         [attr.aria-invalid]="invalid(deleteForm.controls.confirmation)" aria-describedby="confirmation-error">
       <p id="confirmation-error" [class]="fieldError">

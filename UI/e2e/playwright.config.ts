@@ -23,7 +23,7 @@ export default defineConfig({
   },
   projects: [
     { name: 'desktop', use: { browserName: 'chromium', viewport: desktop } },
-    { name: 'phone', use: { browserName: 'chromium', viewport: phone } },
+    { name: 'phone', use: { browserName: 'chromium', viewport: phone, hasTouch: true } },
     { name: 'firefox', use: { browserName: 'firefox', viewport: desktop } },
     { name: 'webkit', use: { browserName: 'webkit', viewport: phone } }
   ]

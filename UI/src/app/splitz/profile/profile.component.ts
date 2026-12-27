@@ -6,6 +6,7 @@ import { Observable, finalize } from 'rxjs';
 import { AvatarComponent } from '../../shared/avatar.component';
 import { DialogComponent } from '../../shared/dialog.component';
 import { IconComponent } from '../../shared/icon.component';
+import { LeftAfterPressDirective } from '../../shared/left-after-press.directive';
 import { MoneyPipe } from '../../shared/money.pipe';
 import { DashboardStore } from '../services/dashboard.store';
 import { SplitzService } from '../services/splitz.service';
@@ -20,7 +21,7 @@ const text = (...validators: any[]) => new FormControl('', { nonNullable: true, 
 /** The signed-in person's account: name, password, and deleting it. A form is disabled while it is being sent. */
 @Component({
   selector: 'app-profile',
-  imports: [AvatarComponent, DatePipe, DialogComponent, IconComponent, MoneyPipe, NgTemplateOutlet, ReactiveFormsModule, RouterLink],
+  imports: [AvatarComponent, DatePipe, DialogComponent, IconComponent, LeftAfterPressDirective, MoneyPipe, NgTemplateOutlet, ReactiveFormsModule, RouterLink],
   templateUrl: './profile.component.html'
 })
 export class ProfileComponent implements OnInit {
