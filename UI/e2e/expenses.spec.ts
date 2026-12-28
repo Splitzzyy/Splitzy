@@ -54,8 +54,8 @@ test('expenses split equally, by amount and with several payers', async ({ perso
     const now = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Kolkata', year: 'numeric', month: 'numeric' }).formatToParts();
     const year = now.find(part => part.type === 'year')!.value;
     const [month, name] = now.find(part => part.type === 'month')!.value === '1' ? ['02', 'February'] : ['01', 'January'];
-    await sql(DATABASE, `UPDATE expenses SET created_at = $1 WHERE name = 'Dinner' AND group_id =
-      (SELECT group_id FROM group_members JOIN users USING (user_id) WHERE email = $2)`, [`${year}-${month}-15T06:00:00`, anna.email]);
+    await sql(DATABASE, `UPDATE expenses SET expense_date = $1 WHERE name = 'Dinner' AND group_id =
+      (SELECT group_id FROM group_members JOIN users USING (user_id) WHERE email = $2)`, [`${year}-${month}-15`, anna.email]);
     await openGroup(page, 'Goa trip');
     await expect(await section(page, 'Expenses')).toContainText('Hotel');
     await expectAccessible(page);

@@ -56,8 +56,7 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
   /** Like 2026-12-12, and empty while it isn't a whole date. Never made into a Date: that could move it by a day. */
   date = dayInIndia(Date.now());
   note = '';
-  readonly today = this.date;
-  /** What the form started with. Only what the person changed is sent. */
+  /** What the form started with. An edit sends only what the person changed. */
   private saved = { date: this.date, note: '' };
   /** The members of the chosen group, or the expense to edit */
   loading = false;
@@ -368,6 +367,13 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
     return payments.length > 0 && payments.every(p => p.amount > 0) && this.getPaymentsRemaining() === 0;
   }
 
+  /** Today here or in India, whichever is later. The API allows a day that has started somewhere. */
+  get latestDate(): string {
+    const now = Date.now();
+    const here = new Date(now - new Date(now).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+    return here > dayInIndia(now) ? here : dayInIndia(now);
+  }
+
   /** What is missing before it can be saved. */
   problem(): string | null {
     const amount = this.amount ?? 0;
@@ -380,7 +386,7 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
       : !this.description.trim() ? 'Say what it was for'
       : this.description.length > 255 ? 'Use a shorter text'
       : this.date !== this.saved.date && !this.date ? 'Pick a date'
-      : this.date !== this.saved.date && this.date > dayInIndia(Date.now()) ? "The date can't be in the future"
+      : this.date !== this.saved.date && this.date > this.latestDate ? "The date can't be in the future"
       : this.date !== this.saved.date && this.date < '2000' ? "The date can't be before 2000"
       : this.note.trim().length > 500 ? 'Use a shorter note'
       : !this.isSomeoneSelected() ? 'Pick who shares it'
@@ -432,8 +438,9 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
           userId: m.id,
           amount: roundToPaise(this.getSplitAmount(m))
         })),
-      // Without a date the API takes the day it is entered, or keeps the stored one
-      ...this.date !== this.saved.date && { expenseDate: this.date },
+      // A new expense always has the day that is shown. If it were left out until midnight has passed, saving again after a
+      // lost answer would be a different request, and the API would add the expense twice
+      ...(this.addOrEdit === 'Add' ? this.dateAndNoteSupported : this.date !== this.saved.date) && { expenseDate: this.date },
       ...this.note.trim() !== this.saved.note && { note: this.note.trim() }
     };
 

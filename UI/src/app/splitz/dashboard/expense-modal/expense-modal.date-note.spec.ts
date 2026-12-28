@@ -56,11 +56,45 @@ describe('ExpenseModalComponent date and note', () => {
   beforeEach(() => now = spyOn(Date, 'now').and.returnValue(Date.parse('2026-12-23T18:40:00Z')));
   afterEach(() => localStorage.removeItem('lastGroupId'));
 
-  it('starts with today in India and an empty note, and sends neither when they stay like that', async () => {
+  it('starts with today in India and an empty note, and sends the day it shows', async () => {
     await open();
     expect([date().value, date().min, date().max, note().value]).toEqual(['2026-12-24', '2000-01-01', '2026-12-24', '']);
-    now.and.returnValue(Date.parse('2026-12-24T18:40:00Z')); // open past midnight: the API takes the new day
-    expect(save()).toEqual([]);
+    expect(save()).toEqual([['expenseDate', '2026-12-24']]);
+  });
+
+  it('sends the same day with the same key when it is saved again after midnight', async () => {
+    await open();
+    save();
+    const first = sent;
+    now.and.returnValue(Date.parse('2026-12-24T18:40:00Z')); // 00:10 on the 25th in India
+    await refresh();
+    expect(date().value).toBe('2026-12-24');
+    expect(save()).toEqual([['expenseDate', '2026-12-24']]);
+    expect(sent).toEqual(first);
+  });
+
+  it('allows the later of today here and today in India, also when the form was opened before midnight', async () => {
+    const offset = spyOn(Date.prototype, 'getTimezoneOffset');
+    const latest = async (time: string, minutesAhead: number) => {
+      now.and.returnValue(Date.parse(time));
+      offset.and.returnValue(-minutesAhead);
+      await refresh();
+      return date().max;
+    };
+    now.and.returnValue(Date.parse('2026-12-23T18:20:00Z'));
+    offset.and.returnValue(-330);
+    await open();
+    expect(await latest('2026-12-23T18:20:00Z', 330)).toBe('2026-12-23');
+    expect(await latest('2026-12-23T18:40:00Z', 330)).toBe('2026-12-24'); // midnight in India
+    expect(await latest('2026-12-23T18:40:00Z', -480)).toBe('2026-12-24'); // Los Angeles is a day behind
+    expect(await latest('2026-12-24T11:00:00Z', 330)).toBe('2026-12-24');
+    expect(await latest('2026-12-24T11:00:00Z', 780)).toBe('2026-12-25'); // midnight in Auckland, 16:30 in India
+
+    expect(date().value).toBe('2026-12-23');
+    await type(date(), '2026-12-26');
+    expect(footer()).toBe("The date can't be in the future");
+    await type(date(), '2026-12-25');
+    expect(save()).toEqual([['expenseDate', '2026-12-25']]);
   });
 
   it('sends the chosen day as it is, and the note without spaces around it', async () => {
@@ -79,7 +113,7 @@ describe('ExpenseModalComponent date and note', () => {
       expect(page().querySelector<HTMLButtonElement>('button[form]')!.disabled).toBeTrue();
     }
     await type(date(), '2026-12-24');
-    expect(save()).toEqual([]);
+    expect(save()).toEqual([['expenseDate', '2026-12-24']]);
   });
 
   it('refuses a note that is too long, and cuts nothing off', async () => {
