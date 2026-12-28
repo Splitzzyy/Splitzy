@@ -17,9 +17,10 @@ import { dayLabel } from '../utils/day-label.util';
 import { toPaise } from '../utils/split-amounts.util';
 import { ExpenseDetailsStore } from './expense-details.store';
 import { ExpenseHistoryComponent } from './expense-history.component';
+import { showRestored, undoDelete } from './undo-delete';
 
 /**
- * Everything about one expense, with Edit and Delete. Brings its own dialog, or with `panel` a card for the page. The
+ * Everything about one expense, with Edit and Delete, or Restore when it is deleted. Brings its own dialog, or with `panel` a card for the page. The
  * page provides ExpenseDetailsStore. After an edit it reloads by itself, and SplitzService.changed$ tells everyone else.
  */
 @Component({
@@ -56,19 +57,23 @@ export class ExpenseDetailsComponent implements OnChanges {
   /** From the click on Edit until the form is closed */
   readonly editing = signal(false);
   readonly members = signal<unknown[] | null>(null);
+  readonly restoring = signal(false);
   readonly saving = signal(false);
   readonly saveError = signal('');
   readonly problem = signal('');
 
   @ViewChild('title') private title?: ElementRef<HTMLElement>;
   @ViewChild('keepButton') private keepButton?: ElementRef<HTMLElement>;
+  @ViewChild('editButton') private editButton?: ElementRef<HTMLElement>;
   @ViewChild('deleteButton') private deleteButton?: ElementRef<HTMLElement>;
   @ViewChild('confirmButton') private confirmButton?: ElementRef<HTMLElement>;
+  @ViewChild('restoreButton') private restoreButton?: ElementRef<HTMLElement>;
   private people?: Subscription;
   /** The page is gone or the person signed out: an answer that arrives now does nothing here */
   private left = false;
 
   readonly day = computed(() => dayLabel(this.expense()?.createdAt));
+  readonly deletedDay = computed(() => dayLabel(this.expense()?.deletedAt));
   readonly category = computed(() => ExpenseCategory[this.expense()?.category ?? -1]);
   readonly payers = computed(() => {
     const { payments, paidBy, amount } = this.expense()!;
@@ -96,8 +101,10 @@ export class ExpenseDetailsComponent implements OnChanges {
       takeUntil(this.splitzService.session$),
       takeUntilDestroyed()
     ).subscribe(({ expense, failure }) => {
+      const restored = this.expense()?.deletedAt && expense && !expense.deletedAt;
       this.expense.set(expense);
       this.failure.set(failure);
+      if (restored) this.focusNext(() => this.editButton);
     });
 
     const leave = () => {
@@ -116,6 +123,7 @@ export class ExpenseDetailsComponent implements OnChanges {
     this.asking.set(false);
     this.editing.set(false);
     this.problem.set('');
+    this.restoreKeys = new IdempotencyKeys();
     this.load.next();
   }
 
@@ -195,7 +203,7 @@ export class ExpenseDetailsComponent implements OnChanges {
     this.splitzService.onDeleteExpense(id).pipe(finalize(() => this.deletingId.set(null))).subscribe({
       next: () => {
         if (this.left) return;
-        this.splitzService.show('Expense deleted', 'success');
+        this.splitzService.show('Expense deleted', 'success', undefined, { label: 'Undo', run: undoDelete(this.splitzService, id) });
         this.deleted.emit(id);
       },
       error: error => {
@@ -204,6 +212,28 @@ export class ExpenseDetailsComponent implements OnChanges {
         if (id !== this.expenseId) return this.splitzService.show(message, 'error', 5000);
         this.problem.set(message);
         this.focusNext(() => this.confirmButton);
+      }
+    });
+  }
+
+  /** Kept until it worked, so that trying again after a lost answer is the same request */
+  private restoreKeys = new IdempotencyKeys();
+
+  restore(): void {
+    const id = this.expenseId;
+    this.restoring.set(true);
+    this.problem.set('');
+    this.splitzService.restoreExpense(id, this.restoreKeys.addTo({})).pipe(finalize(() => this.restoring.set(false))).subscribe({
+      next: ({ restored }) => {
+        this.restoreKeys = new IdempotencyKeys();
+        if (!this.left) showRestored(this.splitzService, restored);
+      },
+      error: error => {
+        if (this.left) return;
+        const message = apiErrorMessage(error, 'Could not restore the expense. Please try again.');
+        if (id !== this.expenseId) return this.splitzService.show(message, 'error', 5000);
+        this.problem.set(message);
+        this.focusNext(() => this.restoreButton);
       }
     });
   }

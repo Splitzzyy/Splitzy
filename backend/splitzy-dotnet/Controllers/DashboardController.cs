@@ -272,6 +272,7 @@ namespace splitzy_dotnet.Controllers
                         a.Id,
                         a.GroupId,
                         a.ExpenseId,
+                        a.ExpenseRef,
                         a.UserId,
                         a.ActionType,
                         a.Description,
@@ -302,6 +303,7 @@ namespace splitzy_dotnet.Controllers
                             "AddExpense" => "added",
                             "UpdateExpense" => "updated",
                             "DeleteExpense" => "deleted",
+                            "RestoreExpense" => "restored",
                             // Shown as: Bob joined "via link" in "Trip"; Ann removed "Bob" in "Trip"
                             "JoinGroup" => "joined",
                             "LeaveGroup" => "left",
@@ -323,6 +325,7 @@ namespace splitzy_dotnet.Controllers
                         GroupId = log.GroupId,
                         // Null once the expense is deleted (activity_log.expense_id is ON DELETE SET NULL)
                         ExpenseId = log.ExpenseId,
+                        DeletedExpenseId = log.ActionType == "DeleteExpense" && log.ExpenseId == null && log.Version == ExpenseSnapshot.CurrentVersion ? log.ExpenseRef : null,
                         Category = (int?)log.Category,
                         YourShare = log.ExpenseId == null ? null : log.UserSplit ?? 0,
                         LogId = log.Id,

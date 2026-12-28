@@ -47,8 +47,20 @@ test('an expense opened from Activity is edited and deleted, and the balances fo
   await expectAccessible(page);
   await details.getByRole('button', { name: 'Delete expense' }).click();
   await expect(page.getByText('Expense deleted')).toBeVisible();
-  await expect(row).toHaveCount(0);
   await expectBalances('Goa trip', [[anna, 0], [ben, 0]]);
+
+  // Ben restores it, from the row of the deletion
+  await ben.page.goto('/recent-activity');
+  await ben.page.getByRole('main').getByRole('button', { name: /Anna deleted "Dinner"/ }).click();
+  const deleted = ben.page.getByRole('region', { name: 'Expense' }).or(ben.page.getByRole('dialog', { name: 'Expense', exact: true }));
+  await expect(deleted).toContainText('Deleted by Anna, Today');
+  await expect(deleted.locator('app-expense-history').getByRole('listitem')).toHaveCount(3);
+  await expect(deleted.getByRole('button', { name: 'Edit expense' })).toHaveCount(0);
+  await expectAccessible(ben.page);
+  await deleted.getByRole('button', { name: 'Restore expense' }).click();
+  await expect(ben.page.getByText('Expense restored')).toBeVisible();
+  await expect(deleted.getByRole('button', { name: 'Edit expense' })).toBeFocused();
+  await expectBalances('Goa trip', [[anna, 300.25], [ben, -300.25]]);
 });
 
 test('an expense is opened from Home, then edited and deleted on the group page', async ({ person }) => {
@@ -79,5 +91,8 @@ test('an expense is opened from Home, then edited and deleted on the group page'
   await details.getByRole('button', { name: 'Delete' }).click();
   await details.getByRole('button', { name: 'Delete expense' }).click();
   await expect(page.getByRole('heading', { name: 'Ready for the first expense' })).toBeVisible();
-  await expectBalances('Flat 302', [[anna, 0], [ben, 0]]);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText('Expense restored')).toBeVisible();
+  await expect((await section(page, 'Expenses')).getByRole('button', { name: /Curtains/ })).toBeVisible();
+  await expectBalances('Flat 302', [[anna, 750], [ben, -750]]);
 });

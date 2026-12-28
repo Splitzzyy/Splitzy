@@ -403,9 +403,29 @@ describe('RecentactivityComponent', () => {
       expect(address()).toBe('/recent-activity?expense=21');
       expect(document.activeElement).toBe(rowOf(21));
       await answer(21, 'Fuel');
-      await feed([row({ action: 'deleted', actor: 'You', expenseName: 'Groceries' }), BILL, PAYMENT, FUEL]);
+      await feed([row({ action: 'deleted', actor: 'You', expenseName: 'Groceries', deletedExpenseId: 22 }), BILL, PAYMENT, FUEL]);
       expect(text(panel())).toContain('Fuel');
       expect(rows()[0]).toContain('You deleted "Groceries"');
+    });
+
+    it('opens a deleted expense only when it is chosen', async () => {
+      const gone = row({ action: 'deleted', expenseName: 'Groceries', deletedExpenseId: 22, logId: 1 });
+      await open('/recent-activity', true);
+      await feed([gone, BILL]);
+      await answer(23, 'Electricity bill');
+      await click('Delete');
+      await click('Delete expense');
+      http.expectOne(deleteUrl(23)).flush({});
+      await refresh();
+      await feed([row({ action: 'deleted', expenseName: 'Electricity bill', deletedExpenseId: 23, logId: 2 }), gone]);
+      expect(panel()).toBeNull();
+
+      await pick(22);
+      http.expectOne(expenseUrl(22)).flush({}, { status: 404, statusText: 'x' });
+      http.expectOne(expenseUrl(22) + '/deleted').flush(details(22, 'Groceries', { deletedAt: '2026-12-23T08:00:00', deletedBy: { userId: 8, userName: 'Riya' } }));
+      await refresh();
+      expect(address()).toBe('/recent-activity?expense=22');
+      expect(text(panel())).toContain('Deleted by Riya, Today');
     });
 
     it('shows the one before after deleting the last, and nothing after the only one', async () => {

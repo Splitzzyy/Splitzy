@@ -165,6 +165,7 @@ describe('ExpenseDetailsComponent', () => {
     for (const status of [403, 404]) {
       it(`explains ${status}, without buttons to change it`, async () => {
         http.expectOne(`${EXPENSE}/23`).flush(null, { status, statusText: 'x' });
+        if (status === 404) http.expectOne(`${EXPENSE}/23/deleted`).flush('', { status, statusText: 'x' });
         await refresh();
         expect(text(page.querySelector('[role=alert]'))).toBe("This expense was deleted, or you're not in its group.");
         expect([...page.querySelectorAll('button')].map(b => b.ariaLabel)).toEqual(['Close']);
@@ -323,11 +324,62 @@ describe('ExpenseDetailsComponent', () => {
     });
   });
 
+  describe('a deleted expense', () => {
+    const answerDeleted = async () => {
+      http.expectOne(`${EXPENSE}/23`).flush({}, { status: 404, statusText: 'x' });
+      http.expectOne(`${EXPENSE}/23/deleted`).flush({ data: { ...DINNER, deletedAt: '2026-12-22T18:40:00', deletedBy: { userId: 8, userName: 'Kabir' } } });
+      await refresh();
+    };
+
+    it('is shown with who deleted it, its history and Restore only', async () => {
+      await answerDeleted();
+      expect(text()).toContain('Deleted by Kabir, Today');
+      expect(text()).not.toContain('Your share is');
+      expect(list('Paid by')).toEqual(['Meera ₹3,860.00']);
+      expect(text()).toContain('Loading history');
+      expect([button('Edit expense'), button('Delete')]).toEqual([undefined!, undefined!]);
+      expect(button('Restore expense')).toBeDefined();
+    });
+
+    it('is restored once, then shown as usual', async () => {
+      await answerDeleted();
+      await click('Restore expense');
+      expect(button('Restoring expense').disabled).toBeTrue();
+      http.expectOne({ method: 'POST', url: `${EXPENSE}/23/restore` }).flush({ restored: true });
+      expect(shown).toHaveBeenCalledOnceWith('Expense restored', 'success');
+      await answer();
+      expect(text()).toContain('Your share is ₹965.00');
+      expect(document.activeElement).toBe(button('Edit expense'));
+    });
+
+    it('says why it is not restored, and tries again with the same key', async () => {
+      await answerDeleted();
+      const keys: (string | null)[] = [];
+      for (const body of ['Dev is no longer in this group.', '']) {
+        await click('Restore expense');
+        const request = http.expectOne(`${EXPENSE}/23/restore`);
+        keys.push(request.request.headers.get('Idempotency-Key'));
+        request.flush(body, { status: body ? 400 : 503, statusText: 'x' });
+        await refresh();
+        expect(text(page.querySelector('[role=alert]'))).toBe(body || 'Could not restore the expense. Please try again.');
+      }
+      expect(keys[0]).toBeTruthy();
+      expect(keys[1]).toBe(keys[0]);
+    });
+
+    it('is gone when the API has not kept it', async () => {
+      http.expectOne(`${EXPENSE}/23`).flush({}, { status: 404, statusText: 'x' });
+      http.expectOne(`${EXPENSE}/23/deleted`).flush({}, { status: 404, statusText: 'x' });
+      await refresh();
+      expect(text()).toContain("This expense was deleted, or you're not in its group.");
+    });
+  });
+
   describe('delete', () => {
     it('asks first, and keeps it', async () => {
       await answer();
       await click('Delete');
-      expect(text()).toContain("Delete this expense? Everyone's balance is worked out again without it.");
+      expect(text()).toContain("Delete this expense? Everyone's balance is worked out again without it. You can restore it from Activity.");
       expect(document.activeElement).toBe(button('Keep it'));
       await click('Keep it');
       expect(document.activeElement).toBe(button('Delete'));
@@ -342,7 +394,61 @@ describe('ExpenseDetailsComponent', () => {
       http.expectOne(DELETE).flush({});
       await refresh();
       expect(deleted).toHaveBeenCalledOnceWith(23);
-      expect(shown).toHaveBeenCalledOnceWith('Expense deleted', 'success');
+      expect(shown).toHaveBeenCalledOnceWith('Expense deleted', 'success', undefined, { label: 'Undo', run: jasmine.any(Function) });
+    });
+
+    describe('undo', () => {
+      const RESTORE = `${EXPENSE}/23/restore`;
+      let undo: () => void;
+      const failed = (status: number, body: unknown = '') => http.expectOne(RESTORE).flush(body as string, { status, statusText: 'x' });
+
+      beforeEach(async () => {
+        await answer();
+        await click('Delete');
+        await click('Delete expense');
+        http.expectOne(DELETE).flush({});
+        undo = shown.calls.mostRecent().args[3].run;
+        fixture.destroy(); // the page is left
+        shown.calls.reset();
+      });
+
+      it('restores it, and tells every page', () => {
+        const changed = jasmine.createSpy();
+        TestBed.inject(SplitzService).changed$.subscribe(changed);
+        undo();
+        http.expectOne(RESTORE).flush({ restored: true });
+        expect(changed).toHaveBeenCalledTimes(1);
+        expect(shown).toHaveBeenCalledOnceWith('Expense restored', 'success');
+      });
+
+      it('says when someone else was faster', () => {
+        undo();
+        http.expectOne(RESTORE).flush({ restored: false });
+        expect(shown).toHaveBeenCalledOnceWith('The expense was already restored', 'info');
+      });
+
+      it('offers to try again with the same key when there was no answer', () => {
+        undo();
+        const first = http.expectOne(RESTORE);
+        first.error(new ProgressEvent('error'));
+        expect(shown).toHaveBeenCalledOnceWith(jasmine.stringContaining("Undo wasn't confirmed"), 'error', undefined, { label: 'Try again', run: jasmine.any(Function) });
+        shown.calls.mostRecent().args[3].run();
+        const second = http.expectOne(RESTORE);
+        expect(first.request.headers.get('Idempotency-Key')).toBeTruthy();
+        expect(second.request.headers.get('Idempotency-Key')).toBe(first.request.headers.get('Idempotency-Key'));
+      });
+
+      it('shows why the API refused', () => {
+        undo();
+        failed(400, 'Dev is no longer in this group.');
+        expect(shown).toHaveBeenCalledOnceWith('Dev is no longer in this group.', 'error');
+      });
+
+      it('sends nothing for someone else', () => {
+        TestBed.inject(SplitzService).setUserId(8);
+        undo();
+        http.expectNone(RESTORE);
+      });
     });
 
     it('shows why the API refused', async () => {

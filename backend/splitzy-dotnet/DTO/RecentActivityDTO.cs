@@ -25,6 +25,11 @@
         /// <summary>Tells apart what <see cref="Action"/> calls the same, e.g. "RemoveMember" and "UndoSettleUp"; null like LogId.</summary>
         public string? LogType { get; set; }
         /// <summary>
+        /// For the "deleted" row of an expense that is still deleted and can be opened with GET /api/Expense/{id}/deleted
+        /// (#282). ExpenseId stays null for it: installed apps would try to open it.
+        /// </summary>
+        public int? DeletedExpenseId { get; set; }
+        /// <summary>
         /// For an "added" row whose expense was edited: what it was like then (#281). The other fields are as it is now, which
         /// installed apps rely on.
         /// </summary>

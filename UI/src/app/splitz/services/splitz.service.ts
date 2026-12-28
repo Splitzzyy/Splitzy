@@ -337,6 +337,16 @@ export class SplitzService {
     return this.http.get<any>(url);
   }
 
+  /** 404 when the API hasn't kept it, or has it and it isn't deleted. */
+  getDeletedExpense(expenseId: number) {
+    return this.http.get<any>(`${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/${expenseId}/deleted`);
+  }
+
+  /** `restored` is false when it was there already. */
+  restoreExpense(expenseId: number, request: Idempotent<object>): Observable<{ restored: boolean }> {
+    return this.changing(this.sendOnce('POST', `${this.ENDPOINTS.GET_EXPENSE_DETAILS}/${expenseId}/restore`, request));
+  }
+
   /** 20 events, newest first; `before` is the id of the last one shown. */
   getExpenseHistory(expenseId: number, before?: number) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/${expenseId}/history`;

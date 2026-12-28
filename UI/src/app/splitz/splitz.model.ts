@@ -64,6 +64,9 @@ export interface ExpenseDetails {
   groupName?: string;
   createdAt?: string | null; // UTC without Z
   addedBy?: { userId: number; userName: string | null } | null; // null: unknown
+  /** Only from GET /api/Expense/{id}/deleted: how it was at the end */
+  deletedAt?: string | null;
+  deletedBy?: { userId: number; userName: string | null };
 }
 /** What an edit changed. */
 export interface Change<T> {
@@ -76,7 +79,7 @@ export type PartChange = Who & Change<number | null>;
 /** One of `events` of GET /api/Expense/{id}/history (#281). */
 export interface ExpenseEvent {
   id: number;
-  type: string; // "added", "updated" or "deleted"
+  type: string; // "added", "updated", "deleted" or "restored"
   user: Who;
   createdAt: string | null; // UTC without Z
   name: string;
@@ -103,6 +106,8 @@ export interface ActivityItem {
   impact: { type: 'get_back' | 'owe' | 'info'; amount: number };
   groupId?: number | null;
   expenseId?: number | null;
+  /** Of the row of a deletion, when the expense can still be opened: expenseId is null then */
+  deletedExpenseId?: number | null;
   category?: ExpenseCategory | null;
   yourShare?: number | null;
   settlementId?: number | null;

@@ -24,6 +24,8 @@ export interface ActivityRow {
   color: string;
   /** The row opens it */
   expenseId?: number;
+  /** It opens an expense that is deleted */
+  deleted?: boolean;
 }
 
 export function activityRows(items: ActivityItem[], now = Date.now()): ActivityRow[] {
@@ -33,7 +35,8 @@ export function activityRows(items: ActivityItem[], now = Date.now()): ActivityR
     groupId: item.groupId ?? undefined,
     groupName: item.groupName,
     category: item.category ?? undefined,
-    expenseId: item.expenseId ?? undefined,
+    expenseId: item.expenseId ?? item.deletedExpenseId ?? undefined,
+    deleted: !item.expenseId && !!item.deletedExpenseId,
     color: 'text-ink',
     ...content(item)
   }));
@@ -48,6 +51,7 @@ function content(item: ActivityItem): Partial<ActivityRow> & Pick<ActivityRow, '
         : { kind: 'expense', text: what, paid: `${actor} paid`, ...share(item), ...original(item) };
     case 'updated': return { kind: 'expense', text: `${actor} edited "${what}"`, note: note(item) };
     case 'deleted': return { kind: 'expense', text: `${actor} deleted "${what}"`, icon: 'trash-2' };
+    case 'restored': return { kind: 'expense', text: `${actor} restored "${what}"` };
     case 'settleup': {
       const to = item.paidToName === 'You' ? 'you' : item.paidToName;
       return { kind: 'payment', text: to ? `${actor} paid ${to}` : `${actor} paid`, category: 'payment', amount: impact.amount, color: 'text-mute' };

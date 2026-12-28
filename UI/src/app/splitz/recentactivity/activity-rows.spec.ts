@@ -51,6 +51,13 @@ describe('activityRows', () => {
       expect(row(item)[key as keyof ActivityRow]).withContext(key).toEqual(value)));
   }
 
+  it('opens a deleted expense from its deletion, when the API has kept it', () => {
+    expect(row({ action: 'deleted', expenseId: null, deletedExpenseId: 23 })).toEqual(jasmine.objectContaining({ expenseId: 23, deleted: true }));
+    expect(row({ action: 'deleted', expenseId: null, deletedExpenseId: null })).toEqual(jasmine.objectContaining({ expenseId: undefined, deleted: false }));
+    expect(row({ action: 'deleted', expenseId: 23, deletedExpenseId: null }).deleted).withContext('restored').toBeFalse();
+    expect(row({ action: 'restored', expenseId: 23 })).toEqual(jasmine.objectContaining({ kind: 'expense', text: 'Riya restored "Dinner"', deleted: false }));
+  });
+
   const none = { name: null, amount: null, category: null, payers: false, shares: false, added: [], addedCount: 0, removed: [], removedCount: 0 };
   for (const [changes, note] of [
     [{}, 'No changes'],

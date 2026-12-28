@@ -60,6 +60,14 @@ namespace splitzy_dotnet.DTO
         public PaidByDto? AddedBy { get; set; }
     }
 
+    /// <summary>A deleted expense as it was at the end (#282).</summary>
+    public class DeletedExpenseResponseDto : ExpenseDetailsResponseDto
+    {
+        /// <summary>UTC, sent without a Z.</summary>
+        public DateTime? DeletedAt { get; set; }
+        public PaidByDto DeletedBy { get; set; } = null!;
+    }
+
     public class PaidByDto
     {
         public int UserId { get; set; }

@@ -311,7 +311,7 @@ namespace spllitzy_dotnet_tests
                 $$"""{"actor":"{{actor}}","action":"{{action}}","expenseName":"{{name}}","groupName":"Goa trip","createdAt":"2026""" +
                 $$"""-02-01T10:{{minute:00}}:00","impact":{"type":"{{impact}}","amount":{{amount}}},"groupId":{{group}},"expenseId":{{expense?.ToString() ?? "null"}}}""";
             var feed = await GetAsync(client, ann, "/api/Dashboard/recent");
-            Assert.That(Without(feed, "category", "yourShare", "settlementId", "paidToName", "logId", "logType", "original", "changes").Replace("},{", "},\n{"), Is.EqualTo("[" + string.Join(",\n",
+            Assert.That(Without(feed, "category", "yourShare", "settlementId", "paidToName", "logId", "logType", "original", "changes", "deletedExpenseId").Replace("},{", "},\n{"), Is.EqualTo("[" + string.Join(",\n",
                 Row("Bob", "left", "the group", 9, "info", "0", null),
                 Row("You", "removed", "Cara", 8, "info", "0", null),
                 Row("Bob", "joined", "via link", 7, "info", "0", null),

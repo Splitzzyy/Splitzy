@@ -437,7 +437,7 @@ namespace spllitzy_dotnet_tests
             var details = JsonNode.Parse((await DetailsAsync(group))[2]!)!;
             Assert.That((details["order"]!.AsArray().Select(o => (int)o!), (decimal)details["amount"]!, details["changes"]), Is.EqualTo((new[] { ben, asha }, 200m, (JsonNode?)null)));
             Assert.That((string?)details["date"], Does.StartWith($"{DateTime.UtcNow:yyyy-}"));
-            Assert.That((await CallAsync(client, asha, HttpMethod.Get, $"Expense/{id}/history")).Status, Is.EqualTo(HttpStatusCode.NotFound), "until #282");
+            Assert.That((await HistoryAsync(client, asha, id))["events"]!.AsArray().Select(e => (string?)e!["type"]), Is.EqualTo(new[] { "deleted", "updated", "added" }));
         }
 
         [Test]
