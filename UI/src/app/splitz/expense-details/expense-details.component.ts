@@ -35,7 +35,7 @@ export class ExpenseDetailsComponent implements OnChanges {
   /** A card next to other content instead of a dialog */
   @Input() panel = false;
   /** If the page knows it: an older API doesn't send the group with the expense, and without it there is no Edit. With the members Edit opens without a request. */
-  @Input() group?: { groupId?: number; groupName?: string; members?: unknown[] };
+  @Input() group?: { groupId?: number; groupName?: string; members?: unknown[]; /** The expense was, when the page loaded */ deleted?: boolean };
   /** On the page of this group: the group's name closes the details instead of leading there. */
   @Input() onGroupPage = false;
   /** The person closed it. */
@@ -95,7 +95,7 @@ export class ExpenseDetailsComponent implements OnChanges {
   constructor() {
     // Not after deleting this one: it would not be found
     merge(this.load, this.splitzService.changed$.pipe(filter(() => !this.deleting))).pipe(
-      switchMap(() => this.store.get(this.expenseId).pipe(
+      switchMap(() => this.store.get(this.expenseId, this.shouldBeDeleted()).pipe(
         map(expense => ({ expense, failure: null })),
         catchError(error => of({ expense: null, failure: [403, 404].includes(error?.status) ? 'gone' as const : 'error' as const })))),
       takeUntil(this.splitzService.session$),
@@ -125,6 +125,12 @@ export class ExpenseDetailsComponent implements OnChanges {
     this.problem.set('');
     this.restoreKeys = new IdempotencyKeys();
     this.load.next();
+  }
+
+  /** What is shown is newer than what the page knows, and restoring it tells everyone to reload */
+  private shouldBeDeleted(): boolean {
+    const shown = this.expense();
+    return !this.restoring() && !!(shown ? shown.deletedAt : this.group?.deleted);
   }
 
   get deleting(): boolean {

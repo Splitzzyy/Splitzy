@@ -26,6 +26,8 @@ export interface ActivityRow {
   expenseId?: number;
   /** It opens an expense that is deleted */
   deleted?: boolean;
+  /** Of a deletion, also when the expense was restored since */
+  deletion?: boolean;
 }
 
 export function activityRows(items: ActivityItem[], now = Date.now()): ActivityRow[] {
@@ -50,7 +52,7 @@ function content(item: ActivityItem): Partial<ActivityRow> & Pick<ActivityRow, '
       return impact.type === 'info' ? { kind: 'expense', text: `${actor} added "${what}"` }
         : { kind: 'expense', text: what, paid: `${actor} paid`, ...share(item), ...original(item) };
     case 'updated': return { kind: 'expense', text: `${actor} edited "${what}"`, note: note(item) };
-    case 'deleted': return { kind: 'expense', text: `${actor} deleted "${what}"`, icon: 'trash-2' };
+    case 'deleted': return { kind: 'expense', text: `${actor} deleted "${what}"`, icon: 'trash-2', deletion: true };
     case 'restored': return { kind: 'expense', text: `${actor} restored "${what}"` };
     case 'settleup': {
       const to = item.paidToName === 'You' ? 'you' : item.paidToName;

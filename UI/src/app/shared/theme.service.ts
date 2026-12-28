@@ -17,7 +17,9 @@ export class ThemeService {
   constructor() {
     this.device.addEventListener('change', event => this.deviceDark.set(event.matches));
     // Chosen in another tab
-    window.addEventListener('storage', () => this.saved.set(this.read()));
+    window.addEventListener('storage', ({ key }) => {
+      if (key === null || key === KEY) this.saved.set(this.read()); // null: everything was cleared
+    });
     effect(() => {
       const theme = this.dark() ? 'dark' : 'light';
       const root = document.documentElement;

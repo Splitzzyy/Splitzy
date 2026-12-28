@@ -138,10 +138,11 @@ export class RecentactivityComponent {
     if (!live.some(row => row.expenseId === this.first())) this.first.set(live[0]?.expenseId ?? null);
   }
 
-  /** The new list is on its way; until then the row is taken out here. */
+  /** The new list is on its way; until then its rows are taken out here, and its older deletions stay. */
   onDeleted(expenseId: number): void {
     const rows = this.rows() ?? [];
-    const others = rows.filter(row => row.expenseId !== expenseId);
+    const others = rows.filter(row => row.expenseId !== expenseId || row.deletion)
+      .map(row => row.expenseId === expenseId ? { ...row, deleted: true } : row);
     const at = rows.findIndex(row => row.expenseId === expenseId);
     const next = (others.slice(Math.max(at, 0)).find(isLive) ?? others.filter(isLive).at(-1))?.expenseId;
     const wasOpen = this.open() === expenseId;

@@ -49,6 +49,18 @@ describe('ExpenseHistoryComponent', () => {
     expect(events().length).toBe(1);
   });
 
+  it('has an id of its own, also next to another one', () => {
+    http.expectOne(URL);
+    const other = TestBed.createComponent(ExpenseHistoryComponent);
+    other.componentRef.setInput('expense', { expenseId: 23 });
+    other.componentRef.setInput('me', 7);
+    other.detectChanges();
+    http.expectOne(URL);
+    const ids = [page, other.nativeElement as HTMLElement].map(shown => shown.querySelector('button')!.getAttribute('aria-controls'));
+    expect(ids[0]).not.toBe(ids[1]);
+    expect(other.nativeElement.querySelector(`#${ids[1]}`)).not.toBeNull();
+  });
+
   it('can be closed, and opened without asking again', () => {
     answer([ADDED]);
     press('History');

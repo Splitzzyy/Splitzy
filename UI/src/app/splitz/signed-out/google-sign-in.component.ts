@@ -59,7 +59,9 @@ export class GoogleSignInComponent implements AfterViewInit {
     // Drawn again in the other colors when the theme changes
     effect(() => {
       this.theme.dark();
-      if (untracked(this.state) === 'ready') this.script.load().then(google => this.draw(google));
+      if (untracked(this.state) === 'ready') this.script.load().then(google => {
+        if (!this.destroyRef.destroyed) this.draw(google);
+      });
     });
   }
 

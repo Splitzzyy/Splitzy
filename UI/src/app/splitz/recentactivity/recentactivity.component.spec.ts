@@ -421,11 +421,38 @@ describe('RecentactivityComponent', () => {
       expect(panel()).toBeNull();
 
       await pick(22);
-      http.expectOne(expenseUrl(22)).flush({}, { status: 404, statusText: 'x' });
-      http.expectOne(expenseUrl(22) + '/deleted').flush(details(22, 'Groceries', { deletedAt: '2026-12-23T08:00:00', deletedBy: { userId: 8, userName: 'Riya' } }));
+      const deleted = () => http.expectOne(expenseUrl(22) + '/deleted').flush(details(22, 'Groceries', { deletedAt: '2026-12-23T08:00:00', deletedBy: { userId: 8, userName: 'Riya' } }));
+      deleted(); // without asking for the live one first
       await refresh();
       expect(address()).toBe('/recent-activity?expense=22');
       expect(text(panel())).toContain('Deleted by Riya, Today');
+
+      TestBed.inject(SplitzService).onDeleteGroup(9).subscribe(); // something else changes
+      http.expectOne(({ method }) => method === 'DELETE').flush({});
+      http.expectOne(RECENT);
+      deleted();
+      await refresh();
+      await click('Restore expense');
+      http.expectOne(expenseUrl(22) + '/restore').flush({ restored: true });
+      await answer(22, 'Groceries'); // it is known to be back, whatever the row says
+      expect(text(panel())).not.toContain('Deleted by');
+      http.expectOne(RECENT);
+    });
+
+    it('keeps the rows of older deletions when a restored expense is deleted again', async () => {
+      const again = { expenseName: 'Groceries', expenseId: 22 };
+      await open('/recent-activity', true);
+      await feed([row({ ...again, action: 'restored', logId: 3 }), row({ ...again, action: 'deleted', logId: 2 }), row({ ...again, logId: 1 }), FUEL]);
+      await answer(22, 'Groceries');
+      await click('Delete');
+      await click('Delete expense');
+      http.expectOne(deleteUrl(22)).flush({});
+      await refresh();
+      expect(rows().map(shown => /deleted|restored|Fuel/.exec(shown)?.[0])).toEqual(['deleted', 'Fuel']);
+      expect(address()).toBe('/recent-activity');
+      expect(document.activeElement).withContext('the next one is not the deleted one').toBe(rowOf(21));
+      await answer(21, 'Fuel');
+      http.expectOne(RECENT);
     });
 
     it('shows the one before after deleting the last, and nothing after the only one', async () => {

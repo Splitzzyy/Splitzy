@@ -75,6 +75,18 @@ describe('GoogleSignInComponent', () => {
     expect(gsi().calls.length).withContext('initialized once').toBe(1);
   });
 
+  it('draws nothing when the page is left right after the theme changed', async () => {
+    const theme = TestBed.inject(ThemeService);
+    theme.choose('dark');
+    const page = open();
+    await until(() => page.componentInstance.state() === 'ready');
+    theme.choose('light');
+    page.detectChanges();
+    page.destroy();
+    await new Promise(resolve => setTimeout(resolve));
+    expect(gsi().options.theme).toBe('filled_black');
+  });
+
   it('says so when Google sends no answer', async () => {
     const page = open();
     await until(() => page.componentInstance.state() === 'ready');

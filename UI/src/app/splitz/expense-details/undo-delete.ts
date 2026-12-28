@@ -17,8 +17,10 @@ export function undoDelete(splitzService: SplitzService, expenseId: number): () 
       next: ({ restored }) => showRestored(splitzService, restored),
       error: error => {
         if (splitzService.getUserId() !== user) return;
-        if (error?.status >= 400 && error.status < 500) return splitzService.show(apiErrorMessage(error, "The expense wasn't restored."), 'error');
-        splitzService.show("Undo wasn't confirmed. Check your connection.", 'error', undefined, { label: 'Try again', run });
+        const mayWorkLater = [408, 409, 429].includes(error?.status); // 409: the first try is still running
+        if (error?.status >= 400 && error.status < 500 && !mayWorkLater) return splitzService.show(apiErrorMessage(error, "The expense wasn't restored."), 'error');
+        const message = error?.status === 429 ? 'Too many requests. Wait a moment, then try again.' : "Undo wasn't confirmed. Check your connection.";
+        splitzService.show(message, 'error', undefined, { label: 'Try again', run });
       }
     });
   };

@@ -4,6 +4,8 @@ import { IconComponent } from '../../shared/icon.component';
 import { SplitzService } from '../services/splitz.service';
 import { HistoryRow, historyRow } from './expense-history';
 
+let count = 0;
+
 /** What happened to an expense, newest first. Open until the person closes it, and loads by itself. */
 @Component({
   selector: 'app-expense-history',
@@ -11,11 +13,11 @@ import { HistoryRow, historyRow } from './expense-history';
   host: { class: 'block' },
   template: `
     <h3 class="text-lg font-bold tracking-[-.03em]">
-      <button type="button" aria-controls="expense-history" [attr.aria-expanded]="open()" (click)="toggle()"
+      <button type="button" [attr.aria-controls]="listId" [attr.aria-expanded]="open()" (click)="toggle()"
         class="-ml-1 flex min-h-11 cursor-pointer items-center gap-1 rounded-lg pr-2 focus-visible:outline-3 focus-visible:outline-brand">
         <app-icon name="chevron-right" [size]="20" [class]="open() ? 'rotate-90' : ''" />History</button>
     </h3>
-    <div id="expense-history" [hidden]="!open()">
+    <div [id]="listId" [hidden]="!open()">
       @if (open()) {
       @if (rows(); as rows) {
       <ol class="rounded-card border border-line bg-card px-[18px] py-1">
@@ -46,6 +48,7 @@ export class ExpenseHistoryComponent implements OnChanges {
   private readonly injector = inject(Injector);
   private readonly element: ElementRef<HTMLElement> = inject(ElementRef);
 
+  readonly listId = `expense-history-${++count}`;
   readonly open = signal(true);
   readonly rows = signal<HistoryRow[] | null>(null);
   readonly more = signal(false);

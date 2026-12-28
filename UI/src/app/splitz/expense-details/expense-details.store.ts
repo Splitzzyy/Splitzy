@@ -17,11 +17,14 @@ export class ExpenseDetailsStore {
     this.splitzService.changed$.pipe(takeUntilDestroyed()).subscribe(() => this.kept.clear());
   }
 
-  /** Also a deleted one, if the API has kept it: it has a deletedAt then. */
-  get(expenseId: number): Observable<ExpenseDetails> {
+  /** Also a deleted one, if the API has kept it: it has a deletedAt then. `deleted`: it should be one, so ask for that first. */
+  get(expenseId: number, deleted = false): Observable<ExpenseDetails> {
     const kept = this.kept.get(expenseId);
-    return kept ? of(kept) : this.splitzService.onGetExpenseDetails(expenseId).pipe(
-      catchError(error => error?.status === 404 ? this.splitzService.getDeletedExpense(expenseId) : throwError(() => error)),
+    const live = this.splitzService.onGetExpenseDetails(expenseId);
+    const gone = this.splitzService.getDeletedExpense(expenseId);
+    const [first, second] = deleted ? [gone, live] : [live, gone];
+    return kept ? of(kept) : first.pipe(
+      catchError(error => error?.status === 404 ? second : throwError(() => error)),
       map(response => response.data as ExpenseDetails), tap(details => this.kept.set(expenseId, details)));
   }
 }

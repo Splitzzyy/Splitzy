@@ -26,6 +26,36 @@ const DINNER = {
 };
 const MEMBERS = DINNER.splits.map(({ userId, userName }) => ({ memberId: userId, memberName: userName }));
 
+describe('ExpenseDetailsStore', () => {
+  let http: HttpTestingController;
+  let store: ExpenseDetailsStore;
+  beforeEach(() => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), ExpenseDetailsStore] });
+    http = TestBed.inject(HttpTestingController);
+    store = TestBed.inject(ExpenseDetailsStore);
+  });
+  afterEach(() => http.verify());
+  const missing = { status: 404, statusText: 'x' };
+
+  for (const deleted of [false, true]) {
+    const [first, second] = deleted ? ['/deleted', ''] : ['', '/deleted'];
+    it(`asks for a${deleted ? ' deleted one' : 'n expense'} first when it should be one, and for the other after a 404`, () => {
+      const got = jasmine.createSpy();
+      store.get(23, deleted).subscribe(got);
+      http.expectOne(`${EXPENSE}/23${first}`).flush('', missing);
+      http.expectOne(`${EXPENSE}/23${second}`).flush({ data: DINNER });
+      expect(got).toHaveBeenCalledOnceWith(DINNER);
+    });
+  }
+
+  it('asks once when the answer is no 404', () => {
+    const failed = jasmine.createSpy();
+    store.get(23, true).subscribe({ error: failed });
+    http.expectOne(`${EXPENSE}/23/deleted`).flush('', { status: 500, statusText: 'x' });
+    expect(failed).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('ExpenseDetailsComponent', () => {
   let fixture: ComponentFixture<ExpenseDetailsComponent>;
   let http: HttpTestingController;
@@ -437,6 +467,17 @@ describe('ExpenseDetailsComponent', () => {
         expect(first.request.headers.get('Idempotency-Key')).toBeTruthy();
         expect(second.request.headers.get('Idempotency-Key')).toBe(first.request.headers.get('Idempotency-Key'));
       });
+
+      for (const [status, message] of [[408, "Undo wasn't confirmed"], [409, "Undo wasn't confirmed"], [429, 'Wait a moment']] as const) {
+        it(`can be tried again with the same key after ${status}`, () => {
+          undo();
+          const first = http.expectOne(RESTORE);
+          first.flush('', { status, statusText: 'x' });
+          expect(shown).toHaveBeenCalledOnceWith(jasmine.stringContaining(message), 'error', undefined, { label: 'Try again', run: jasmine.any(Function) });
+          shown.calls.mostRecent().args[3].run();
+          expect(http.expectOne(RESTORE).request.headers.get('Idempotency-Key')).toBe(first.request.headers.get('Idempotency-Key')!);
+        });
+      }
 
       it('shows why the API refused', () => {
         undo();

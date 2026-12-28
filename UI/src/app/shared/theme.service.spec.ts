@@ -79,6 +79,16 @@ describe('ThemeService', () => {
     expect(shown()).toBe('dark');
   });
 
+  it('ignores what other tabs save for something else, and follows them when everything is cleared', () => {
+    const theme = start();
+    theme.choose('dark');
+    localStorage.removeItem('theme');
+    window.dispatchEvent(new StorageEvent('storage', { key: 'token' }));
+    expect(theme.choice()).toBe('dark');
+    window.dispatchEvent(new StorageEvent('storage', { key: null }));
+    expect(theme.choice()).toBe('device');
+  });
+
   it('works when the browser blocks the storage: the device, and a choice for this visit', () => {
     const blocked = () => { throw new DOMException('blocked', 'SecurityError'); };
     for (const method of ['getItem', 'setItem', 'removeItem'] as const) spyOn(Storage.prototype, method).and.callFake(blocked);
