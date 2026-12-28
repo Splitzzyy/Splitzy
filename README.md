@@ -23,7 +23,7 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 - **🔐 Secure Authentication**: Safe and secure user authentication
 - **📤 Export to Excel**: Download group expenses to CSV/Excel for offline records
 - **🔔 Smart Reminders**: Send gentle notifications to remind friends about pending settlements
-- **📧 Notifications**: Email reminders for pending expenses and settlements, and push notifications on Android for new or changed expenses, settle-ups, being added to a group and reminders (each kind and each group can be muted)
+- **📧 Notifications**: Email reminders for pending expenses and settlements, and push notifications on Android for new, changed, deleted or restored expenses, settle-ups, being added to a group and reminders (each kind and each group can be muted)
 
 ## Technology Stack
 

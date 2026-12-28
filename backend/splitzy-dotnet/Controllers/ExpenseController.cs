@@ -171,6 +171,7 @@ namespace splitzy_dotnet.Controllers
             foreach (var log in await _context.ActivityLogs.Where(a => a.GroupId == expense.GroupId && a.ExpenseId == expenseId && a.ExpenseRef == null).ToListAsync())
                 log.ExpenseRef = expenseId;
             var last = Snapshot(expense);
+            var involved = Reversal(expense).Select(c => c.UserId).ToList();
 
             _context.ExpensePayers.RemoveRange(expense.Payers);
             _context.ExpenseSplits.RemoveRange(expense.ExpenseSplits);
@@ -191,6 +192,17 @@ namespace splitzy_dotnet.Controllers
 
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
+
+            await _push.NotifyAsync(new PushEvent
+            {
+                Type = PushEventType.ExpenseUpdated,
+                ActorUserId = userId,
+                RecipientUserIds = involved,
+                GroupId = expense.GroupId,
+                DeletedExpenseId = expenseId,
+                ExpenseName = expense.Name,
+                Amount = expense.Amount
+            });
 
             return Ok(new { message = "Expense deleted successfully" });
         }
@@ -266,6 +278,18 @@ namespace splitzy_dotnet.Controllers
 
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
+
+            await _push.NotifyAsync(new PushEvent
+            {
+                Type = PushEventType.ExpenseUpdated,
+                ActorUserId = userId,
+                RecipientUserIds = changes.Select(c => c.UserId).ToList(),
+                GroupId = groupId,
+                ExpenseId = expenseId,
+                Restored = true,
+                ExpenseName = state.Name,
+                Amount = state.Amount
+            });
 
             return Ok(new { message = "Expense restored", expenseId, restored = true });
         }
