@@ -109,6 +109,8 @@ namespace splitzy_dotnet.Controllers
                 ActionType = "AddExpense",
                 Description = dto.Name,
                 ExpenseId = expense.ExpenseId,
+                ExpenseRef = expense.ExpenseId,
+                Details = Snapshot(expense, payments, splits).ToJson(),
                 Amount = expense.Amount,
                 CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
             });
@@ -165,6 +167,11 @@ namespace splitzy_dotnet.Controllers
             if (!await _context.TryApplyBalanceChangesAsync(expense.GroupId, Reversal(expense)))
                 return BadRequest(Helper.BalanceLimitError);
 
+            // Deleting it clears their ExpenseId
+            foreach (var log in await _context.ActivityLogs.Where(a => a.GroupId == expense.GroupId && a.ExpenseId == expenseId && a.ExpenseRef == null).ToListAsync())
+                log.ExpenseRef = expenseId;
+            var last = Snapshot(expense);
+
             _context.ExpensePayers.RemoveRange(expense.Payers);
             _context.ExpenseSplits.RemoveRange(expense.ExpenseSplits);
             _context.Expenses.Remove(expense);
@@ -176,6 +183,8 @@ namespace splitzy_dotnet.Controllers
                 ActionType = "DeleteExpense",
                 Description = expense.Name,
                 ExpenseId = expenseId,
+                ExpenseRef = expenseId,
+                Details = last.ToJson(),
                 Amount = expense.Amount,
                 CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
             });
@@ -257,6 +266,9 @@ namespace splitzy_dotnet.Controllers
                 .Concat(payments.Select(p => p.UserId))
                 .ToList();
 
+            var before = Snapshot(expense);
+            await KeepHowItWasAddedAsync(expense, before);
+
             expense.Name = dto.Name;
             expense.Amount = amount;
             expense.PaidByUserId = dto.PaidByUserId;
@@ -275,6 +287,8 @@ namespace splitzy_dotnet.Controllers
                 ActionType = "UpdateExpense",
                 Description = dto.Name,
                 ExpenseId = expense.ExpenseId,
+                ExpenseRef = expense.ExpenseId,
+                Details = Snapshot(expense, payments, splits).After(before).ToJson(),
                 Amount = amount,
                 CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
             });
@@ -308,14 +322,9 @@ namespace splitzy_dotnet.Controllers
         [HttpGet("{expenseId:int}")]
         public async Task<IActionResult> GetExpenseDetails(int expenseId)
         {
-            var notFound = NotFound(new ApiResponse<object> { Success = false, Message = "Expense not found" });
-            var groupId = await _context.Expenses.Where(e => e.ExpenseId == expenseId).Select(e => (int?)e.GroupId).FirstOrDefaultAsync();
-            if (groupId == null)
-                return notFound;
-
-            var callerId = HttpContext.GetCurrentUserId();
-            if (!await _context.GroupMembers.AnyAsync(gm => gm.GroupId == groupId && gm.UserId == callerId))
-                return Forbid();
+            var (_, refusal) = await FindReadableAsync(expenseId);
+            if (refusal != null)
+                return refusal;
 
             var expense = await _context.Expenses
                 .AsNoTracking()
@@ -325,7 +334,7 @@ namespace splitzy_dotnet.Controllers
                 .FirstOrDefaultAsync(e => e.ExpenseId == expenseId);
 
             if (expense == null) // deleted meanwhile
-                return notFound;
+                return ExpenseNotFound();
 
             var userIds = expense.ExpenseSplits
                                 .Select(s => s.UserId)
@@ -383,6 +392,120 @@ namespace splitzy_dotnet.Controllers
                 Message = "Expense details fetched successfully",
                 Data = response
             });
+        }
+
+        private const int HistoryPage = 20;
+
+        /// <summary>
+        /// What happened to an expense (#281), newest first, 20 events at a time. Events from before their values were stored
+        /// have only who, when, name and total: <c>details</c> and <c>changes</c> are null.
+        /// </summary>
+        /// <param name="expenseId">The expense.</param>
+        /// <param name="before">The id of the last event of the page before.</param>
+        [HttpGet("{expenseId:int}/history")]
+        public async Task<IActionResult> GetExpenseHistory(int expenseId, [FromQuery] int? before = null)
+        {
+            var (groupId, refusal) = await FindReadableAsync(expenseId);
+            if (refusal != null)
+                return refusal;
+
+            var logs = await _context.ActivityLogs
+                .Where(a => a.GroupId == groupId && (a.ExpenseRef == expenseId || a.ExpenseId == expenseId) && (before == null || a.Id < before))
+                .OrderByDescending(a => a.Id)
+                .Take(HistoryPage + 1)
+                .Select(a => new { a.Id, a.UserId, a.ActionType, a.Description, a.Amount, a.CreatedAt, a.Details })
+                .ToListAsync();
+            var events = logs.Take(HistoryPage).Select(log => (Log: log, Snapshot: ExpenseSnapshot.Read(log.Details))).ToList();
+
+            // Also of people who have left the group
+            var userIds = events.Select(e => e.Log.UserId)
+                .Concat(events.Where(e => e.Snapshot != null).SelectMany(e => PeopleIn(e.Snapshot!)))
+                .Distinct()
+                .ToList();
+            var names = userIds.Count == 0 ? [] : await _context.Users
+                .Where(u => userIds.Contains(u.UserId))
+                .Select(u => new { u.UserId, u.Name })
+                .ToDictionaryAsync(u => u.UserId, u => u.Name);
+
+            PaidByDto Person(int id) => new() { UserId = id, UserName = names.GetValueOrDefault(id) };
+            ExpenseSplitDto Part(int id, decimal amount) => new() { UserId = id, UserName = names.GetValueOrDefault(id), Amount = amount };
+            object[] Parts(Dictionary<int, decimal?[]>? changed) => [.. (changed ?? []).OrderBy(c => c.Key)
+                .Select(c => new { UserId = c.Key, UserName = names.GetValueOrDefault(c.Key), From = c.Value[0], To = c.Value[1] })];
+
+            return Ok(new
+            {
+                Events = events.Select(e => new
+                {
+                    e.Log.Id,
+                    Type = e.Log.ActionType switch { "AddExpense" => "added", "UpdateExpense" => "updated", "DeleteExpense" => "deleted", _ => e.Log.ActionType.ToLower() },
+                    User = Person(e.Log.UserId),
+                    e.Log.CreatedAt,
+                    Name = e.Log.Description,
+                    e.Log.Amount,
+                    Details = e.Snapshot is not { } state ? null : new
+                    {
+                        state.Category,
+                        Payers = state.Payers.OrderBy(p => p.Key).Select(p => Part(p.Key, p.Value)),
+                        Shares = state.Order.Where(state.Shares.ContainsKey).Select(id => Part(id, state.Shares[id]))
+                    },
+                    Changes = e.Snapshot?.Changes is not { } changes ? null : new
+                    {
+                        Name = FromTo(changes.Name),
+                        Amount = FromTo(changes.Amount),
+                        Category = FromTo(changes.Category),
+                        PaidBy = changes.PaidBy is [var from, var to] ? new { From = Person(from), To = Person(to) } : null,
+                        Payers = Parts(changes.Payers),
+                        Shares = Parts(changes.Shares)
+                    }
+                }),
+                More = logs.Count > HistoryPage
+            });
+        }
+
+        private static object? FromTo<T>(T[]? pair) => pair == null ? null : new { From = pair[0], To = pair[1] };
+
+        private static IEnumerable<int> PeopleIn(ExpenseSnapshot state) =>
+            state.Payers.Keys.Concat(state.Shares.Keys).Concat(state.Changes?.PaidBy ?? [])
+                .Concat(state.Changes?.Payers?.Keys.AsEnumerable() ?? []).Concat(state.Changes?.Shares?.Keys.AsEnumerable() ?? []);
+
+        private static ExpenseSnapshot Snapshot(Expense expense) =>
+            ExpenseSnapshot.Of(expense, PayersOf(expense).Select(p => (p.UserId, p.PaidAmount)), expense.ExpenseSplits.OrderBy(s => s.Id).Select(s => (s.UserId, s.OwedAmount)));
+
+        /// <summary>With new payers and shares that the expense doesn't have yet.</summary>
+        private static ExpenseSnapshot Snapshot(Expense expense, IEnumerable<SplitDetailDto> payments, IEnumerable<SplitDetailDto> splits) =>
+            ExpenseSnapshot.Of(expense, payments.Select(p => (p.UserId, p.Amount)), splits.Select(s => (s.UserId, s.Amount)));
+
+        /// <summary>
+        /// From this day on every edit is known to have left a log. A version from before 2026-01-05 could save an edit without
+        /// one; the oldest deployment on record, of 2026-12-12, already has the fix.
+        /// </summary>
+        private static readonly DateTime EveryEditIsLogged = new(2026, 12, 13);
+
+        /// <summary>
+        /// The first edit of an expense added before #281 also stores how it was added, which is how it is until now. Only when
+        /// that is certain: missing details are fine, wrong ones aren't.
+        /// </summary>
+        private async Task KeepHowItWasAddedAsync(Expense expense, ExpenseSnapshot now)
+        {
+            var added = await _context.ActivityLogs.FirstOrDefaultAsync(a =>
+                a.GroupId == expense.GroupId && a.ExpenseId == expense.ExpenseId && a.ActionType == "AddExpense" && a.Details == null
+                && a.CreatedAt >= EveryEditIsLogged && a.Description == expense.Name && a.Amount == expense.Amount
+                && !_context.ActivityLogs.Any(u => u.ExpenseId == expense.ExpenseId && u.ActionType == "UpdateExpense"));
+            if (added != null)
+                added.Details = now.ToJson();
+        }
+
+        private NotFoundObjectResult ExpenseNotFound() => NotFound(new ApiResponse<object> { Success = false, Message = "Expense not found" });
+
+        /// <summary>The expense's group, or why the caller may not see it.</summary>
+        private async Task<(int? GroupId, IActionResult? Refusal)> FindReadableAsync(int expenseId)
+        {
+            var groupId = await _context.Expenses.Where(e => e.ExpenseId == expenseId).Select(e => (int?)e.GroupId).FirstOrDefaultAsync();
+            if (groupId == null)
+                return (null, ExpenseNotFound());
+
+            var callerId = HttpContext.GetCurrentUserId();
+            return await _context.GroupMembers.AnyAsync(gm => gm.GroupId == groupId && gm.UserId == callerId) ? (groupId, null) : (null, Forbid());
         }
 
         private void AddSplitAndPayerRows(int expenseId, IEnumerable<SplitDetailDto> splits, IEnumerable<SplitDetailDto> payments)

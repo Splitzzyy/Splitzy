@@ -131,6 +131,14 @@ describe('RecentactivityComponent', () => {
       page.style.width = '';
     });
 
+    it('shows what an edit changed, and the row of the expense as it was added', async () => {
+      const changes = { name: null, amount: { from: 900, to: 1000 }, category: null, payers: false, shares: true, added: [], addedCount: 0, removed: ['<b>Chen</b>'], removedCount: 1 };
+      const original = { name: 'Dinner', amount: 900, category: 1, paidBy: 'Riya', yourShare: 300, impact: { type: 'owe', amount: 300 } };
+      await open();
+      await feed([row({ actor: 'Ben', action: 'updated', expenseId: 23, changes }), row({ expenseId: 23, yourShare: 500, original })]);
+      expect(rows()).toEqual(['Ben edited "Dinner" ₹900.00 to ₹1,000.00. Removed <b>Chen</b> Flat 302', 'Dinner Riya paid, Flat 302 Your share ₹300.00']);
+    });
+
     it('filters expenses and payments', async () => {
       await open();
       await feed([row({ actor: 'Bob', action: 'joined', expenseName: 'via link', groupName: 'Goa trip' }), ...FEED]);

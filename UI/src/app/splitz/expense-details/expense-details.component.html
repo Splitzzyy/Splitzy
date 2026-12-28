@@ -66,6 +66,7 @@
       }
     </div>
   </div>
+  <app-expense-history class="mt-[18px]" [expense]="expense" [me]="me" />
   } @else if (failure() === 'gone') {
   <p role="alert">This expense was deleted, or you're not in its group.</p>
   } @else if (failure()) {

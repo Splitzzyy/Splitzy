@@ -16,6 +16,7 @@ import { IdempotencyKeys } from '../utils/idempotency.util';
 import { dayLabel } from '../utils/day-label.util';
 import { toPaise } from '../utils/split-amounts.util';
 import { ExpenseDetailsStore } from './expense-details.store';
+import { ExpenseHistoryComponent } from './expense-history.component';
 
 /**
  * Everything about one expense, with Edit and Delete. Brings its own dialog, or with `panel` a card for the page. The
@@ -24,7 +25,7 @@ import { ExpenseDetailsStore } from './expense-details.store';
 @Component({
   selector: 'app-expense-details',
   // The form is only used in @defer, so it is loaded when first opened
-  imports: [AvatarComponent, DialogComponent, ExpenseModalComponent, IconComponent, MoneyPipe, NgTemplateOutlet, RouterLink, TileComponent],
+  imports: [AvatarComponent, DialogComponent, ExpenseModalComponent, ExpenseHistoryComponent, IconComponent, MoneyPipe, NgTemplateOutlet, RouterLink, TileComponent],
   host: { class: 'contents' },
   templateUrl: './expense-details.component.html'
 })

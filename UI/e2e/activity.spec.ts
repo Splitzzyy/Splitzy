@@ -29,9 +29,19 @@ test('an expense opened from Activity is edited and deleted, and the balances fo
   await form.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Expense saved')).toBeVisible();
   await expect(details).toContainText('₹1,000.50');
+  await details.getByRole('button', { name: 'History' }).click();
+  const events = details.locator('app-expense-history').getByRole('listitem');
+  await expect(events).toHaveCount(2);
+  for (const change of ['You edited this', 'Total: ₹800.00 to ₹1,000.50', 'Your share: ₹400.00 to ₹700.25', "Ben's share: ₹400.00 to ₹300.25"])
+    await expect(events.first()).toContainText(change);
+  for (const start of ['You added this', '₹800.00', 'you ₹400.00', 'Ben ₹400.00'])
+    await expect(events.last()).toContainText(start);
+  await expectAccessible(page);
   await expectBalances('Goa trip', [[anna, 300.25], [ben, -300.25]]); // 1000.50 - 700.25
 
   await page.goto('/recent-activity');
+  await expect(page.getByRole('main').getByRole('button', { name: /You edited "Dinner" ₹800\.00 to ₹1,000\.50/ })).toBeVisible();
+  await expect(page.getByRole('main').getByRole('button', { name: /^Dinner.*₹400\.00/ })).toBeVisible(); // as it was added
   await page.getByRole('main').getByRole('button', { name: /You edited "Dinner"/ }).click();
   await details.getByRole('button', { name: 'Delete' }).click();
   await expect(details).toContainText('Delete this expense?');

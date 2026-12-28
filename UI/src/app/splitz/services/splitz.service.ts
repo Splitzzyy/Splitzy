@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, skip, Subject, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { ActivityItem, AddMembersRequest, Dashboard, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
+import { ActivityItem, AddMembersRequest, Dashboard, ExpenseEvent, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 import { Idempotent } from '../utils/idempotency.util';
 import { pendingInviteToken } from '../utils/pending-invite.util';
@@ -335,6 +335,12 @@ export class SplitzService {
   onGetExpenseDetails(expenseId: number) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/${expenseId}`;
     return this.http.get<any>(url);
+  }
+
+  /** 20 events, newest first; `before` is the id of the last one shown. */
+  getExpenseHistory(expenseId: number, before?: number) {
+    const url = `${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/${expenseId}/history`;
+    return this.http.get<{ events: ExpenseEvent[]; more: boolean }>(url, { params: before == null ? {} : { before } });
   }
 
   private multiplePayers$?: Observable<boolean>;

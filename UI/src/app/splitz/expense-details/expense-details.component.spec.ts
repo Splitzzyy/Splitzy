@@ -81,6 +81,21 @@ describe('ExpenseDetailsComponent', () => {
     await answer();
   };
 
+  it('has a history, which follows a change of the expense while it is open', async () => {
+    await answer();
+    await click('History');
+    const added = { id: 1, type: 'added', user: { userId: 8, userName: 'Kabir' }, createdAt: null, name: 'Dinner', amount: 5, details: null, changes: null };
+    http.expectOne(`${EXPENSE}/23/history`).flush({ events: [added], more: false });
+    fixture.detectChanges();
+    expect(text(page.querySelector('app-expense-history'))).toContain('Kabir added this');
+    TestBed.inject(SplitzService).renameGroup(1, { groupName: 'Trip', idempotencyKey: 'a' }).subscribe(); // any change
+    http.expectOne({ method: 'PUT' }).flush({});
+    await answer({ amount: 9 });
+    http.expectOne(`${EXPENSE}/23/history`).flush({ events: [{ ...added, id: 2, type: 'updated' }, added], more: false });
+    fixture.detectChanges();
+    expect(text(page.querySelector('app-expense-history'))).toContain('Kabir edited this');
+  });
+
   describe('content', () => {
     it('shows everything about the expense', async () => {
       expect(text()).toContain('Loading expense');

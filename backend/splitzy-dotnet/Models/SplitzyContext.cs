@@ -44,8 +44,23 @@ public partial class SplitzyContext : DbContext
 
     public DbSet<NotificationSettings> NotificationSettings { get; set; }
 
+    /// <summary>The value at that place in a jsonb column as text, null if there is none. The database reads it, so the rest isn't loaded.</summary>
+    public static string? JsonText(string? json, string key) => JsonText(json, key, null);
+
+    /// <inheritdoc cref="JsonText(string?, string)"/>
+    public static string? JsonText(string? json, string key, string? inner)
+    {
+        // Only for the in-memory provider of the tests
+        var value = json == null ? null : System.Text.Json.Nodes.JsonNode.Parse(json)?[key];
+        return (inner == null ? value : value?[inner])?.ToString();
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        foreach (var arguments in new Type[][] { [typeof(string), typeof(string)], [typeof(string), typeof(string), typeof(string)] })
+            modelBuilder.HasDbFunction(typeof(SplitzyContext).GetMethod(nameof(JsonText), arguments)!)
+                .HasName("jsonb_extract_path_text").IsBuiltIn().HasParameter("json").HasStoreType("jsonb");
+
         modelBuilder.Entity<EmailVerification>(entity =>
         {
             entity.ToTable("email_verifications");
@@ -257,6 +272,8 @@ public partial class SplitzyContext : DbContext
                 .HasColumnName("created_at");
             entity.Property(e => e.Description).HasColumnName("description");
             entity.Property(e => e.ExpenseId).HasColumnName("expense_id");
+            entity.Property(e => e.ExpenseRef).HasColumnName("expense_ref");
+            entity.Property(e => e.Details).HasColumnName("details").HasColumnType("jsonb");
             entity.Property(e => e.GroupId).HasColumnName("group_id");
             entity.Property(e => e.UserId).HasColumnName("user_id");
 

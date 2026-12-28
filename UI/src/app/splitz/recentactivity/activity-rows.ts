@@ -1,4 +1,5 @@
 import { IconName } from '../../shared/icons';
+import { MoneyPipe } from '../../shared/money.pipe';
 import { ActivityItem, ExpenseCategory } from '../splitz.model';
 import { dayLabel } from '../utils/day-label.util';
 
@@ -9,6 +10,8 @@ export interface ActivityRow {
   /** For the filters: people joining or leaving, and a renamed group, are only under All */
   kind: 'expense' | 'payment' | 'other';
   text: string;
+  /** What an edit changed */
+  note?: string;
   /** "Riya paid", shown before the group where there is room: the API names the payer, not who added it */
   paid?: string;
   groupId?: number;
@@ -42,8 +45,8 @@ function content(item: ActivityItem): Partial<ActivityRow> & Pick<ActivityRow, '
     case 'added':
       // "info" is the log of an expense that is gone, or older than the ones an older API sends
       return impact.type === 'info' ? { kind: 'expense', text: `${actor} added "${what}"` }
-        : { kind: 'expense', text: what, paid: `${actor} paid`, ...share(item) };
-    case 'updated': return { kind: 'expense', text: `${actor} edited "${what}"` };
+        : { kind: 'expense', text: what, paid: `${actor} paid`, ...share(item), ...original(item) };
+    case 'updated': return { kind: 'expense', text: `${actor} edited "${what}"`, note: note(item) };
     case 'deleted': return { kind: 'expense', text: `${actor} deleted "${what}"`, icon: 'trash-2' };
     case 'settleup': {
       const to = item.paidToName === 'You' ? 'you' : item.paidToName;
@@ -59,8 +62,42 @@ function content(item: ActivityItem): Partial<ActivityRow> & Pick<ActivityRow, '
   }
 }
 
+/** An expense edited since is shown as it was added, with nothing of today: the edits have rows of their own */
+function original({ original }: ActivityItem): Partial<ActivityRow> {
+  if (!original) return {};
+  const { name, amount, category, paidBy, yourShare, impact } = original;
+  const known = { text: name, category: category ?? undefined, paid: undefined, label: undefined, amount: undefined, color: 'text-ink' };
+  return impact ? { ...known, paid: `${paidBy} paid`, ...share({ impact, yourShare }) }
+    : { ...known, label: 'Total', amount: amount ?? undefined };
+}
+
+const list = new Intl.ListFormat('en-GB');
+
+function note({ changes }: ActivityItem): string | undefined {
+  if (!changes) return undefined;
+  const { name, amount, category, payers, shares, added, addedCount, removed, removedCount } = changes;
+  const money = (value: number) => new MoneyPipe().transform(value);
+  const people = (names: string[], count: number) => {
+    const others = count - names.length;
+    return list.format([...names.map(who => who === 'You' ? 'you' : who), ...others > 0 ? [`${others} other${others === 1 ? '' : 's'}`] : []]);
+  };
+  const parts: string[] = [];
+  if (name) parts.push(`Name was "${name.from}"`);
+  if (amount) parts.push(`${money(amount.from)} to ${money(amount.to)}`);
+  if (category) {
+    const [from, to] = [ExpenseCategory[category.from], ExpenseCategory[category.to]];
+    parts.push(!to ? 'Category changed' : from ? `${from} to ${to}` : `Now ${to}`);
+  }
+  if (addedCount) parts.push(`Added ${people(added, addedCount)}`);
+  if (removedCount) parts.push(`Removed ${people(removed, removedCount)}`);
+  // Usually only follow from the others
+  if (!parts.length && payers) parts.push('Payers changed');
+  if (!parts.length && shares) parts.push('Shares changed');
+  return parts.join('. ') || 'No changes';
+}
+
 /** What the expense means for the person, nothing when they aren't part of it */
-function share({ impact, yourShare }: ActivityItem): Partial<ActivityRow> {
+function share({ impact, yourShare }: Pick<ActivityItem, 'impact' | 'yourShare'>): Partial<ActivityRow> {
   if (impact.type === 'get_back' && impact.amount) return { label: 'You lent', amount: impact.amount, color: 'text-get' };
   if (yourShare) return { label: 'Your share', amount: yourShare };
   // An older API sends only the share minus what the person paid themselves

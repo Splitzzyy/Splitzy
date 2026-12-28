@@ -1,0 +1,146 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+
+import { environment } from '../../../environments/environment';
+import { ExpenseHistoryComponent } from './expense-history.component';
+
+const URL = `${environment.apiBaseUrl}${environment.endpoints.GET_EXPENSE_DETAILS}/23/history`;
+const [ASHA, BEN, CHEN] = [[7, 'Asha'], [8, 'Ben'], [9, 'Chen']].map(([userId, userName]) => ({ userId: userId as number, userName: userName as string }));
+const NONE = { name: null, amount: null, category: null, paidBy: null, payers: [], shares: [] };
+const event = (id: number, more: object = {}) => ({ id, type: 'updated', user: ASHA, createdAt: '2026-12-22T18:20:00', name: 'Dinner', amount: 900, details: null, changes: null, ...more });
+const ADDED = event(1, {
+  type: 'added', details: { category: 1, payers: [{ ...ASHA, amount: 900 }], shares: [ASHA, BEN, CHEN].map(person => ({ ...person, amount: 300 })) }
+});
+
+describe('ExpenseHistoryComponent', () => {
+  let fixture: ComponentFixture<ExpenseHistoryComponent>;
+  let http: HttpTestingController;
+  let page: HTMLElement;
+
+  beforeEach(() => {
+    spyOn(Date, 'now').and.returnValue(Date.parse('2026-12-23T08:30:00Z'));
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(ExpenseHistoryComponent);
+    page = fixture.nativeElement;
+    document.body.append(page);
+    show({ expenseId: 23 });
+  });
+  afterEach(() => http.verify());
+
+  const show = (expense: object) => {
+    fixture.componentRef.setInput('expense', expense);
+    fixture.componentRef.setInput('me', 7);
+    fixture.detectChanges();
+  };
+  const text = (element: Element | null | undefined) => element?.textContent!.replace(/\s+/g, ' ').trim() ?? '';
+  const button = (label: string) => [...page.querySelectorAll('button')].find(b => text(b) === label);
+  const press = (label: string) => { button(label)!.click(); fixture.detectChanges(); };
+  const answer = (events: object[], more = false, url = URL) => { http.expectOne(url).flush({ events, more }); fixture.detectChanges(); };
+  const events = () => [...page.querySelectorAll('li[data-event]')].map(li => [text(li.querySelector('h4')), ...[...li.querySelectorAll('[data-line]')].map(text)]);
+
+  it('asks for nothing before it is opened, and says whether it is', () => {
+    expect(button('History')!.getAttribute('aria-expanded')).toBe('false');
+    press('History');
+    expect(button('History')!.getAttribute('aria-expanded')).toBe('true');
+    expect(page.querySelector(`#${button('History')!.getAttribute('aria-controls')}`)).not.toBeNull();
+    expect(text(page.querySelector('[role=status]'))).toBe('Loading history');
+    answer([ADDED]);
+    press('History');
+    expect(events()).toEqual([]);
+    press('History');
+    expect(events().length).withContext('without asking again').toBe(1);
+  });
+
+  it('shows who added and edited it, with old and new values', () => {
+    press('History');
+    answer([event(2, {
+      user: BEN, changes: { ...NONE, shares: [{ ...ASHA, from: 300, to: 450 }, { ...BEN, from: 300, to: 450 }, { ...CHEN, from: 300, to: null }] }
+    }), ADDED]);
+    expect(events()).toEqual([
+      ['Ben edited this', 'Your share: ₹300.00 to ₹450.00', "Ben's share: ₹300.00 to ₹450.00", 'No longer in the split: Chen (was ₹300.00)'],
+      ['You added this', 'Dinner, ₹900.00, Food', 'Paid by you', 'Split between 3 people: you ₹300.00, Ben ₹300.00, Chen ₹300.00']
+    ]);
+    expect(text(page.querySelector('time'))).toBe('Yesterday, 11:50 pm');
+    expect(page.querySelector('time')!.getAttribute('datetime')).toBe('2026-12-22T18:20:00.000Z');
+  });
+
+  it('shows every other change, as text', () => {
+    press('History');
+    answer([event(3, {
+      changes: {
+        name: { from: 'Dinner', to: '<img src=x>' }, amount: { from: 900, to: 1000 }, category: { from: 1, to: 2 }, paidBy: { from: ASHA, to: BEN },
+        payers: [{ ...ASHA, from: 900, to: null }, { ...BEN, from: null, to: 600 }, { ...CHEN, from: 100, to: 400 }], shares: [{ userId: 9, userName: null, from: null, to: 5 }]
+      }
+    })]);
+    expect(events()[0]).toEqual(['You edited this', 'Name: "Dinner" to "<img src=x>"', 'Total: ₹900.00 to ₹1,000.00', 'Category: Food to Travel',
+      'No longer paying: you (was ₹900.00)', 'Now paying: Ben, ₹600.00', 'Chen paid: ₹100.00 to ₹400.00', 'Added to the split: someone, ₹5.00']);
+    expect(page.querySelector('img')).toBeNull();
+  });
+
+  it('names the main payer only when nothing else about the payers changed', () => {
+    press('History');
+    answer([event(3, { changes: { ...NONE, paidBy: { from: ASHA, to: BEN } } })]);
+    expect(events()[0].slice(1)).toEqual(['Main payer: you to Ben']);
+  });
+
+  it('says when nothing changed, when it is not known, and lists several payers', () => {
+    press('History');
+    answer([event(5, { changes: NONE }), event(4), event(2, { type: 'added', name: 'Old', amount: 90 }),
+      event(1, { type: 'added', details: { category: 77, payers: [{ ...ASHA, amount: 500 }, { ...BEN, amount: 400 }], shares: [{ ...BEN, amount: 900 }] } }), event(0, { type: 'archived', createdAt: null })]);
+    expect(events()).toEqual([
+      ['You edited this', 'No changes'],
+      ['You edited this', 'Dinner, ₹900.00', "What changed wasn't recorded"],
+      ['You added this', 'Old, ₹90.00'],
+      ['You added this', 'Dinner, ₹900.00', 'Paid by you ₹500.00, Ben ₹400.00', 'Split between 1 person: Ben ₹900.00'],
+      ['You archived this', 'Dinner, ₹900.00']
+    ]);
+    expect(page.querySelectorAll('time').length).toBe(4);
+  });
+
+  it('loads earlier events after the last one, and moves the focus there', async () => {
+    press('History');
+    answer([event(9), event(8)], true);
+    press('Show earlier');
+    expect(button('Show earlier')!.getAttribute('aria-busy')).toBe('true');
+    press('Show earlier');
+    answer([event(3), ADDED], false, `${URL}?before=8`);
+    await fixture.whenStable();
+    expect(events().length).toBe(4);
+    expect(document.activeElement).toBe(page.querySelectorAll('li[data-event]')[2]);
+    expect(button('Show earlier')).toBeUndefined();
+  });
+
+  it('can be asked again after a failure, also for earlier events', () => {
+    press('History');
+    http.expectOne(URL).error(new ProgressEvent('error'));
+    fixture.detectChanges();
+    expect(text(page.querySelector('[role=alert]'))).toBe("Couldn't load the history");
+    press('Try again');
+    answer([event(9)], true);
+    press('Show earlier');
+    http.expectOne(`${URL}?before=9`).error(new ProgressEvent('error'));
+    fixture.detectChanges();
+    expect(events().length).toBe(1);
+    press('Try again');
+    answer([ADDED], false, `${URL}?before=9`);
+    expect(events().length).toBe(2);
+    expect(page.querySelector('[role=alert]')).toBeNull();
+  });
+
+  it('is loaded again when the expense was, and only while it is open', () => {
+    show({ expenseId: 23 });
+    press('History');
+    http.expectOne(URL);
+    show({ expenseId: 23, name: 'Edited' });
+    answer([event(2), ADDED]); // the first request was given up
+    expect(events().length).toBe(2);
+    press('History');
+    show({ expenseId: 23, name: 'Edited again' });
+    http.expectNone(URL);
+    press('History');
+    answer([event(3), event(2), ADDED]);
+    expect(events().length).toBe(3);
+  });
+});
