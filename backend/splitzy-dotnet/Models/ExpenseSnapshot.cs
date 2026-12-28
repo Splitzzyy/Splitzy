@@ -29,7 +29,7 @@ namespace splitzy_dotnet.Models
         public DateTime? Date { get; set; }
         /// <summary>As stored: null when nobody chose a day, and in snapshots from before #286, like the note.</summary>
         public DateOnly? ExpenseDate { get; set; }
-        /// <summary>Only stored for a deletion, see <see cref="ToJson"/>.</summary>
+        /// <summary>Only stored for a deletion, see <see cref="ToJson"/>. RestoreExpense removes it from there by its name in the JSON, "note".</summary>
         public string? Note { get; set; }
         public int PaidBy { get; set; }
         public Dictionary<int, decimal> Payers { get; set; } = null!;
@@ -127,7 +127,7 @@ namespace splitzy_dotnet.Models
         [JsonIgnore]
         public bool IsComplete =>
             (Name is null or { Length: 2 }) && (Amount is null or { Length: 2 }) && (Category is null or { Length: 2 }) && (PaidBy is null or { Length: 2 })
-            && (ExpenseDate is null or { Length: 2 })
+            && (ExpenseDate is null or { Length: 2 }) && (Note is null or "added" or "changed" or "removed")
             && ArePairs(Payers) && ArePairs(Shares);
 
         private static bool ArePairs(Dictionary<int, decimal?[]>? changed) => changed == null || changed.Values.All(pair => pair is { Length: 2 });

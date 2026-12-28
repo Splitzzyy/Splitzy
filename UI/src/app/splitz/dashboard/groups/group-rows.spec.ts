@@ -51,6 +51,19 @@ describe('groupRows', () => {
       ['2026-12-12', 'You paid Meera'], ['2026-12-11', 'entered last'], ['2026-12-11', 'Dev paid you'], ['2026-12-11', 'on the day'], ['2019-01-01', 'long ago']]);
   });
 
+  it('has what is without a day or time last, in the order of the API', () => {
+    const missing = { createdAt: null! };
+    const sorted = [
+      expense({ name: 'day and time', createdAt: '2026-03-01T08:00:00', expenseDate: '2026-03-06' }), expense({ name: 'day only', ...missing, expenseDate: '2026-03-06' }),
+      expense({ name: 'time only', createdAt: '2026-03-02T08:00:00' }), expense({ name: 'nothing 2', ...missing }), expense({ name: 'nothing 1', ...missing })
+    ];
+    const names = (list: GroupExpense[]) => rows(list).map(item => item.text);
+    expect(names(sorted)).toEqual(['day and time', 'day only', 'time only', 'nothing 2', 'nothing 1']);
+    const [both, day, time, two, one] = sorted;
+    expect(names([two, day, one, both, time])).toEqual(['day and time', 'day only', 'time only', 'nothing 2', 'nothing 1']);
+    expect(rows([], [payment(8, 7, null!), payment(7, 9, '2026-03-01T08:00:00')]).map(item => item.text)).toEqual(['You paid Meera', 'Dev paid you']);
+  });
+
   it('gives rows of one Indian day the same day', () => {
     const [a, b, c] = rows(['2026-12-12T18:30:00', '2026-12-12T18:29:00', '2026-12-11T18:30:00'].map(createdAt => expense({ createdAt })));
     expect([a.day, b.day, c.day]).toEqual(['2026-12-13', '2026-12-12', '2026-12-12']);

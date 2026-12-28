@@ -548,7 +548,8 @@ namespace splitzy_dotnet.Controllers
                         PayerCount = e.Payers.Count(),
                         e.Category
                     })
-                    .OrderByDescending(e => e.ExpenseDate).ThenByDescending(e => e.CreatedAt).ThenByDescending(e => e.ExpenseId)
+                    // PostgreSQL has NULL first in a descending order; here, as on the web, what has no day or time comes last
+                    .OrderByDescending(e => e.ExpenseDate ?? DateOnly.MinValue).ThenByDescending(e => e.CreatedAt ?? DateTime.MinValue).ThenByDescending(e => e.ExpenseId)
                     .Page(limit, offset)
                     .ToListAsync();
 
@@ -556,7 +557,7 @@ namespace splitzy_dotnet.Controllers
                 var settlements = await _context.Settlements
                     .AsNoTracking()
                     .Where(s => s.GroupId == groupId)
-                    .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
+                    .OrderByDescending(s => s.CreatedAt ?? DateTime.MinValue).ThenByDescending(s => s.Id)
                     .Page(limit, offset)
                     .Select(s => new
                     {

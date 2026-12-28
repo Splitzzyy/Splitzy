@@ -27,7 +27,7 @@ export function groupRows({ expenses, settlements, members }: GroupOverview, me:
       groupName: 'Payment', amount: payment.amount, color: 'text-mute'
     }))
   ];
-  return rows.map(row => ({ row, time: serverTime(row.createdAt) }))
+  return rows.map(row => ({ row, time: serverTime(row.createdAt) || 0 })) // without a time: last, as GetGroupOverview has it
     .sort((a, b) => a.row.day === b.row.day ? b.time - a.time : a.row.day < b.row.day ? 1 : -1).map(({ row }) => row);
 }
 

@@ -207,6 +207,63 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task GroupOverview_HasWhatIsWithoutADayOrTimeLast_OnEveryPage()
+        {
+            var (group, asha, ben, _) = await SeedThreeAsync();
+            await using var factory = Api();
+            using var client = Client(factory);
+            foreach (var (name, createdAt, day) in new[]
+            {
+                ("nothing 1", "NULL", null), ("nothing 2", "NULL", null), ("day only", "NULL", "2026-03-06"),
+                ("day and time", "'2026-03-01 08:00:00'", "2026-03-06"), ("time only", "'2026-03-02 08:00:00'", (string?)null)
+            })
+            {
+                var id = await AddWithAsync(client, asha, group, day == null ? "" : $",\"expenseDate\":\"{day}\"", name);
+                await ExecuteAsync(_db, $"UPDATE expenses SET created_at = {createdAt} WHERE expense_id = {id}");
+            }
+            await ExecuteAsync(_db, $"INSERT INTO settlements (group_id, paid_by, paid_to, amount, created_at) VALUES ({group}, {ben}, {asha}, 1, NULL), ({group}, {ben}, {asha}, 2, '2026-03-01')");
+
+            async Task<string[]> Page(string list, string field, string query) =>
+                [.. (await CallAsync(client, ben, HttpMethod.Get, $"Group/GetGroupOverview/{group}{query}")).Body![list]!.AsArray().Select(row => row![field]!.ToString())];
+            foreach (var (list, field, expected) in new[]
+            {
+                ("expenses", "name", new[] { "day and time", "day only", "time only", "nothing 2", "nothing 1" }),
+                ("settlements", "amount", new[] { "2.00", "1.00" })
+            })
+            {
+                Assert.That(await Page(list, field, ""), Is.EqualTo(expected));
+                var pages = new List<string>();
+                for (var offset = 0; offset < expected.Length; offset++)
+                    pages.AddRange(await Page(list, field, $"?limit=1&offset={offset}"));
+                Assert.That(pages, Is.EqualTo(expected), "page by page");
+            }
+        }
+
+        [Test]
+        public void ChangesWithAnUnknownWordForTheNote_AreNotRead()
+        {
+            foreach (var (word, read) in new[] { ("null", true), ("\"added\"", true), ("\"changed\"", true), ("\"removed\"", true), ("\"Added\"", false), ("\"my secret\"", false), ("\"\"", false) })
+                Assert.That(ExpenseSnapshot.ReadChanges($$"""{"note":{{word}}}""") != null, Is.EqualTo(read), word);
+        }
+
+        [Test]
+        public async Task NoNoteIsLeftInTheLog_AfterDeletingAndRestoringTwice()
+        {
+            var (group, asha, _, _) = await SeedThreeAsync();
+            await using var factory = Api();
+            using var client = Client(factory);
+            var id = await AddWithAsync(client, asha, group, ",\"note\":\"text A\"");
+            foreach (var next in new[] { "text B", "" })
+            {
+                await RemoveAsync(client, asha, id);
+                Assert.That((await RestoreAsync(client, asha, id)).Status, Is.EqualTo(HttpStatusCode.OK));
+                if (next != "") await EditWithAsync(client, asha, group, id, $",\"note\":\"{next}\"");
+            }
+            Assert.That(await StoredDayAndNoteAsync(id), Is.EqualTo("null \"text B\""));
+            Assert.That(await TextAsync($"SELECT string_agg(to_jsonb(l)::text, ' ') AS \"Value\" FROM activity_log l"), Does.Contain("RestoreExpense").And.Not.Contain("text A").And.Not.Contain("text B"));
+        }
+
+        [Test]
         public async Task GroupOverview_IsOrderedByDay_ThenByWhenItWasEntered_OnEveryPage()
         {
             var (group, asha, ben, _) = await SeedThreeAsync();
