@@ -150,6 +150,7 @@ test('an expense gets another date and a note, and keeps them after Undo', async
   await details.getByRole('button', { name: 'Delete' }).click();
   await details.getByRole('button', { name: 'Delete expense' }).click();
   await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText('Expense restored')).toBeVisible(); // loading a page would cancel the request
   await openGroup(page, 'Goa trip');
   await expect((await section(page, 'Expenses')).getByRole('heading', { level: 3 })).toHaveText(['Today', beforeLabel]);
   await page.getByRole('button', { name: /Boat/ }).click();
