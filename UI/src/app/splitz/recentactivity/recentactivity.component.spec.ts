@@ -120,6 +120,17 @@ describe('RecentactivityComponent', () => {
       expect(page.querySelectorAll('app-activity-row button').length).withContext('payments open nothing').toBe(3);
     });
 
+    it('shows both names of a renamed group in full, as text', async () => {
+      const [before, after] = ['<b>a</b>'.padEnd(100, 'a'), 'b'.repeat(100)];
+      await open();
+      await feed([row({ action: 'renamed', logType: 'RenameGroup', expenseName: `"${before}" to "${after}"`, groupName: after }), BILL]);
+      expect(rows()[0]).toBe(`Riya renamed "${before}" to "${after}" ${after}`);
+      page.style.width = '320px';
+      const [line] = [...page.querySelectorAll<HTMLElement>('app-activity-row .font-semibold')];
+      expect(line.scrollHeight).withContext('cut off').toBeLessThanOrEqual(line.clientHeight);
+      page.style.width = '';
+    });
+
     it('filters expenses and payments', async () => {
       await open();
       await feed([row({ actor: 'Bob', action: 'joined', expenseName: 'via link', groupName: 'Goa trip' }), ...FEED]);

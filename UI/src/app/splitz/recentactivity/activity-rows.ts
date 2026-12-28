@@ -6,7 +6,7 @@ import { dayLabel } from '../utils/day-label.util';
 export interface ActivityRow {
   key: string;
   day: string;
-  /** For the filters: people joining or leaving are only under All */
+  /** For the filters: people joining or leaving, and a renamed group, are only under All */
   kind: 'expense' | 'payment' | 'other';
   text: string;
   /** "Riya paid", shown before the group where there is room: the API names the payer, not who added it */
@@ -54,6 +54,7 @@ function content(item: ActivityItem): Partial<ActivityRow> & Pick<ActivityRow, '
     case 'removed':
       return item.logType === 'UndoSettleUp' ? { kind: 'payment', text: `${actor} removed ${what}`, category: 'payment' }
         : { kind: 'other', text: `${actor} removed ${what} from ${groupName}`, groupName: '', icon: 'users' };
+    case 'renamed': return { kind: 'other', text: `${actor} renamed ${what}`, icon: 'pencil' };
     default: return { kind: 'other', text: [actor, action, what].filter(Boolean).join(' '), icon: 'activity' };
   }
 }

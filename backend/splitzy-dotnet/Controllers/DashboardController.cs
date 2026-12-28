@@ -276,6 +276,7 @@ namespace splitzy_dotnet.Controllers
                             "RemoveMember" => "removed",
                             // Ann removed "a payment of ₹1,500.00"
                             "UndoSettleUp" => "removed",
+                            "RenameGroup" => "renamed",
                             _ => log.ActionType.ToLower()
                         },
                         ExpenseName = log.ActionType == "UndoSettleUp" ? $"a payment of ₹{(log.Amount ?? 0).ToString("N2", IndianNumbers)}"

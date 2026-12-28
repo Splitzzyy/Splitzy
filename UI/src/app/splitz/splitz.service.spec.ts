@@ -96,6 +96,7 @@ describe('SplitzService', () => {
       'deleting a group': () => service.onDeleteGroup(1),
       'joining a group': () => service.joinGroup('t'),
       'leaving a group': () => service.leaveGroup(1),
+      'renaming a group': () => service.renameGroup(1, { groupName: 'Goa', idempotencyKey: 'k' }),
       'adding members': () => service.onAddMemeber({ groupId: 1, userEmails: [] }),
       'removing a member': () => service.removeMember(1, 2)
     };

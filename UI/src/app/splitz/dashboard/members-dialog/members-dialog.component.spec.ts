@@ -5,6 +5,7 @@ import { Router, provideRouter } from '@angular/router';
 
 import { environment } from '../../../../environments/environment';
 import { renderAtWidth } from '../../../testing/render-at-width';
+import { expectSavedOnce } from '../../../testing/save-once';
 import { until } from '../../../testing/http-testing';
 import { SplitzService } from '../../services/splitz.service';
 import { MembersDialogComponent, MembersOverview } from './members-dialog.component';
@@ -22,9 +23,9 @@ const person = (memberId: number, memberName: string, isRegistered = true) =>
   ({ memberId, memberName, memberEmail: `${memberName.toLowerCase()}@example.com`, isRegistered });
 const PEOPLE = [person(8, 'Kabir'), person(7, 'Ananya'), person(9, 'Meera'), person(10, 'Dev')];
 
-const CREATOR = { canDelete: true, canRemoveMembers: true };
-const MEMBER = { canDelete: false, canRemoveMembers: false };
-const OLD_GROUP = { canDelete: true, canRemoveMembers: false }; // nobody is recorded as its creator
+const CREATOR = { canDelete: true, canRemoveMembers: true, canRename: true };
+const MEMBER = { canDelete: false, canRemoveMembers: false, canRename: false };
+const OLD_GROUP = { canDelete: true, canRemoveMembers: false, canRename: true }; // nobody is recorded as its creator
 const OLD_API = {};
 
 describe('MembersDialogComponent', () => {
@@ -95,9 +96,9 @@ describe('MembersDialogComponent', () => {
   // ---------- who sees what ----------
 
   for (const [who, rights, expected] of [
-    ['the creator', CREATOR, ['Reset link', 'Turn off', 'Remove Kabir', 'Remove Meera', 'Remove Dev', 'Delete group']],
+    ['the creator', CREATOR, ['Reset link', 'Turn off', 'Remove Kabir', 'Remove Meera', 'Remove Dev', 'Rename group', 'Delete group']],
     ['another member', MEMBER, ['Leave group']],
-    ['a member of an old group without a creator', OLD_GROUP, ['Reset link', 'Turn off', 'Leave group', 'Delete group']],
+    ['a member of an old group without a creator', OLD_GROUP, ['Reset link', 'Turn off', 'Rename group', 'Leave group', 'Delete group']],
     ['a member, with an older API', OLD_API, ['Delete group']]
   ] as const) {
     it(`offers ${who} what the API allows`, () => {
@@ -113,6 +114,69 @@ describe('MembersDialogComponent', () => {
     expect(labels()).not.toContain('Leave group');
     expect(labels()).toContain('Delete group');
     expect(text()).toMatch(/\b1 member(?!s)/);
+  });
+
+  // ---------- renaming ----------
+
+  describe('renaming', () => {
+    const RENAME = `${API}/name`;
+    const field = () => find<HTMLInputElement>('#rename-group');
+    const type = (name: string) => {
+      field().value = name;
+      field().dispatchEvent(new Event('input'));
+      refresh();
+    };
+    const start = (name = 'Goa trip') => {
+      open(overview({ ...CREATOR, name }));
+      click('Rename group');
+    };
+
+    it('starts with the name, saves the new one without spaces around it, and has the group loaded again', () => {
+      start('<b>Goa</b>');
+      expect(field().value).toBe('<b>Goa</b>');
+      expect(field().maxLength).toBe(100);
+      expect(document.activeElement).toBe(field());
+      type('  Goa 2027 ');
+      button('Save', box()!).click();
+      const { request } = http.expectOne(RENAME);
+      expect([request.method, request.body]).toEqual(['PUT', { groupName: 'Goa 2027' }]);
+      http.match(RENAME);
+    });
+
+    it('closes and tells the page once it is saved', () => {
+      start();
+      type('Goa 2027');
+      button('Save', box()!).click();
+      http.expectOne(RENAME).flush({ success: true });
+      expect(box()).toBeUndefined();
+      expect(show).toHaveBeenCalledOnceWith('Group renamed', 'success');
+      expect(events).toEqual(['changed']);
+    });
+
+    it('needs a name, and sends nothing for the same one', () => {
+      start();
+      type('   ');
+      expect(button('Save', box()!).disabled).toBeTrue();
+      type(' Goa trip ');
+      button('Save', box()!).click();
+      expect(box()).toBeUndefined();
+      expect(events).toEqual([]);
+    });
+
+    it('shows the reason when it is refused', () => {
+      start();
+      type('Goa 2027');
+      button('Save', box()!).click();
+      http.expectOne(RENAME).flush(...refusal('NOT_ALLOWED', 'Only the person who created this group can rename it.'));
+      expect(squash(box()!.querySelector('[role=alert]')?.textContent)).toBe('Only the person who created this group can rename it.');
+      expect(field().value).toBe('Goa 2027');
+    });
+
+    it('is sent once', () => {
+      start();
+      type('Goa 2027');
+      expectSavedOnce(fixture, http, 'app-rename-group', RENAME, 'Save', () => type('Goa 2028'));
+    });
   });
 
   // ---------- invite link ----------

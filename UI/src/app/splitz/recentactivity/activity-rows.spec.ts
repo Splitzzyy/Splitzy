@@ -32,7 +32,8 @@ describe('activityRows', () => {
     ['leaving', { actor: 'You', action: 'left', expenseName: 'the group' }, { kind: 'other', text: 'You left Goa trip', groupName: '' }],
     ['removing someone', { action: 'removed', expenseName: 'Bob' }, { kind: 'other', text: 'Riya removed Bob from Goa trip', groupName: '' }],
     ['removing someone with a name like that', { action: 'removed', logType: 'RemoveMember', expenseName: 'a payment of 5' }, { kind: 'other', text: 'Riya removed a payment of 5 from Goa trip' }],
-    ['an unknown action', { action: 'renamegroup', expenseName: 'Goa 2027' }, { kind: 'other', text: 'Riya renamegroup Goa 2027', groupName: 'Goa trip', expenseId: undefined }],
+    ['renaming a group', { action: 'renamed', logType: 'RenameGroup', expenseName: '"Goa" to "Goa trip"' }, { kind: 'other', text: 'Riya renamed "Goa" to "Goa trip"', groupName: 'Goa trip', icon: 'pencil', expenseId: undefined }],
+    ['an unknown action', { action: 'mergedgroup', expenseName: 'Goa 2027' }, { kind: 'other', text: 'Riya mergedgroup Goa 2027', groupName: 'Goa trip', expenseId: undefined }],
     ['an unknown action without a text', { action: 'archived', expenseName: '' }, { text: 'Riya archived' }]
   ] as [string, Partial<ActivityItem>, object][]) {
     it(name, () => Object.entries(expected).forEach(([key, value]) =>

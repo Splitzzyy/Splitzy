@@ -247,6 +247,10 @@ export class SplitzService {
     return this.changing(this.http.post<JoinedGroup>(`${this.GROUP_API}/join`, { token }));
   }
 
+  renameGroup(groupId: number, request: Idempotent<{ groupName: string }>): Observable<any> {
+    return this.changing(this.sendOnce('PUT', `/api/Group/${groupId}/name`, request));
+  }
+
   leaveGroup(groupId: number): Observable<any> {
     return this.changing(this.http.post<any>(`${this.GROUP_API}/${groupId}/leave`, {}));
   }

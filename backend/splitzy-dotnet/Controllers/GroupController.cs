@@ -383,11 +383,8 @@ namespace splitzy_dotnet.Controllers
         {
             var creatorUserId = HttpContext.GetCurrentUserId();
 
-            if (string.IsNullOrWhiteSpace(request.GroupName))
-                return BadRequest("Group name is required");
-
-            if (request.GroupName.Length > 100)
-                return BadRequest("Group name cannot be longer than 100 characters");
+            if (Group.WhyNotNamed(request.GroupName) is { } problem)
+                return BadRequest(problem);
 
             var requestedEmails = NormalizeEmails(request.UserEmails);
 
@@ -627,6 +624,7 @@ namespace splitzy_dotnet.Controllers
                     group.Name,
                     group.CreatedAt,
                     CanDelete = group.CanBeDeletedBy(userId),
+                    CanRename = group.CanBeRenamedBy(userId),
                     CanRemoveMembers = group.MembersCanBeRemovedBy(userId),
                     GroupBalance = Math.Round(groupBalance, 2),
                     MembersCount = members.Count,

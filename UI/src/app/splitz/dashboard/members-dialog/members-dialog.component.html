@@ -86,6 +86,9 @@
         } @else {
           <p class="flex min-h-11 items-center gap-2 text-mute"><app-icon name="download" />Nothing to export yet</p>
         }
+        @if (overview.canRename) {
+          <button type="button" (click)="renaming = true" class="btn btn-text btn-sm"><app-icon name="pencil" />Rename group</button>
+        }
         @if (canLeave) {
           <button type="button" (click)="askLeave()" class="btn btn-text btn-sm text-err"><app-icon name="log-out" />Leave group</button>
         }
@@ -96,6 +99,10 @@
     </div>
   </div>
 </app-dialog>
+
+@if (renaming) {
+  <app-rename-group [groupId]="overview.groupId" [name]="overview.name" (renamed)="changed.emit()" (close)="renaming = false" />
+}
 
 @if (question; as question) {
   <app-dialog #box small [title]="question.title" [busy]="sending" (closed)="this.question = null">
