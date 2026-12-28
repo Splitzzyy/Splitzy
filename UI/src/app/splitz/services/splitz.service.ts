@@ -355,13 +355,12 @@ export class SplitzService {
 
   private capabilities$?: Observable<any>;
 
-  /** What the API supports, asked once per page load. Nothing on an older API or on any error. */
+  /** What the API supports: nothing on an older API or on any error. An answer is kept, after an error the next call asks again. */
   private supports(name: string): Observable<boolean> {
     this.capabilities$ ??= this.http.get<any>(`${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/capabilities`).pipe(
-      catchError(() => of(null)),
       shareReplay(1)
     );
-    return this.capabilities$.pipe(map(capabilities => capabilities?.[name] === true));
+    return this.capabilities$.pipe(map(capabilities => capabilities?.[name] === true), catchError(() => of(false)));
   }
 
   /** Whether the API accepts several payers (#187). An older one would ignore `payments` and save a single payer. */
