@@ -30,9 +30,11 @@ export interface ActivityRow {
   deletion?: boolean;
 }
 
+export const rowKey = (item: ActivityItem) => [item.action, item.logId ?? item.settlementId ?? item.expenseId, item.createdAt].join(' ');
+
 export function activityRows(items: ActivityItem[], now = Date.now()): ActivityRow[] {
   return items.map(item => ({
-    key: [item.action, item.logId ?? item.settlementId ?? item.expenseId, item.createdAt].join(' '),
+    key: rowKey(item),
     day: dayLabel(item.createdAt, now) || 'No date',
     groupId: item.groupId ?? undefined,
     groupName: item.groupName,

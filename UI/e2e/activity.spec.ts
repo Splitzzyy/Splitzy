@@ -1,4 +1,5 @@
 import { createGroup, expectBalances, newExpense, openGroup, save, section } from './app';
+import { DATABASE, sql } from './database';
 import { expect, expectAccessible, test } from './fixtures';
 
 test('an expense opened from Activity is edited and deleted, and the balances follow', async ({ person }) => {
@@ -95,4 +96,41 @@ test('an expense is opened from Home, then edited and deleted on the group page'
   await expect(page.getByText('Expense restored')).toBeVisible();
   await expect((await section(page, 'Expenses')).getByRole('button', { name: /Curtains/ })).toBeVisible();
   await expectBalances('Flat 302', [[anna, 750], [ben, -750]]);
+});
+
+test('Activity shows older entries on request, and keeps them after a change', async ({ person }) => {
+  const [anna, ben] = await Promise.all([person('Anna'), person('Ben')]);
+  const { page } = anna;
+  await createGroup(page, 'Goa trip', [ben.email]);
+  await save(page, await newExpense(page, 'Dinner', '800'));
+  // 70 more, one minute apart: Old 1 is the newest of them. By SQL, the app would need 70 requests
+  await sql(DATABASE, `INSERT INTO expenses (group_id, name, amount, paid_by_user_id, updated_by_userid, split_per, expense_category, created_at)
+    SELECT e.group_id, 'Old ' || n, 10, e.paid_by_user_id, e.updated_by_userid, e.split_per, e.expense_category, e.created_at - n * interval '1 minute'
+    FROM expenses e JOIN users u ON u.user_id = e.paid_by_user_id, generate_series(1, 70) n WHERE e.name = 'Dinner' AND u.email = $1`, [anna.email]);
+
+  await page.goto('/recent-activity');
+  const main = page.getByRole('main');
+  const rows = main.locator('li[data-row]');
+  const row = (name: string) => rows.filter({ has: page.getByText(name, { exact: true }) });
+  await expect(rows).toHaveCount(50);
+  await expect(row('Old 70')).toHaveCount(0);
+  await main.getByRole('button', { name: 'Payments' }).click();
+  await expect(main.getByText('No payments in the latest 50 entries')).toBeVisible();
+  await main.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(rows).toHaveCount(50); // drawn a few at a time
+  await expectAccessible(page);
+
+  const last = Number((await rows.last().innerText()).match(/Old (\d+)/)![1]);
+  await main.getByRole('button', { name: 'Show older' }).click();
+  await expect(row(`Old ${last + 1}`)).toBeFocused();
+  await expect(row('Old 70')).toHaveCount(1);
+  await expect(main.getByRole('button', { name: 'Show older' })).toHaveCount(0);
+  await expectAccessible(page);
+
+  await row('Dinner').getByRole('button').click();
+  const details = page.getByRole('region', { name: 'Expense' }).or(page.getByRole('dialog', { name: 'Expense', exact: true }));
+  await details.getByRole('button', { name: 'Delete' }).click();
+  await details.getByRole('button', { name: 'Delete expense' }).click();
+  await expect(row('You deleted "Dinner"')).toHaveCount(1);
+  await expect(row('Old 70')).toHaveCount(1);
 });

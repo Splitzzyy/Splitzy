@@ -1,6 +1,6 @@
 import { Location } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
@@ -230,6 +230,186 @@ describe('RecentactivityComponent', () => {
       const request = http.expectOne(RECENT);
       TestBed.inject(SplitzService).setUserId(8);
       expect(request.cancelled).toBeTrue();
+    });
+  });
+
+  describe('older entries', () => {
+    /** A full page of expenses with ids going down from `first`, and the cursor on its last row */
+    const batch = (first: number, next: string | null = null, count = 50) =>
+      Array.from({ length: count }, (_, i) => ({ ...GROCERIES, expenseId: first - i, expenseName: `Expense ${first - i}`, next: i === count - 1 ? next : null }));
+    const older = (cursor: string) => http.expectOne(`${RECENT}&before=${cursor}`);
+    const send = async (request: TestRequest, answer: object[]) => {
+      request.flush(answer);
+      await refresh();
+    };
+    const ids = () => [...page.querySelectorAll<HTMLElement>('button[data-expense]')].map(line => Number(line.dataset['expense']));
+    const drawn = (count: number) => until(() => (fixture.detectChanges(), rows().length === count && (!button('Loading'))), 3000);
+    const range = (first: number, count: number) => Array.from({ length: count }, (_, i) => first - i);
+    const change = () => {
+      TestBed.inject(SplitzService).onDeleteGroup(9).subscribe();
+      http.expectOne(request => request.method === 'DELETE').flush({});
+    };
+    /** Pages of 50 from 1000 down: "a" leads to the second one, "b" to the third */
+    const openPages = async (count: number, address?: string) => {
+      await open(address);
+      await feed(batch(1000, 'c1'));
+      for (let i = 1; i < count; i++) {
+        await drawn(50 * i);
+        await click('Show older');
+        await send(older(`c${i}`), batch(1000 - 50 * i, `c${i + 1}`));
+      }
+      await drawn(50 * count);
+    };
+    const problem = () => text(page.querySelector('[role=alert]'));
+
+    it('come after the ones that are there, with the focus on the first new one, until there are no more', async () => {
+      await openPages(1);
+      button('Show older').focus();
+      await click('Show older');
+      expect(text(document.activeElement)).withContext('it keeps the focus').toBe('Loading');
+      await click('Loading'); // nothing: older() below expects one request
+      await send(older('c1'), batch(950, null, 20));
+      expect(text(document.activeElement)).toContain('Expense 950');
+      await drawn(70);
+      expect(ids()).toEqual(range(1000, 70));
+      expect(text(document.activeElement)).toContain('Expense 950');
+      expect(button('Show older')).toBeUndefined();
+    });
+
+    it('are not offered by an older API', async () => {
+      await open();
+      await feed(batch(1000).map(({ next, ...rest }) => rest));
+      await drawn(50);
+      expect(button('Show older')).toBeUndefined();
+    });
+
+    for (const [what, fail] of [
+      ['no connection', request => request.error(new ProgressEvent('error'))],
+      ['too many requests', request => request.flush('', { status: 429, statusText: 'Too Many Requests' })],
+      ['an older API that sends the newest ones again', request => request.flush(batch(1001).map(({ next, ...rest }) => rest))]
+    ] as [string, (request: TestRequest) => void][]) {
+      it(`${what}: keeps the list and can try again`, async () => {
+        await openPages(1);
+        button('Show older').focus();
+        await click('Show older');
+        fail(older('c1'));
+        await refresh();
+        expect(problem()).toBe("Couldn't load older entries. Please try again.");
+        expect(ids()).toEqual(range(1000, 50));
+        expect(text(document.activeElement)).toBe('Show older');
+        await click('Show older');
+        expect(problem()).toBe('');
+        await send(older('c1'), batch(950));
+        await drawn(100);
+        expect(ids()).toEqual(range(1000, 100));
+      });
+    }
+
+    it('stay after a change: all pages are loaded one after the other, and shown together', async () => {
+      await openPages(2);
+      change();
+      await send(http.expectOne(RECENT), batch(1001, 'd1'));
+      expect(ids()).withContext('not before all are there').toEqual(range(1000, 100));
+      await send(older('d1'), batch(951, 'd2'));
+      expect(ids()).toEqual(range(1001, 100));
+      await click('Show older');
+      await send(older('d2'), batch(901));
+      await drawn(150);
+      expect(ids()).toEqual(range(1001, 150));
+    });
+
+    it('stay as they were when loading them again fails half way, also because of an older API', async () => {
+      await openPages(2);
+      for (const fail of [(request: TestRequest) => request.flush('', { status: 429, statusText: 'Too Many Requests' }), (request: TestRequest) => request.flush(batch(1001))]) {
+        change();
+        await send(http.expectOne(RECENT), batch(1001, 'd1'));
+        fail(older('d1'));
+        await refresh();
+        expect(problem()).toBe("Couldn't load activity");
+        expect(ids()).toEqual(range(1000, 100));
+      }
+      await click('Try again');
+      await send(http.expectOne(RECENT), batch(1001, 'd1'));
+      await send(older('d1'), batch(951));
+      expect(ids()).toEqual(range(1001, 100));
+    });
+
+    it('asked for while the list is loaded again: starts again with one page more', async () => {
+      await openPages(1);
+      change();
+      const first = http.expectOne(RECENT);
+      await click('Show older');
+      expect(first.cancelled).toBeTrue();
+      await send(http.expectOne(RECENT), batch(1001, 'd1'));
+      await send(older('d1'), batch(951, 'd2'));
+      expect(text(document.activeElement)).withContext('the one after the last that was there, 951').toContain('Expense 950');
+      await drawn(100);
+      expect(ids()).toEqual(range(1001, 100));
+    });
+
+    it('something changes while they are on their way: the old answer is dropped, and they come too', async () => {
+      await openPages(1);
+      await click('Show older');
+      const late = older('c1');
+      change();
+      expect(late.cancelled).toBeTrue();
+      await send(http.expectOne(RECENT), batch(1001, 'd1'));
+      await send(older('d1'), batch(951));
+      await drawn(100);
+      expect(ids()).toEqual(range(1001, 100));
+    });
+
+    it('are loaded again up to 10 pages; the rest can be asked for, and an open expense stays open', async () => {
+      await openPages(11, '/recent-activity?expense=455');
+      await answer(455, 'Expense 455');
+      change();
+      await send(http.expectOne(RECENT), batch(1000, 'd1'));
+      await answer(455, 'Expense 455');
+      for (let i = 1; i < 10; i++) await send(older(`d${i}`), batch(1000 - 50 * i, `d${i + 1}`));
+      await drawn(500);
+      expect(ids()).toEqual(range(1000, 500));
+      expect(text(dialog())).toContain('Expense 455');
+      await click('Show older');
+      await send(older('d10'), batch(500));
+      await drawn(550);
+      expect(ids()).toEqual(range(1000, 550));
+    }, 20_000);
+
+    it('a filter without a row says how far it looked, and keeps the button', async () => {
+      await openPages(1);
+      await click('Payments');
+      expect(text(page)).toContain('No payments in the latest 50 entries');
+      button('Show older').focus();
+      await click('Show older');
+      await send(older('c1'), batch(950, 'c2'));
+      expect(text(page)).toContain('No payments in the latest 100 entries');
+      expect(text(document.activeElement)).toBe('Show older');
+      await click('Show older');
+      await send(older('c2'), [...batch(900, null, 3), { ...PAYMENT, next: null }]);
+      expect(text(document.activeElement)).toContain('Kabir paid you');
+      expect(text(page)).not.toContain('No payments');
+      await click('Expenses');
+      await drawn(103);
+    });
+
+    it('none of the filter among the last ones: says that there are none, and the focus is not lost', async () => {
+      await openPages(1);
+      await click('Payments');
+      button('Show older').focus();
+      await click('Show older');
+      await send(older('c1'), batch(950));
+      expect(text(page)).toContain('No payments yet');
+      expect(button('Show older')).toBeUndefined();
+      expect(document.activeElement).toBe(page.querySelector('h1'));
+    });
+
+    it('have one heading for a day, also when the day has changed in between', async () => {
+      await openPages(1);
+      (Date.now as jasmine.Spy).and.returnValue(NOW + 24 * 60 * 60 * 1000);
+      await click('Show older');
+      await send(older('c1'), [{ ...BILL, expenseId: 2, createdAt: GROCERIES.createdAt }]);
+      await drawn(51);
+      expect(page.querySelectorAll('app-recentactivity section h2').length).toBe(1);
     });
   });
 
