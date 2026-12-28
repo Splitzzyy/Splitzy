@@ -39,7 +39,8 @@ export class GoogleScript {
     } @else {
     <div class="relative flex h-[50px] items-center justify-center">
       @if (state() === 'loading') { <div aria-hidden="true" class="absolute inset-0 rounded-full border border-edge bg-card motion-safe:animate-pulse"></div> }
-      <div #button class="relative w-full"></div>
+      <!-- scheme-light: the button is an iframe, which browsers put on white when its color-scheme is not that of what holds it -->
+      <div #button class="relative w-full scheme-light"></div>
     </div>
     <div class="flex items-center gap-3 text-sm text-mute before:flex-1 before:border-t before:border-line after:flex-1 after:border-t after:border-line">or</div>
     }`

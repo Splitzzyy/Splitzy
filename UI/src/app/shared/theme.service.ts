@@ -28,13 +28,18 @@ export class ThemeService {
   }
 
   choose(choice: ThemeChoice): void {
-    if (choice === 'device') localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, choice);
+    try {
+      if (choice === 'device') localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, choice);
+    } catch { } // blocked by the browser: the choice holds for this visit
     this.saved.set(choice);
   }
 
   private read(): ThemeChoice {
-    const saved = localStorage.getItem(KEY);
-    return saved === 'light' || saved === 'dark' ? saved : 'device';
+    try {
+      const saved = localStorage.getItem(KEY);
+      if (saved === 'light' || saved === 'dark') return saved;
+    } catch { } // blocked by the browser: the app must still start
+    return 'device';
   }
 }

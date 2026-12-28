@@ -79,6 +79,20 @@ describe('ThemeService', () => {
     expect(shown()).toBe('dark');
   });
 
+  it('works when the browser blocks the storage: the device, and a choice for this visit', () => {
+    const blocked = () => { throw new DOMException('blocked', 'SecurityError'); };
+    for (const method of ['getItem', 'setItem', 'removeItem'] as const) spyOn(Storage.prototype, method).and.callFake(blocked);
+    device.matches = true;
+    const theme = start();
+    expect(shown()).toBe('dark');
+    for (const [choice, expected] of [['light', 'light'], ['device', 'dark']] as const) {
+      theme.choose(choice);
+      TestBed.tick();
+      expect(shown()).toBe(expected);
+      expect(theme.choice()).toBe(choice);
+    }
+  });
+
   it('colors the bar of the browser', () => {
     const meta = document.head.appendChild(Object.assign(document.createElement('meta'), { name: 'theme-color' }));
     const theme = start();
