@@ -120,7 +120,7 @@ test('Activity shows older entries on request, and keeps them after a change', a
   await expect(rows).toHaveCount(50); // drawn a few at a time
   await expectAccessible(page);
 
-  const last = Number((await rows.last().innerText()).match(/Old (\d+)/)![1]);
+  const last = Number((await main.getByText(/^Old \d+$/).last().textContent())!.slice(4)); // not innerText: it is empty while the row is out of sight
   await main.getByRole('button', { name: 'Show older' }).click();
   await expect(row(`Old ${last + 1}`)).toBeFocused();
   await expect(row('Old 70')).toHaveCount(1);
