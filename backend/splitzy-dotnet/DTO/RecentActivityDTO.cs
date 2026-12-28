@@ -36,6 +36,8 @@
         public OriginalExpense? Original { get; set; }
         /// <summary>For "updated" rows: what the edit changed. Null when that wasn't stored.</summary>
         public ExpenseChangesSummary? Changes { get; set; }
+        /// <summary>Only on the last row, and only when there are older ones: `before` of the request for them (#288).</summary>
+        public string? Next { get; set; }
     }
 
     /// <summary>All but the name and the amount are null when they weren't stored.</summary>
