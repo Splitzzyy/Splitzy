@@ -1,7 +1,10 @@
 import { Location } from '@angular/common';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { NavigationEnd, provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { filter, firstValueFrom } from 'rxjs';
 import { routes } from '../../app.routes';
 
 // /terms and /privacy (#273)
@@ -9,7 +12,8 @@ describe('Legal pages', () => {
   let page: HTMLElement;
 
   async function open(path: string) {
-    TestBed.configureTestingModule({ providers: [provideRouter(routes)] });
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter(routes)] });
+    TestBed.inject(Router).setUpLocationChangeListener(); // for going back, as in the app
     const harness = await RouterTestingHarness.create(path);
     harness.detectChanges();
     page = harness.routeNativeElement!;
@@ -27,17 +31,27 @@ describe('Legal pages', () => {
     });
   }
 
-  it('Back goes to where the person came from, and to the start in a new tab', async () => {
-    await open('/privacy');
-    const length = spyOnProperty(History.prototype, 'length').and.returnValue(2);
-    const back = spyOn(history, 'back');
-    const navigate = spyOn(TestBed.inject(Router), 'navigateByUrl');
-    const press = () => [...page.querySelectorAll('button')].find(b => b.textContent!.trim() === 'Back')!.click();
-    press();
-    expect([back.calls.count(), navigate.calls.count()]).toEqual([1, 0]);
-    length.and.returnValue(1);
-    press();
-    expect(back).toHaveBeenCalledTimes(1);
-    expect(navigate).toHaveBeenCalledOnceWith('/');
+  describe('Back', () => {
+    const location = () => TestBed.inject(Location);
+    const press = async () => {
+      const arrived = firstValueFrom(TestBed.inject(Router).events.pipe(filter(event => event instanceof NavigationEnd)));
+      [...document.querySelectorAll('button')].find(b => b.textContent!.trim() === 'Back')!.click();
+      await arrived;
+      return location().path();
+    };
+
+    it('goes to where the person came from in the app', async () => {
+      await open('/register');
+      await TestBed.inject(Router).navigateByUrl('/privacy');
+      expect(location().getState()).toEqual(jasmine.objectContaining({ navigationId: 2 }));
+      expect(await press()).toBe('/register');
+    });
+
+    it('goes to the start when the page was opened from elsewhere, also after a detour', async () => {
+      await open('/terms');
+      await TestBed.inject(Router).navigateByUrl('/privacy');
+      expect(await press()).toBe('/terms');
+      expect(await press()).toBe('/welcome');
+    });
   });
 });

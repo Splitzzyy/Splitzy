@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import { Component, afterNextRender, inject, input } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { IconComponent } from '../../shared/icon.component';
@@ -26,14 +27,19 @@ import { IconComponent } from '../../shared/icon.component';
 export class LegalPageComponent {
   readonly heading = input.required<string>();
   private readonly router = inject(Router);
+  private readonly location = inject(Location);
 
   constructor() {
+    // Marks this entry of the history when the one before it is a page of the app. Going back and reloading keep the mark
+    const opening = this.router.getCurrentNavigation();
+    if (opening?.previousNavigation && opening.trigger === 'imperative')
+      this.location.replaceState(this.location.path(true), '', { ...this.location.getState() as object, fromApp: true });
     afterNextRender(() => scrollTo(0, 0)); // the links are at the end of long pages
   }
 
-  /** To where the person came from; to the start in a new tab. An installed app has no back button of its own on an iPhone. */
+  /** To where the person came from in the app, otherwise to the start. An installed app has no back button of its own on an iPhone. */
   back(): void {
-    if (history.length > 1) history.back();
+    if ((this.location.getState() as { fromApp?: boolean } | null)?.fromApp) this.location.back();
     else this.router.navigateByUrl('/');
   }
 }

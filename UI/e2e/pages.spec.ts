@@ -28,8 +28,20 @@ test('the terms and the privacy page open from everywhere, and lead back', async
   await page.goto('/welcome');
   await page.getByRole('link', { name: 'Terms' }).click();
   await expect(page.getByRole('heading', { name: 'Terms', level: 1 })).toBeInViewport(); // the link is at the end of its page
+  await page.getByRole('link', { name: 'privacy page' }).click();
+  await expect(page.getByRole('heading', { name: 'Privacy', level: 1 })).toBeInViewport();
+  await page.reload();
+  const landing = page.getByRole('link', { name: 'Create a free account' }).first();
+  for (const before of [page.getByRole('heading', { name: 'Terms', level: 1 }), landing]) {
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(before).toBeVisible();
+  }
+
+  // Not from inside the app: to its start, not to the page before
+  await page.goto('/login');
+  await page.goto('/privacy');
   await page.getByRole('button', { name: 'Back' }).click();
-  await expect(page.getByRole('link', { name: 'Create a free account' }).first()).toBeVisible();
+  await expect(landing).toBeVisible();
 
   const { page: signedIn } = await person('Anna');
   await signedIn.goto('/profile');
