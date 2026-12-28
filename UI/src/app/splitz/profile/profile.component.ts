@@ -8,6 +8,7 @@ import { DialogComponent } from '../../shared/dialog.component';
 import { IconComponent } from '../../shared/icon.component';
 import { LeftAfterPressDirective } from '../../shared/left-after-press.directive';
 import { MoneyPipe } from '../../shared/money.pipe';
+import { ThemeService } from '../../shared/theme.service';
 import { DashboardStore } from '../services/dashboard.store';
 import { SplitzService } from '../services/splitz.service';
 import { Profile } from '../splitz.model';
@@ -32,6 +33,8 @@ export class ProfileComponent implements OnInit {
   readonly userId = localStorage.getItem('userId');
   readonly storedName = localStorage.getItem('userName');
   readonly abs = Math.abs;
+  readonly theme = inject(ThemeService);
+  readonly themes = [{ id: 'device', name: 'Device' }, { id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }] as const;
 
   profile: Profile | null = null;
   loadError = '';

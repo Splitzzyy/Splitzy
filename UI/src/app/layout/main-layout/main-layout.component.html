@@ -14,7 +14,7 @@
     <button type="button" class="btn btn-text btn-sm" (click)="open.set('group')">
       <app-icon name="plus" [size]="17" [stroke]="2.4" />New group</button>
   </div>
-  <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:thin] scheme-light-dark" [attr.aria-busy]="!groups() && !store.failed()">
+  <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:thin]" [attr.aria-busy]="!groups() && !store.failed()">
     @if (groups(); as groups) {
     <ul class="flex flex-col gap-1">
       @for (group of groups; track group.groupId) {

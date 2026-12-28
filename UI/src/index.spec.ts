@@ -39,6 +39,26 @@ describe('index.html', () => {
     expect(structuredData(page).url).toBe('https://example.com/');
   });
 
+  for (const [saved, device, shown] of [
+    [null, 'light', 'light'], [null, 'dark', 'dark'], ['purple', 'light', 'light'], ['purple', 'dark', 'dark'],
+    ['light', 'dark', 'light'], ['light', 'light', 'light'], ['dark', 'light', 'dark'], ['dark', 'dark', 'dark']
+  ]) {
+    it(`has the right colors before the app starts: ${saved ?? 'nothing'} saved, ${device} device`, () => {
+      const script = [...page.head.querySelectorAll('script')].find(s => s.text.includes('data-theme'))!;
+      new Function('document', 'localStorage', 'matchMedia', script.text)(page, { getItem: (key: string) => key === 'theme' ? saved : null },
+        (query: string) => ({ matches: query === `(prefers-color-scheme: ${device})` }));
+      expect(page.documentElement.dataset['theme']).toBe(shown!);
+      expect(page.documentElement.style.colorScheme).toBe(shown!);
+      expect(page.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content).toBe(shown === 'dark' ? '#0B1415' : '#007A55');
+    });
+  }
+
+  it('follows the device when the browser blocks the storage', () => {
+    const script = [...page.head.querySelectorAll('script')].find(s => s.text.includes('data-theme'))!;
+    new Function('document', 'localStorage', 'matchMedia', script.text)(page, { getItem: () => { throw new Error('blocked'); } }, () => ({ matches: true }));
+    expect(page.documentElement.dataset['theme']).toBe('dark');
+  });
+
   it('keeps the font, small icons and the manifest', () => {
     const links = [...page.querySelectorAll('link')].map(link => `${link.rel} ${link.getAttribute('href')}`);
     expect(links).toEqual(jasmine.arrayContaining(['preload /fonts/inter.woff2', 'icon icons/icon-96x96.png', 'apple-touch-icon icons/maskable-192x192.png', 'manifest manifest.webmanifest']));

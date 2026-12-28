@@ -6,7 +6,7 @@
       <app-icon name="x" [stroke]="2.2" /></button>
     <h2 #title id="expense-title" tabindex="-1" class="py-2 text-xl font-bold tracking-[-.03em] outline-none">Expense</h2>
   </header>
-  <div class="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-5 scheme-light-dark"><ng-container [ngTemplateOutlet]="body" /></div>
+  <div class="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-5"><ng-container [ngTemplateOutlet]="body" /></div>
   @if (expense()) {
   <footer class="flex-none border-t border-line bg-card px-5 pt-3.5 pb-[18px]"><ng-container [ngTemplateOutlet]="actions" /></footer>
   }

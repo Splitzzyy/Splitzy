@@ -35,7 +35,20 @@
   <meta name="twitter:image" content="/preview.png">
 
   <!-- Additional SEO Meta Tags -->
-  <meta name="theme-color" content="#007A55">
+  <!-- data-theme: the build puts only rules that match something in here into the page itself, and the dark colors must be among them -->
+  <meta name="theme-color" content="#007A55" data-theme="dark">
+  <!-- The same as shared/theme.service.ts, before the first paint -->
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('theme'); } catch (error) { } // blocked by the browser
+      var dark = saved === 'dark' || saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches;
+      var root = document.documentElement;
+      root.setAttribute('data-theme', dark ? 'dark' : 'light');
+      root.style.colorScheme = dark ? 'dark' : 'light';
+      if (dark) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0B1415');
+    })();
+  </script>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Splitzy">

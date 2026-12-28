@@ -59,43 +59,42 @@
   --bottom-bar: calc(63px + max(14px, env(safe-area-inset-bottom)));
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0B1415;
-    --card: #191F1A;
-    --soft: #111917;
-    --ink: #DEE5DC;
-    --mute: #C0C9C0;
-    --line: #323832;
-    --edge: #4C564D;
-    --field-edge: #899389;
-    --brand: #88D7AA;
-    --on-brand: #003922;
-    --tint: #354B3E;
-    --on-tint: #D0E8D7;
-    --hero: #005233;
-    --get: #A6F0BD;
-    --get-bg: #214D38;
-    --owe: #FFB4AB;
-    --owe-bg: #5B292B;
-    --err: #FFB4AB;
-    --on-err: #410002;
-    --err-bg: #5B292B;
-    --track: #272D28;
-    --segment: #4A6354;
-    --bar: #4F8268;
-    --scrim: rgba(0,0,0,.66);
-    --food: #FFA9C6;
-    --food-bg: #4A2234;
-    --travel: #D2BCF4;
-    --travel-bg: #503C69;
-    --transport: #A9C8F5;
-    --transport-bg: #22344F;
-    --utilities: #EBD27A;
-    --utilities-bg: #40350F;
-    --housing: #8FD6E2;
-    --housing-bg: #1C3E45;
-  }
+/* Set by shared/theme.service.ts, and by index.html before the first paint */
+:root[data-theme="dark"] {
+  --bg: #0B1415;
+  --card: #191F1A;
+  --soft: #111917;
+  --ink: #DEE5DC;
+  --mute: #C0C9C0;
+  --line: #323832;
+  --edge: #4C564D;
+  --field-edge: #899389;
+  --brand: #88D7AA;
+  --on-brand: #003922;
+  --tint: #354B3E;
+  --on-tint: #D0E8D7;
+  --hero: #005233;
+  --get: #A6F0BD;
+  --get-bg: #214D38;
+  --owe: #FFB4AB;
+  --owe-bg: #5B292B;
+  --err: #FFB4AB;
+  --on-err: #410002;
+  --err-bg: #5B292B;
+  --track: #272D28;
+  --segment: #4A6354;
+  --bar: #4F8268;
+  --scrim: rgba(0,0,0,.66);
+  --food: #FFA9C6;
+  --food-bg: #4A2234;
+  --travel: #D2BCF4;
+  --travel-bg: #503C69;
+  --transport: #A9C8F5;
+  --transport-bg: #22344F;
+  --utilities: #EBD27A;
+  --utilities-bg: #40350F;
+  --housing: #8FD6E2;
+  --housing-bg: #1C3E45;
 }
 
 @theme inline {

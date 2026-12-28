@@ -87,6 +87,17 @@
       }
     </section>
 
+    <section role="group" aria-labelledby="theme-title" [class]="card">
+      <h2 id="theme-title" [class]="heading">Theme</h2>
+      <div class="flex self-start rounded-full bg-track p-[3px]">
+        @for (item of themes; track item.id) {
+        <button type="button" [attr.aria-pressed]="theme.choice() === item.id" (click)="theme.choose(item.id)"
+          class="h-11 cursor-pointer rounded-full px-3.5 font-semibold outline-offset-3 outline-brand focus-visible:outline-3 aria-pressed:bg-segment">{{ item.name }}</button>
+        }
+      </div>
+      <p class="text-sm text-mute">Only in this browser. "Device" follows the setting of your device.</p>
+    </section>
+
     <section aria-labelledby="delete-title" [class]="card">
       <h2 id="delete-title" [class]="heading">Delete account</h2>
       <p class="-mt-1.5 text-mute">Removes your account for good. Settle all your balances first.</p>

@@ -79,6 +79,7 @@ export async function expectAccessible(page: Page): Promise<void> {
   if (page.context().browser()!.browserType().name() !== 'chromium') return;
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
     await page.evaluate(() => Promise.all(document.getAnimations() // colors fade; what blinks forever is not waited for
       .filter(animation => animation.effect?.getComputedTiming().endTime !== Infinity).map(animation => animation.finished.catch(() => { }))));
     const { violations } = await new AxeBuilder({ page }).analyze();
