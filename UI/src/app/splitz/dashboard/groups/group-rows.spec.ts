@@ -41,6 +41,16 @@ describe('groupRows', () => {
       ['Dev paid you', undefined], ['Dinner', 1], ['You paid Meera', undefined], ['Dinner', 2], ['Dev paid Meera', undefined]]);
   });
 
+  it('goes by the date of an expense, then by when it was entered', () => {
+    const list = rows([
+      expense({ name: 'entered last', createdAt: '2026-12-13T10:00:00', expenseDate: '2026-12-11' }),
+      expense({ name: 'on the day', createdAt: '2026-12-11T10:00:00', expenseDate: '2026-12-11' }),
+      expense({ name: 'long ago', createdAt: '2026-12-14T10:00:00', expenseDate: '2019-01-01' })
+    ], [payment(8, 7, '2026-12-11T12:00:00'), payment(7, 9, '2026-12-11T18:30:00')]);
+    expect(list.map(item => [item.day, item.text])).toEqual([
+      ['2026-12-12', 'You paid Meera'], ['2026-12-11', 'entered last'], ['2026-12-11', 'Dev paid you'], ['2026-12-11', 'on the day'], ['2019-01-01', 'long ago']]);
+  });
+
   it('gives rows of one Indian day the same day', () => {
     const [a, b, c] = rows(['2026-12-12T18:30:00', '2026-12-12T18:29:00', '2026-12-11T18:30:00'].map(createdAt => expense({ createdAt })));
     expect([a.day, b.day, c.day]).toEqual(['2026-12-13', '2026-12-12', '2026-12-12']);

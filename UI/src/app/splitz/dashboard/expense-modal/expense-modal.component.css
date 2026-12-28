@@ -26,3 +26,6 @@ input[type="number"]::-webkit-inner-spin-button { appearance: none; }
   text-align: right;
   outline: none;
 }
+
+/* The browser's calendar icon is black otherwise */
+:host-context([data-theme="dark"]) #expense-date { color-scheme: dark; }

@@ -13,7 +13,7 @@ import { SplitzService } from '../services/splitz.service';
 import { ExpenseCategory, ExpenseDetails } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 import { IdempotencyKeys } from '../utils/idempotency.util';
-import { dayLabel } from '../utils/day-label.util';
+import { dayLabel, expenseDay, plainDayLabel } from '../utils/day-label.util';
 import { toPaise } from '../utils/split-amounts.util';
 import { ExpenseDetailsStore } from './expense-details.store';
 import { ExpenseHistoryComponent } from './expense-history.component';
@@ -72,7 +72,7 @@ export class ExpenseDetailsComponent implements OnChanges {
   /** The page is gone or the person signed out: an answer that arrives now does nothing here */
   private left = false;
 
-  readonly day = computed(() => dayLabel(this.expense()?.createdAt));
+  readonly day = computed(() => plainDayLabel(expenseDay(this.expense() ?? {})));
   readonly deletedDay = computed(() => dayLabel(this.expense()?.deletedAt));
   readonly category = computed(() => ExpenseCategory[this.expense()?.category ?? -1]);
   readonly payers = computed(() => {

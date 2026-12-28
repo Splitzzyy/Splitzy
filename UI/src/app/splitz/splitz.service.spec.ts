@@ -139,6 +139,14 @@ describe('SplitzService', () => {
       expect(supported).toBeFalse();
     });
 
+    it('asks once for the date and the note too', () => {
+      const answers: boolean[] = [];
+      service.supportsMultiplePayers().subscribe(s => answers.push(s));
+      service.supportsDateAndNote().subscribe(s => answers.push(s));
+      http.expectOne(r => r.url.endsWith('/api/Expense/capabilities')).flush({ expenseDateAndNote: true });
+      expect(answers).toEqual([false, true]);
+    });
+
     it('is false when the API does not report multiplePayers', () => {
       let supported: boolean | undefined;
       service.supportsMultiplePayers().subscribe(s => (supported = s));

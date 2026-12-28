@@ -8,6 +8,7 @@ import { MoneyPipe } from '../../../shared/money.pipe';
 import { SplitzService } from '../../services/splitz.service';
 import { ExpenseCategory, ExpensePayment, SplitMember } from '../../splitz.model';
 import { apiErrorMessage } from '../../utils/api-error.util';
+import { dayInIndia, expenseDay } from '../../utils/day-label.util';
 import { categorizeExpense } from '../../utils/expense-categorizer.util';
 import { IdempotencyKeys } from '../../utils/idempotency.util';
 import { isSplitTotalAccepted, MAX_AMOUNT, roundToPaise, splitEqually, toPaise } from '../../utils/split-amounts.util';
@@ -50,6 +51,14 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
   splitMembers: SplitMember[] = [];
   isUnequalSplit: boolean = false;
   selectedCategory: ExpenseCategory = ExpenseCategory.Uncategorized;
+  /** The API stores the date and the note; until it says so the form doesn't ask for them. */
+  dateAndNoteSupported = false;
+  /** Like 2026-12-12, and empty while it isn't a whole date. Never made into a Date: that could move it by a day. */
+  date = dayInIndia(Date.now());
+  note = '';
+  readonly today = this.date;
+  /** What the form started with. Only what the person changed is sent. */
+  private saved = { date: this.date, note: '' };
   /** The members of the chosen group, or the expense to edit */
   loading = false;
   loadError = '';
@@ -77,6 +86,7 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
     this.setMembers(this.members);
 
     this.splitzService.supportsMultiplePayers().subscribe(supported => this.multiplePayersSupported = supported);
+    this.splitzService.supportsDateAndNote().subscribe(supported => this.dateAndNoteSupported = supported);
 
     if (this.addOrEdit === 'Edit' && this.expenseId) this.loadExpense();
     else this.chooseFirstGroup();
@@ -182,6 +192,8 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
         }
         this.selectedCategory = response.data.category ?? ExpenseCategory.Uncategorized;
         this.categoryFrom = 'stored';
+        this.saved = { date: expenseDay(response.data), note: response.data.note ?? '' };
+        ({ date: this.date, note: this.note } = this.saved);
 
         const splits = response.data.splits;
         const firstSplitAmount = splits[0]?.amount || 0;
@@ -367,6 +379,10 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
       : amount > MAX_AMOUNT ? 'Enter a smaller amount'
       : !this.description.trim() ? 'Say what it was for'
       : this.description.length > 255 ? 'Use a shorter text'
+      : this.date !== this.saved.date && !this.date ? 'Pick a date'
+      : this.date !== this.saved.date && this.date > dayInIndia(Date.now()) ? "The date can't be in the future"
+      : this.date !== this.saved.date && this.date < '2000' ? "The date can't be before 2000"
+      : this.note.trim().length > 500 ? 'Use a shorter note'
       : !this.isSomeoneSelected() ? 'Pick who shares it'
       : !this.isPaymentsValid() ? (this.multiplePayers ? 'Payments must match the total' : 'Pick who paid')
       : !this.isSplitValid() ? 'Shares must match the total'
@@ -415,7 +431,10 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
         .map(m => ({
           userId: m.id,
           amount: roundToPaise(this.getSplitAmount(m))
-        }))
+        })),
+      // Without a date the API takes the day it is entered, or keeps the stored one
+      ...this.date !== this.saved.date && { expenseDate: this.date },
+      ...this.note.trim() !== this.saved.note && { note: this.note.trim() }
     };
 
     if (this.addOrEdit === 'Add') {

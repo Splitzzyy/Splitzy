@@ -63,6 +63,9 @@ export interface ExpenseDetails {
   groupId?: number;
   groupName?: string;
   createdAt?: string | null; // UTC without Z
+  /** The day it counts for, like 2026-12-12. Read it with expenseDay() */
+  expenseDate?: string | null;
+  note?: string | null;
   addedBy?: { userId: number; userName: string | null } | null; // null: unknown
   /** Only from GET /api/Expense/{id}/deleted: how it was at the end */
   deletedAt?: string | null;
@@ -73,6 +76,8 @@ export interface Change<T> {
   from: T;
   to: T;
 }
+/** The API doesn't say what the note was. */
+export type NoteChange = 'added' | 'changed' | 'removed';
 type Who = Pick<ExpensePart, 'userId' | 'userName'>;
 /** Someone's old and new amount; null when they weren't part of it. */
 export type PartChange = Who & Change<number | null>;
@@ -94,6 +99,8 @@ export interface ExpenseEvent {
     paidBy: Change<Who> | null;
     payers: PartChange[];
     shares: PartChange[];
+    expenseDate?: Change<string | null> | null;
+    note?: NoteChange | null;
   } | null;
 }
 /** One row of GET /api/Dashboard/recent. An older API leaves out everything with a question mark. */
@@ -134,6 +141,8 @@ export interface ActivityItem {
     addedCount: number;
     removed: string[];
     removedCount: number;
+    expenseDate?: Change<string | null> | null;
+    note?: NoteChange | null;
   } | null;
 }
 

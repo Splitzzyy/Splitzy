@@ -13,7 +13,7 @@ import { ExpenseDetailsComponent } from '../../expense-details/expense-details.c
 import { ExpenseDetailsStore } from '../../expense-details/expense-details.store';
 import { ActivityRowComponent } from '../../recentactivity/activity-row.component';
 import { apiErrorMessage } from '../../utils/api-error.util';
-import { dayLabel } from '../../utils/day-label.util';
+import { plainDayLabel } from '../../utils/day-label.util';
 import { ExpenseModalComponent } from '../expense-modal/expense-modal.component';
 import { MembersDialogComponent } from '../members-dialog/members-dialog.component';
 import { SettleupComponent } from '../settleup/settleup.component';
@@ -67,7 +67,7 @@ export class GroupsComponent {
   readonly days = computed(() => {
     const days = new Map<string, GroupRow[]>();
     for (const row of this.rows().slice(0, Math.min(this.drawn(), this.limit()))) days.set(row.day, [...days.get(row.day) ?? [], row]);
-    return [...days.values()].map(rows => ({ label: dayLabel(rows[0].createdAt), rows }));
+    return [...days.values()].map(rows => ({ label: plainDayLabel(rows[0].day), rows }));
   });
   readonly balance = computed(() => this.overview()!.userSummaries.find(person => person.userId === this.me)?.balance ?? 0);
   readonly balanceLabel = computed(() => this.balance() > 0 ? "You're owed" : this.balance() < 0 ? 'You owe'

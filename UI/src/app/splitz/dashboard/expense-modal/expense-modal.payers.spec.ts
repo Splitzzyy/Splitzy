@@ -10,6 +10,7 @@ describe('ExpenseModalComponent payers', () => {
     const service = {
       onGetExpenseDetails: () => of({ success: true, data: details }),
       supportsMultiplePayers: () => of(multiplePayersSupported),
+      supportsDateAndNote: () => of(false),
       show: () => {}
     } as unknown as SplitzService;
     component = new ExpenseModalComponent(service);

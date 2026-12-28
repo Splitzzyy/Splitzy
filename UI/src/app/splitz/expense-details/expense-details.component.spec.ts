@@ -175,6 +175,21 @@ describe('ExpenseDetailsComponent', () => {
       expect(list('Split equally, 2 people')).toEqual(['Deleted user ₹1,930.00', 'Someone ₹1,930.00']);
     });
 
+    it('shows the date it counts for and the note, as text', async () => {
+      await answer({ expenseDate: '2025-12-31', note: 'Table 4\n<img src=x> & ' + 'x'.repeat(200) });
+      expect(facts()['Date']).toBe('Wed 31 Dec 2025');
+      const note = [...page.querySelectorAll('section')].find(s => s.querySelector('h3')?.textContent === 'Note')!.querySelector('p')!;
+      expect(note.textContent).toBe('Table 4\n<img src=x> & ' + 'x'.repeat(200));
+      expect(note.querySelector('img')).toBeNull();
+      expect(getComputedStyle(note).whiteSpace).toBe('pre-wrap');
+      expect(note.scrollWidth).withContext('long words are wrapped').toBeLessThanOrEqual(note.clientWidth);
+    });
+
+    it('has no heading for a missing note', async () => {
+      await answer({ note: null });
+      expect([...page.querySelectorAll('h3')].map(h => h.textContent)).not.toContain('Note');
+    });
+
     it('works with an older API: no group, date, who added it or payers', async () => {
       const older = { payments: undefined, groupId: undefined, groupName: undefined, createdAt: undefined, addedBy: undefined };
       await answer(older);

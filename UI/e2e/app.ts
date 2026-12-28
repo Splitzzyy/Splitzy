@@ -36,7 +36,7 @@ export async function newExpense(page: Page, name: string, amount: string): Prom
 export async function save(page: Page, form: Locator): Promise<void> {
   await form.getByRole('button', { name: 'Add expense' }).click();
   await expect(form).toBeHidden();
-  await expect(page.getByText('Expense added')).toBeVisible();
+  await expect(page.getByText('Expense added').last()).toBeVisible();
 }
 
 /** On the group page */

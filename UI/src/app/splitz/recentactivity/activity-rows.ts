@@ -1,7 +1,7 @@
 import { IconName } from '../../shared/icons';
 import { MoneyPipe } from '../../shared/money.pipe';
 import { ActivityItem, ExpenseCategory } from '../splitz.model';
-import { dayLabel } from '../utils/day-label.util';
+import { dayLabel, plainDayLabel } from '../utils/day-label.util';
 
 /** One line of the Activity page. Missing from an older API or not known: left out. */
 export interface ActivityRow {
@@ -81,7 +81,7 @@ const list = new Intl.ListFormat('en-GB');
 
 function note({ changes }: ActivityItem): string | undefined {
   if (!changes) return undefined;
-  const { name, amount, category, payers, shares, added, addedCount, removed, removedCount } = changes;
+  const { name, amount, category, payers, shares, added, addedCount, removed, removedCount, expenseDate, note } = changes;
   const money = (value: number) => new MoneyPipe().transform(value);
   const people = (names: string[], count: number) => {
     const others = count - names.length;
@@ -96,6 +96,8 @@ function note({ changes }: ActivityItem): string | undefined {
   }
   if (addedCount) parts.push(`Added ${people(added, addedCount)}`);
   if (removedCount) parts.push(`Removed ${people(removed, removedCount)}`);
+  if (expenseDate?.to) parts.push(`Date is now ${plainDayLabel(expenseDate.to, 0)}`);
+  if (note) parts.push(`Note ${note}`);
   // Usually only follow from the others
   if (!parts.length && payers) parts.push('Payers changed');
   if (!parts.length && shares) parts.push('Shares changed');

@@ -1,7 +1,7 @@
 import { ExpenseCategory } from '../../splitz.model';
 import { toPaise } from '../../utils/split-amounts.util';
-import { serverTime } from '../../utils/day-label.util';
-import { GroupExpense, inIndia } from './group-overview';
+import { expenseDay, inIndia } from '../../utils/day-label.util';
+import { GroupExpense } from './group-overview';
 
 export interface Spent {
   amount: number;
@@ -27,8 +27,8 @@ export function spendingOf(expenses: GroupExpense[], now = Date.now()): Spending
   const year = today.getUTCFullYear();
   const byMonth = Array.from({ length: 12 }, (): GroupExpense[] => []);
   for (const expense of expenses) {
-    const date = inIndia(serverTime(expense.createdAt));
-    if (date.getUTCFullYear() === year) byMonth[date.getUTCMonth()].push(expense);
+    const [expenseYear, month] = expenseDay(expense).split('-').map(Number);
+    if (expenseYear === year) byMonth[month - 1].push(expense);
   }
   const sharesKnown = expenses.every(expense => expense.yourShare != null);
   const months = byMonth.map(list => spent(list, sharesKnown));
