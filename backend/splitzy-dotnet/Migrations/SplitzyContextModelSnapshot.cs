@@ -77,6 +77,9 @@ namespace splitzy_dotnet.Migrations
 
                     b.HasIndex("ExpenseId");
 
+                    b.HasIndex("ExpenseRef")
+                        .HasFilter("expense_ref IS NOT NULL");
+
                     b.HasIndex("GroupId");
 
                     b.HasIndex("UserId");

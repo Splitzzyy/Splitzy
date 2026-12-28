@@ -81,7 +81,7 @@ namespace splitzy_dotnet.Models
         /// <summary>Null when there is none, or none that this version understands.</summary>
         public static ExpenseSnapshot? Read(string? json) =>
             Parse<ExpenseSnapshot>(json) is { V: Version, Name: not null, Payers: not null, Shares: not null, Order: not null } found
-                && found.Changes?.IsComplete != false && found.Order.Distinct().Count() == found.Shares.Count && found.Order.All(found.Shares.ContainsKey) ? found : null;
+                && found.Changes?.IsComplete != false && found.Order.Length == found.Shares.Count && found.Order.Distinct().Count() == found.Order.Length && found.Order.All(found.Shares.ContainsKey) ? found : null;
 
         /// <summary>The changes alone, as <see cref="SplitzyContext.JsonText(string?, string)"/> reads them.</summary>
         public static ExpenseChanges? ReadChanges(string? json) => Parse<ExpenseChanges>(json) is { IsComplete: true } found ? found : null;

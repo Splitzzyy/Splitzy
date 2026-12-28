@@ -167,9 +167,11 @@ namespace splitzy_dotnet.Controllers
             if (!await _context.TryApplyBalanceChangesAsync(expense.GroupId, Reversal(expense)))
                 return BadRequest(Helper.BalanceLimitError);
 
-            // Deleting it clears their ExpenseId
-            foreach (var log in await _context.ActivityLogs.Where(a => a.GroupId == expense.GroupId && a.ExpenseId == expenseId && a.ExpenseRef == null).ToListAsync())
-                log.ExpenseRef = expenseId;
+            // Deleting it clears their ExpenseId. The in-memory test provider can't do it
+            if (_context.Database.IsRelational())
+                await _context.ActivityLogs
+                    .Where(a => a.GroupId == expense.GroupId && a.ExpenseId == expenseId && a.ExpenseRef == null)
+                    .ExecuteUpdateAsync(set => set.SetProperty(a => a.ExpenseRef, expenseId));
             var last = Snapshot(expense);
             var involved = Reversal(expense).Select(c => c.UserId).ToList();
 
@@ -259,10 +261,6 @@ namespace splitzy_dotnet.Controllers
             // Old expenses can have an amount of 0, and expense_payers takes only more than that
             AddSplitAndPayerRows(expenseId, splits, payments.Where(p => p.Amount > 0));
 
-            // Activity shows an expense and hides its AddExpense log, which it knows by this
-            foreach (var log in await _context.ActivityLogs.Where(a => a.GroupId == groupId && a.ExpenseRef == expenseId).ToListAsync())
-                log.ExpenseId = expenseId;
-
             _context.ActivityLogs.Add(new ActivityLog
             {
                 GroupId = groupId.Value,
@@ -277,6 +275,10 @@ namespace splitzy_dotnet.Controllers
             });
 
             await _context.SaveChangesAsync();
+            // Activity shows an expense and hides its AddExpense log, which it knows by this. Only now: it refers to the expense
+            await _context.ActivityLogs
+                .Where(a => a.GroupId == groupId && a.ExpenseRef == expenseId && a.ExpenseId == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(a => a.ExpenseId, expenseId));
             await tx.CommitAsync();
 
             await _push.NotifyAsync(new PushEvent
@@ -501,16 +503,21 @@ namespace splitzy_dotnet.Controllers
         public async Task<IActionResult> GetDeletedExpense(int expenseId)
         {
             var callerId = HttpContext.GetCurrentUserId();
-            var logs = await _context.ActivityLogs
-                .Where(a => a.ExpenseRef == expenseId && a.Group.GroupMembers.Any(m => m.UserId == callerId)
-                    && !_context.Expenses.Any(e => e.ExpenseId == expenseId))
+            var last = await _context.ActivityLogs
+                .Where(a => a.ExpenseRef == expenseId && !_context.Expenses.Any(e => e.ExpenseId == expenseId))
                 .OrderByDescending(a => a.Id)
-                .Select(a => new { a.ActionType, a.CreatedAt, By = new PaidByDto { UserId = a.UserId, UserName = a.User.Name }, a.GroupId, GroupName = a.Group.Name,
+                .Select(a => new { a.CreatedAt, By = new PaidByDto { UserId = a.UserId, UserName = a.User.Name }, a.GroupId, GroupName = a.Group.Name,
                     Details = a.ActionType == "DeleteExpense" ? a.Details : null })
-                .ToListAsync();
+                .FirstOrDefaultAsync();
 
-            if (logs.FirstOrDefault() is not { } last || ExpenseSnapshot.Read(last.Details) is not { } state)
+            if (last == null || !await IsMemberAsync(last.GroupId, callerId) || ExpenseSnapshot.Read(last.Details) is not { } state)
                 return ExpenseNotFound();
+
+            var addedBy = await _context.ActivityLogs
+                .Where(a => a.GroupId == last.GroupId && a.ExpenseRef == expenseId && a.ActionType == "AddExpense")
+                .OrderBy(a => a.Id)
+                .Select(a => new PaidByDto { UserId = a.UserId, UserName = a.User.Name })
+                .FirstOrDefaultAsync();
 
             var userIds = PeopleIn(state).Append(state.PaidBy).Distinct().ToList();
             var names = await _context.Users
@@ -535,7 +542,7 @@ namespace splitzy_dotnet.Controllers
                     GroupId = last.GroupId,
                     GroupName = last.GroupName,
                     CreatedAt = state.Date,
-                    AddedBy = logs.LastOrDefault(l => l.ActionType == "AddExpense")?.By,
+                    AddedBy = addedBy,
                     DeletedAt = last.CreatedAt,
                     DeletedBy = last.By
                 }
@@ -661,24 +668,23 @@ namespace splitzy_dotnet.Controllers
 
         /// <summary>
         /// The expense's group, or why the caller may not see it. With <paramref name="orDeleted"/> also of a deleted one (#282),
-        /// looked for in the caller's groups only: for others it is as if it had never been there.
+        /// but for outsiders it is as if it had never been there. The group is found by the expense alone: together with the
+        /// caller's groups, the database may read all logs of a large group.
         /// </summary>
         private async Task<(int? GroupId, IActionResult? Refusal)> FindReadableAsync(int expenseId, bool orDeleted = false)
         {
             var callerId = HttpContext.GetCurrentUserId();
             var groupId = await _context.Expenses.Where(e => e.ExpenseId == expenseId).Select(e => (int?)e.GroupId).FirstOrDefaultAsync();
+            var deleted = groupId == null && orDeleted;
+            if (deleted)
+                groupId = await _context.ActivityLogs.Where(a => a.ExpenseRef == expenseId).Select(a => (int?)a.GroupId).FirstOrDefaultAsync();
             if (groupId == null)
-            {
-                if (orDeleted)
-                    groupId = await _context.ActivityLogs
-                        .Where(a => a.ExpenseRef == expenseId && a.Group.GroupMembers.Any(m => m.UserId == callerId))
-                        .Select(a => (int?)a.GroupId)
-                        .FirstOrDefaultAsync();
-                return (groupId, groupId == null ? ExpenseNotFound() : null);
-            }
+                return (null, ExpenseNotFound());
 
-            return await _context.GroupMembers.AnyAsync(gm => gm.GroupId == groupId && gm.UserId == callerId) ? (groupId, null) : (null, Forbid());
+            return await IsMemberAsync(groupId.Value, callerId) ? (groupId, null) : (null, deleted ? ExpenseNotFound() : Forbid());
         }
+
+        private Task<bool> IsMemberAsync(int groupId, int userId) => _context.GroupMembers.AnyAsync(gm => gm.GroupId == groupId && gm.UserId == userId);
 
         private void AddSplitAndPayerRows(int expenseId, IEnumerable<SplitDetailDto> splits, IEnumerable<SplitDetailDto> payments)
         {

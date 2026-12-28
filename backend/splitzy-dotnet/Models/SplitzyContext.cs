@@ -259,6 +259,8 @@ public partial class SplitzyContext : DbContext
 
             entity.ToTable("activity_log");
 
+            entity.HasIndex(e => e.ExpenseRef).HasFilter("expense_ref IS NOT NULL");
+
             entity.Property(e => e.Id).HasColumnName("id");
             entity.Property(e => e.ActionType)
                 .HasMaxLength(50)

@@ -211,7 +211,9 @@ namespace spllitzy_dotnet_tests
             Assert.That((await CallAsync(client, asha, HttpMethod.Get, $"Expense/{id}/deleted")).Status, Is.EqualTo(HttpStatusCode.NotFound));
             Assert.That((await RestoreAsync(client, asha, id)).Status, Is.EqualTo(HttpStatusCode.NotFound));
             Assert.That((await RowsCountAsync(id), await LogsAsync(group), await BalancesAsync(group)), Is.EqualTo((0, logs, balances)));
-            Assert.That((await FeedAsync(client, asha))[0], Is.EqualTo("deleted null null"));
+            var feed = await FeedAsync(client, asha);
+            Assert.That(feed[0], Is.EqualTo("deleted null null"));
+            Assert.That(feed, Has.All.EndsWith(" null"), "nor from a row of an earlier deletion");
         }
 
         [Test]

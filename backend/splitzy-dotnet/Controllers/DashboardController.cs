@@ -193,10 +193,11 @@ namespace splitzy_dotnet.Controllers
                         PayerName = e.PaidByUser.Name,
                         UserSplit = e.ExpenseSplits.Where(s => s.UserId == userId).Select(s => (decimal?)s.OwedAmount).FirstOrDefault(),
                         UserPaid = e.Payers.Where(p => p.UserId == userId).Select(p => (decimal?)p.PaidAmount).FirstOrDefault(),
-                        IsEdited = e.ActivityLogs.Any(a => a.GroupId == e.GroupId && a.ActionType == "UpdateExpense"),
-                        // One. A list, because EF would number the logs of every expense there is to find the first of each
+                        // One, or none when it was never edited. A list, because EF would number the logs of every expense there is to find the first of each.
+                        // Not by group too: the database could read all logs of a large group for every expense, and they are in its group anyway
                         Added = e.ActivityLogs
-                            .Where(a => a.GroupId == e.GroupId && a.ActionType == "AddExpense")
+                            .Where(a => a.ActionType == "AddExpense"
+                                && e.ActivityLogs.Any(u => u.ActionType == "UpdateExpense"))
                             .Select(a => new
                             {
                                 a.Id,
@@ -245,7 +246,7 @@ namespace splitzy_dotnet.Controllers
                         YourShare = userSplit
                     });
 
-                    if (!expense.IsEdited || expense.Added.MinBy(a => a.Id) is not { } added)
+                    if (expense.Added.MinBy(a => a.Id) is not { } added)
                         continue;
 
                     var original = activities[^1].Original = new OriginalExpense { Name = added.Description ?? "", Amount = added.Amount };
@@ -272,7 +273,14 @@ namespace splitzy_dotnet.Controllers
                         a.Id,
                         a.GroupId,
                         a.ExpenseId,
-                        a.ExpenseRef,
+                        // Any of its deletions opens it, as long as the last thing known about it is a deletion with its values.
+                        // Not by group too, as above
+                        DeletedExpenseId = a.ActionType == "DeleteExpense" && a.ExpenseId == null && a.ExpenseRef != null
+                            && _context.ActivityLogs
+                                .Where(l => l.ExpenseRef == a.ExpenseRef)
+                                .OrderByDescending(l => l.Id)
+                                .Select(l => l.ActionType == "DeleteExpense" ? SplitzyContext.JsonText(l.Details, "v") : null)
+                                .FirstOrDefault() == ExpenseSnapshot.CurrentVersion ? a.ExpenseRef : null,
                         a.UserId,
                         a.ActionType,
                         a.Description,
@@ -281,7 +289,7 @@ namespace splitzy_dotnet.Controllers
                         GroupName = a.Group.Name,
                         UserName = a.User.Name,
                         Changes = a.ActionType == "UpdateExpense" ? SplitzyContext.JsonText(a.Details, "changes") : null,
-                        Version = SplitzyContext.JsonText(a.Details, "v"),
+                        Version = a.ActionType == "UpdateExpense" ? SplitzyContext.JsonText(a.Details, "v") : null,
                         Category = (ExpenseCategory?)a.Expense!.Category,
                         UserSplit = a.Expense.ExpenseSplits.Where(s => s.UserId == userId).Select(s => (decimal?)s.OwedAmount).FirstOrDefault()
                     })
@@ -325,7 +333,7 @@ namespace splitzy_dotnet.Controllers
                         GroupId = log.GroupId,
                         // Null once the expense is deleted (activity_log.expense_id is ON DELETE SET NULL)
                         ExpenseId = log.ExpenseId,
-                        DeletedExpenseId = log.ActionType == "DeleteExpense" && log.ExpenseId == null && log.Version == ExpenseSnapshot.CurrentVersion ? log.ExpenseRef : null,
+                        DeletedExpenseId = log.DeletedExpenseId,
                         Category = (int?)log.Category,
                         YourShare = log.ExpenseId == null ? null : log.UserSplit ?? 0,
                         LogId = log.Id,
