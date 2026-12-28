@@ -130,6 +130,35 @@ namespace spllitzy_dotnet_tests
                 $$$""","payments":[{"userId":{{{ann}}},"userName":"Ann","amount":40.00},{"userId":{{{bob}}},"userName":"Bob","amount":50.00}]}}"""));
         }
 
+        /// <summary>#280: who gets the extra paisa of an equal split depends on the order, so it must not change by itself.</summary>
+        [Test]
+        public async Task PeopleOfAGroup_AreSortedById_HoweverTheirRowsAreStored()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            var (cid, dev) = ((await AddUsersAsync(1))[0], (await AddUsersAsync(1))[0]);
+            // Joined in another order; Cid has no balance row; Ann's rows are written again, which moves them to the end
+            await ExecuteAsync(_db, $@"
+                INSERT INTO group_members (group_id, user_id) VALUES ({group}, {dev}), ({group}, {cid});
+                INSERT INTO group_balances (group_id, user_id, net_balance) VALUES ({group}, {dev}, 0);
+                UPDATE users SET name = 'Ann' WHERE user_id = {ann};
+                UPDATE group_balances SET net_balance = 0 WHERE group_id = {group} AND user_id = {ann};
+                UPDATE group_members SET user_id = user_id WHERE group_id = {group} AND user_id = {ann}");
+            int[] sorted = [ann, bob, cid, dev];
+            Assert.That(sorted, Is.Ordered);
+
+            var commands = new List<string>();
+            await using var db = NewContext(commands);
+            var overview = JsonSerializer.SerializeToElement(((OkObjectResult)await Groups(db, ann).GetGroupOverview(group)).Value);
+            int[] Ids(string list, string id) => [.. overview.GetProperty(list).EnumerateArray().Select(p => p.GetProperty(id).GetInt32())];
+            Assert.That(Ids("Members", "MemberId"), Is.EqualTo(sorted));
+            Assert.That(Ids("UserSummaries", "UserId"), Is.EqualTo(sorted));
+            Assert.That(commands, Has.Count.EqualTo(7), "as before: group, membership, members, users, balances, expenses, settlements");
+
+            var names = await db.Users.Where(u => sorted.Contains(u.UserId)).OrderBy(u => u.UserId).Select(u => u.Name).ToListAsync();
+            var summary = (GroupDTO.GroupSummaryDTO)((OkObjectResult)(await Groups(db, ann).GetGroupSummary(group)).Result!).Value!;
+            Assert.That(summary.Usernames, Is.EqualTo(names));
+        }
+
         /// <summary>The expected text is what beta answered before #258, when payments came from their log rows.</summary>
         [Test]
         public async Task OlderClients_GetTheSameFeed()

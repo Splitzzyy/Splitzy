@@ -57,6 +57,8 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
   private request?: Subscription;
   /** Shares entered by a person stay when the total or the people change; until then they are kept equal. */
   private sharesTyped = false;
+  /** The equal shares of the expense to edit, by member id. They stay while the amount and the people are the same. */
+  private savedShares = new Map<number, number>();
   private categoryDebounceTimer: any = null;
   /** Only a category guessed from the text changes with the text. */
   private categoryFrom: 'text' | 'stored' | 'person' = 'text';
@@ -146,14 +148,15 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   private setMembers(members: any[]) {
-    this.splitMembers = members.map(member => ({
+    // By id, whatever order they arrive in: splitEqually depends on it
+    this.splitMembers = members.map((member): SplitMember => ({
       name: member.memberName || member.name || 'Unknown',
       isPending: member.isRegistered === false,
       isSelected: this.addOrEdit !== 'Edit',
       id: member.memberId || member.id,
       amount: 0,
       customAmount: 0
-    }));
+    })).sort((a, b) => a.id - b.id);
     if (this.currentUserId) this.paidBy = this.currentUserId;
     this.multiplePayers = false;
     this.sharesTyped = false;
@@ -182,9 +185,10 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
 
         const splits = response.data.splits;
         const firstSplitAmount = splits[0]?.amount || 0;
-        // Equal shares can differ by one paisa (extra paise go to the first shares)
+        // Equal shares can differ by one paisa
         this.isUnequalSplit = splits.some((split: any) => Math.abs(toPaise(split.amount) - toPaise(firstSplitAmount)) > 1);
         this.sharesTyped = this.isUnequalSplit;
+        this.savedShares = new Map(this.isUnequalSplit ? [] : splits.map((split: any) => [split.userId, split.amount]));
 
         splits.forEach((split: any) => {
           const member = this.splitMembers.find(m => m.id === split.userId);
@@ -236,8 +240,17 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
   /** The share of everyone selected, by member id. */
   shares(): Map<number, number> {
     const selected = this.splitMembers.filter(m => m.isSelected);
-    const amounts = this.isUnequalSplit ? selected.map(m => m.customAmount || 0) : splitEqually(this.amount ?? 0, selected.length);
+    const amounts = this.isUnequalSplit ? selected.map(m => m.customAmount || 0) : this.equalShares(selected);
     return new Map(selected.map((m, i) => [m.id, amounts[i]]));
+  }
+
+  /** The saved shares if they are for these people and this amount, otherwise new ones. */
+  private equalShares(people: SplitMember[]): number[] {
+    const saved = this.savedShares;
+    const total = [...saved.values()].reduce((sum, share) => sum + toPaise(share), 0);
+    return people.length === saved.size && people.every(m => saved.has(m.id)) && total === toPaise(this.amount ?? 0)
+      ? people.map(m => saved.get(m.id)!)
+      : splitEqually(this.amount ?? 0, people.length);
   }
 
   getSplitAmount(member: SplitMember): number {
@@ -261,7 +274,7 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
     const selectedMembers = this.splitMembers.filter(m => m.isSelected);
     if (selectedMembers.length === 0 || !this.amount) return;
 
-    const shares = splitEqually(this.amount, selectedMembers.length);
+    const shares = this.equalShares(selectedMembers);
     selectedMembers.forEach((member, i) => member.customAmount = shares[i]);
   }
 

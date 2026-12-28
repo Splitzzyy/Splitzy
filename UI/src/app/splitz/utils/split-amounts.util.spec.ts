@@ -34,10 +34,19 @@ describe('split-amounts.util', () => {
       });
     });
 
-    it('gives the extra paise to the first shares', () => {
+    it('starts with the extra paise at another share, depending on the total, and wraps around', () => {
       expect(splitEqually(100, 3)).toEqual([33.34, 33.33, 33.33]);
+      expect(splitEqually(400, 3)).toEqual([133.33, 133.34, 133.33]);
+      expect(splitEqually(700, 3)).toEqual([233.33, 233.33, 233.34]);
       expect(splitEqually(200, 3)).toEqual([66.67, 66.67, 66.66]);
+      expect(splitEqually(800, 3)).toEqual([266.67, 266.66, 266.67]);
       expect(splitEqually(0.01, 3)).toEqual([0.01, 0, 0]);
+    });
+
+    it('gives everyone the extra paisa equally often', () => {
+      const times = [0, 0, 0];
+      for (let paise = 1; paise <= 900; paise++) splitEqually(paise / 100, 3).forEach((share, i) => times[i] += toPaise(share) - Math.floor(paise / 3));
+      expect(times).toEqual([300, 300, 300]);
     });
 
     it('returns no shares for no people', () => {

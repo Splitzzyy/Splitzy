@@ -9,24 +9,24 @@ import { ExpenseModalComponent } from './expense-modal.component';
 describe('ExpenseModalComponent payload', () => {
   let form: ExpenseModalComponent;
 
-  function open(details?: { amount: number; splits: number[]; payments: Record<number, number>; primary?: number }) {
+  function open(details?: { amount: number; splits: number[]; payments: Record<number, number>; primary?: number }, people = [11, 12, 13]) {
     TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
     const fixture = TestBed.createComponent(ExpenseModalComponent);
     form = fixture.componentInstance;
     Object.assign(form, {
       groupId: 4, currentUserId: 11, addOrEdit: details ? 'Edit' : 'Add', expenseId: details ? 9 : null,
-      members: [11, 12, 13].map(id => ({ memberId: id, memberName: `M${id}` }))
+      members: people.map(id => ({ memberId: id, memberName: `M${id}` }))
     });
     fixture.detectChanges();
     const http = TestBed.inject(HttpTestingController);
     http.expectOne(r => r.url.endsWith('/capabilities')).flush({ multiplePayers: true });
     if (details) {
-      const people = Object.entries(details.payments).map(([id, amount]) => ({ userId: +id, userName: `M${id}`, amount }));
+      const payers = Object.entries(details.payments).map(([id, amount]) => ({ userId: +id, userName: `M${id}`, amount }));
       http.expectOne(`${environment.apiBaseUrl}${environment.endpoints.GET_EXPENSE_DETAILS}/9`).flush({
         success: true,
         data: {
           expenseId: 9, name: 'Dinner', amount: details.amount, category: ExpenseCategory.Food,
-          paidBy: { userId: details.primary ?? people[0].userId }, payments: people,
+          paidBy: { userId: details.primary ?? payers[0].userId }, payments: payers,
           splits: details.splits.map((amount, i) => ({ userId: 11 + i, amount })).filter(s => s.amount)
         }
       });
@@ -61,7 +61,7 @@ describe('ExpenseModalComponent payload', () => {
 
   const splits = (...amounts: number[]) => amounts.map((amount, i) => ({ userId: 11 + i, amount }));
 
-  it('add, equally: the first person gets the remaining paisa', () => {
+  it('add, equally', () => {
     open();
     total(100);
     expect(sent()).toEqual({
@@ -117,12 +117,73 @@ describe('ExpenseModalComponent payload', () => {
     });
   });
 
-  it('edit of an equal split where someone else has the extra paisa: the first person gets it', () => {
+  it('edit of the name of an equal split: every share stays, whoever has the extra paisa', () => {
     open({ amount: 100, splits: [33.33, 33.33, 33.34], payments: { 12: 100 } });
+    form.description = 'Renamed';
     expect(sent()).toEqual({
-      expenseId: 9, groupId: 4, amount: 100, name: 'Dinner', paidByUserId: 12, payments: [{ userId: 12, amount: 100 }],
-      category: ExpenseCategory.Food, splitDetails: splits(33.34, 33.33, 33.33)
+      expenseId: 9, groupId: 4, amount: 100, name: 'Renamed', paidByUserId: 12, payments: [{ userId: 12, amount: 100 }],
+      category: ExpenseCategory.Food, splitDetails: splits(33.33, 33.33, 33.34)
     });
+  });
+
+  describe('edit of an old equal split of 400, where the first person has the extra paisa:', () => {
+    const old = splits(133.34, 133.33, 133.33);
+    const today = splits(133.33, 133.34, 133.33);
+    const pick = (id: number, selected: boolean) => {
+      form.splitMembers.find(m => m.id === id)!.isSelected = selected;
+      form.onMemberToggle();
+    };
+    beforeEach(() => open({ amount: 400, splits: [133.34, 133.33, 133.33], payments: { 11: 400 } }));
+
+    it('another amount is split anew, and the old amount has the old shares again', () => {
+      total(700);
+      expect([...form.shares().values()]).toEqual([233.33, 233.33, 233.34]);
+      total(400);
+      expect(sent().splitDetails).toEqual(old);
+    });
+
+    it('without someone it is split anew, and with them again it has the old shares', () => {
+      pick(13, false);
+      expect([...form.shares()]).toEqual([[11, 200], [12, 200]]);
+      pick(13, true);
+      expect(sent().splitDetails).toEqual(old);
+    });
+
+    it('"By amount" starts with the old shares, and going back to "Equally" keeps them', () => {
+      form.setSplitMode(true);
+      expect(form.splitMembers.map(m => m.customAmount)).toEqual([133.34, 133.33, 133.33]);
+      form.setSplitMode(false);
+      expect(sent().splitDetails).toEqual(old);
+    });
+
+    it('typed amounts are gone after going back to "Equally"', () => {
+      form.setSplitMode(true);
+      share(11, 400);
+      form.setSplitMode(false);
+      expect(sent().splitDetails).toEqual(old);
+    });
+
+    it('a new expense follows the rule of today', () => {
+      TestBed.resetTestingModule();
+      open();
+      total(400);
+      expect(sent().splitDetails).toEqual(today);
+    });
+  });
+
+  it('edit of an equal split that misses the total by a paisa: split anew, so that what is shown is what is saved', () => {
+    open({ amount: 200, splits: [66.67, 66.67, 66.67], payments: { 11: 200 } });
+    expect(sent().splitDetails).toEqual(splits(66.67, 66.67, 66.66));
+  });
+
+  it('the order in which the people arrive changes nothing', () => {
+    for (const mode of [false, true]) {
+      open(undefined, [13, 11, 12]);
+      total(400);
+      form.setSplitMode(mode);
+      expect(sent().splitDetails).toEqual(splits(133.33, 133.34, 133.33));
+      TestBed.resetTestingModule();
+    }
   });
 
   it('edit of an uneven split, without everyone', () => {
