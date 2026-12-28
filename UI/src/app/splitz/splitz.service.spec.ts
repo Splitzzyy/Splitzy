@@ -139,6 +139,30 @@ describe('SplitzService', () => {
       expect(supported).toBeFalse();
     });
 
+    it('asks again after an error, and keeps an answer', () => {
+      const answers: boolean[] = [];
+      const ask = () => {
+        service.supportsMultiplePayers().subscribe(s => answers.push(s));
+        service.supportsDateAndNote().subscribe(s => answers.push(s));
+      };
+      const request = () => http.expectOne(r => r.url.endsWith('/api/Expense/capabilities')); // one for both
+      ask();
+      request().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      expect(answers).toEqual([false, false]);
+      ask();
+      request().flush({ multiplePayers: true, expenseDateAndNote: true });
+      ask(); // no request: verify() in afterEach
+      expect(answers).toEqual([false, false, true, true, true, true]);
+    });
+
+    it('asks once for the date and the note too', () => {
+      const answers: boolean[] = [];
+      service.supportsMultiplePayers().subscribe(s => answers.push(s));
+      service.supportsDateAndNote().subscribe(s => answers.push(s));
+      http.expectOne(r => r.url.endsWith('/api/Expense/capabilities')).flush({ expenseDateAndNote: true });
+      expect(answers).toEqual([false, true]);
+    });
+
     it('is false when the API does not report multiplePayers', () => {
       let supported: boolean | undefined;
       service.supportsMultiplePayers().subscribe(s => (supported = s));

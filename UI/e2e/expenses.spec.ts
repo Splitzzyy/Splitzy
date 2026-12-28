@@ -54,8 +54,8 @@ test('expenses split equally, by amount and with several payers', async ({ perso
     const now = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Kolkata', year: 'numeric', month: 'numeric' }).formatToParts();
     const year = now.find(part => part.type === 'year')!.value;
     const [month, name] = now.find(part => part.type === 'month')!.value === '1' ? ['02', 'February'] : ['01', 'January'];
-    await sql(DATABASE, `UPDATE expenses SET created_at = $1 WHERE name = 'Dinner' AND group_id =
-      (SELECT group_id FROM group_members JOIN users USING (user_id) WHERE email = $2)`, [`${year}-${month}-15T06:00:00`, anna.email]);
+    await sql(DATABASE, `UPDATE expenses SET expense_date = $1 WHERE name = 'Dinner' AND group_id =
+      (SELECT group_id FROM group_members JOIN users USING (user_id) WHERE email = $2)`, [`${year}-${month}-15`, anna.email]);
     await openGroup(page, 'Goa trip');
     await expect(await section(page, 'Expenses')).toContainText('Hotel');
     await expectAccessible(page);
@@ -108,4 +108,51 @@ test('losing the connection while saving and trying again saves the expense once
   await expect(page.getByRole('main').getByText('Groceries')).toHaveCount(1);
   await expect(page.getByRole('main')).toContainText(rupees(250));
   await expectBalances('Flat 302', [[anna, 125], [ben, -125]]); // 250 / 2, not twice
+});
+
+test('an expense gets another date and a note, and keeps them after Undo', async ({ person }) => {
+  const [anna, ben] = await Promise.all([person('Anna'), person('Ben')]);
+  const { page } = anna;
+  // Never this year or the year before, whatever today is
+  const [day, label, before, beforeLabel] = ['2024-02-29', 'Thu 29 Feb 2024', '2023-12-31', 'Sun 31 Dec 2023'];
+  await createGroup(page, 'Goa trip', [ben.email]);
+  const form = await newExpense(page, 'Boat', '500');
+  await form.getByLabel('Date').fill(day);
+  await form.getByLabel('Note').fill('Paid in cash\n<b>Ben</b> has the bill');
+  await expectAccessible(page);
+  await save(page, form);
+  await save(page, await newExpense(page, 'Tea', '40'));
+
+  const expenses = await section(page, 'Expenses');
+  await expect(expenses.getByRole('heading', { level: 3 })).toHaveText(['Today', label]);
+  await expect(await section(page, 'Spending')).toContainText('₹40.00'); // this month, without the boat
+  await (await section(page, 'Expenses')).getByRole('button', { name: /Boat/ }).click();
+  const details = page.getByRole('region', { name: 'Expense', exact: true }).or(page.getByRole('dialog', { name: 'Expense', exact: true }));
+  await expect(details).toContainText(label);
+  await expect(details.getByText('<b>Ben</b> has the bill')).toBeVisible();
+
+  await details.getByRole('button', { name: 'Edit expense' }).click();
+  const edit = page.getByRole('dialog', { name: 'Edit expense' });
+  await expect(edit.getByLabel('Date')).toHaveValue(day);
+  await edit.getByLabel('Date').fill(before);
+  await edit.getByLabel('Note').fill('');
+  await edit.getByRole('button', { name: 'Save changes' }).click();
+  await expect(edit).toBeHidden();
+  const last = details.locator('app-expense-history').getByRole('listitem').first();
+  await expect(last).toContainText(`Date: ${label} to ${beforeLabel}`);
+  await expect(last).toContainText('Note removed');
+  await expect(details.getByText('has the bill')).toHaveCount(0);
+
+  await details.getByRole('button', { name: 'Edit expense' }).click();
+  await edit.getByLabel('Note').fill('Ask Ben');
+  await edit.getByRole('button', { name: 'Save changes' }).click();
+  await expect(edit).toBeHidden();
+  await details.getByRole('button', { name: 'Delete' }).click();
+  await details.getByRole('button', { name: 'Delete expense' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByText('Expense restored')).toBeVisible(); // loading a page would cancel the request
+  await openGroup(page, 'Goa trip');
+  await expect((await section(page, 'Expenses')).getByRole('heading', { level: 3 })).toHaveText(['Today', beforeLabel]);
+  await page.getByRole('button', { name: /Boat/ }).click();
+  await expect(details.getByText('Ask Ben')).toBeVisible();
 });

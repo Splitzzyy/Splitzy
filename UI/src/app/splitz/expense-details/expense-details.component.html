@@ -52,6 +52,12 @@
         @if (category()) { <div><dt>Category</dt><dd>{{ category() }}</dd></div> }
         @if (expense.addedBy; as person) { <div><dt>Added by</dt><dd>{{ nameOf(person) }}</dd></div> }
       </dl>
+      @if (expense.note) {
+      <section>
+        <h3 class="pb-2 text-lg font-bold tracking-[-.03em]">Note</h3>
+        <p class="rounded-card border border-line bg-card px-[18px] py-3.5 whitespace-pre-wrap wrap-anywhere">{{ expense.note }}</p>
+      </section>
+      }
     </div>
     <div class="flex min-w-0 flex-col gap-[18px]">
       @for (list of [{ title: 'Paid by', people: payers() }, { title: splitTitle(), people: expense.splits }]; track $index) {

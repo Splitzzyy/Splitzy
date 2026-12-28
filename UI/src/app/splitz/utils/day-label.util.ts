@@ -10,6 +10,22 @@ function dayIn(time: number): { day: string; year: string } {
 export const serverTime = (time: string | null | undefined) =>
   Date.parse(/(Z|[+-]\d\d:\d\d)$/.test(time ?? '') ? time! : time + 'Z');
 
+// The API has the same 5:30 in Expense.DayOf and GetGroupOverview
+const AHEAD = 5.5 * 60 * 60 * 1000;
+
+/** The date in India, to be read with getUTC...() and toISOString(). Cheap: Intl takes a second for 400 expenses on a slow phone. */
+export const inIndia = (time: number) => new Date(time + AHEAD);
+
+/** The day of a time in India, like "2026-12-12". Empty for a missing time. */
+export const dayInIndia = (time: number) => time > 0 ? inIndia(time).toISOString().slice(0, 10) : '';
+
+/** The day an expense counts for (#286), like "2026-12-12". An older API sends only when it was entered. */
+export const expenseDay = ({ expenseDate, createdAt }: { expenseDate?: string | null; createdAt?: string | null }) =>
+  expenseDate ?? dayInIndia(serverTime(createdAt));
+
+/** dayLabel of a day like "2026-12-12": noon in UTC is the same day in India. */
+export const plainDayLabel = (day: string, now?: number) => dayLabel(`${day}T12:00`, now);
+
 /**
  * "Today", "Yesterday", "Sat 12 Dec", or "Sat 13 Dec 2025" when it isn't this year: calendar days in India, wherever
  * the browser is. Nothing for a missing time.

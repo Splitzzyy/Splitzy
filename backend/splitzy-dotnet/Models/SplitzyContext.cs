@@ -308,10 +308,14 @@ public partial class SplitzyContext : DbContext
                 .HasDefaultValueSql("CURRENT_TIMESTAMP")
                 .HasColumnType("timestamp without time zone")
                 .HasColumnName("created_at");
+            entity.Property(e => e.ExpenseDate).HasColumnName("expense_date");
             entity.Property(e => e.GroupId).HasColumnName("group_id");
             entity.Property(e => e.Name)
                 .HasMaxLength(255)
                 .HasColumnName("name");
+            entity.Property(e => e.Note)
+                .HasMaxLength(Expense.MaxNoteLength)
+                .HasColumnName("note");
             entity.Property(e => e.PaidByUserId).HasColumnName("paid_by_user_id");
             entity.Property(e => e.SplitPer)
                 .HasColumnType("jsonb")

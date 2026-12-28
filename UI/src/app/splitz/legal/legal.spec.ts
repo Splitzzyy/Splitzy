@@ -1,0 +1,57 @@
+import { Location } from '@angular/common';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { NavigationEnd, provideRouter, Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { filter, firstValueFrom } from 'rxjs';
+import { routes } from '../../app.routes';
+
+// /terms and /privacy (#273)
+describe('Legal pages', () => {
+  let page: HTMLElement;
+
+  async function open(path: string) {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter(routes)] });
+    TestBed.inject(Router).setUpLocationChangeListener(); // for going back, as in the app
+    const harness = await RouterTestingHarness.create(path);
+    harness.detectChanges();
+    page = harness.routeNativeElement!;
+  }
+  beforeEach(() => localStorage.removeItem('userId'));
+
+  for (const [path, heading] of [['/terms', 'Terms'], ['/privacy', 'Privacy']]) {
+    it(`${path} opens without signing in`, async () => {
+      await open(path);
+      expect(TestBed.inject(Location).path()).toBe(path);
+      expect([...page.querySelectorAll('h1')].map(h => h.textContent)).toEqual([heading]);
+      expect(page.textContent).toMatch(/Last updated: \d{1,2} \w+ \d{4}/);
+      expect(page.querySelector<HTMLAnchorElement>('a[href^="mailto:"]')!.href).toBe('mailto:info.splitzy@gmail.com');
+      expect(page.querySelector('a[href="#"], a[href=""]')).toBeNull();
+    });
+  }
+
+  describe('Back', () => {
+    const location = () => TestBed.inject(Location);
+    const press = async () => {
+      const arrived = firstValueFrom(TestBed.inject(Router).events.pipe(filter(event => event instanceof NavigationEnd)));
+      [...document.querySelectorAll('button')].find(b => b.textContent!.trim() === 'Back')!.click();
+      await arrived;
+      return location().path();
+    };
+
+    it('goes to where the person came from in the app', async () => {
+      await open('/register');
+      await TestBed.inject(Router).navigateByUrl('/privacy');
+      expect(location().getState()).toEqual(jasmine.objectContaining({ navigationId: 2 }));
+      expect(await press()).toBe('/register');
+    });
+
+    it('goes to the start when the page was opened from elsewhere, also after a detour', async () => {
+      await open('/terms');
+      await TestBed.inject(Router).navigateByUrl('/privacy');
+      expect(await press()).toBe('/terms');
+      expect(await press()).toBe('/welcome');
+    });
+  });
+});

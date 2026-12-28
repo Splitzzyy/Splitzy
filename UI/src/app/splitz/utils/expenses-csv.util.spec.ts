@@ -20,6 +20,15 @@ describe('expensesCsv', () => {
     expect(row({ createdAt: '2026-12-15T20:00:00' })).toMatch(/^16\/12\/2026,/);
   });
 
+  it('has the date of the expense, as it is', () => {
+    expect(row({ expenseDate: '2025-03-01' })).toMatch(/^1\/3\/2025,/);
+    expect(row({ expenseDate: '2025-12-31', createdAt: '2026-01-01T20:00:00' })).toMatch(/^31\/12\/2025,/);
+  });
+
+  it('leaves the date empty when the API has none', () => {
+    expect(row({ createdAt: null! })).toMatch(/^,"Chai"/);
+  });
+
   it('reads times with a Z or an offset too', () => {
     expect(row({ createdAt: '2026-12-15T20:00:00Z' })).toMatch(/^16\/12\/2026,/);
     expect(row({ createdAt: '2026-12-15T20:00:00+05:30' })).toMatch(/^15\/12\/2026,/);

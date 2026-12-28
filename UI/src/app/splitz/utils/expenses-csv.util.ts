@@ -1,8 +1,9 @@
-import { serverTime } from './day-label.util';
+import { expenseDay } from './day-label.util';
 
 /** What the export reads of an expense in GetGroupOverview. */
 export interface ExportedExpense {
   createdAt: string;
+  expenseDate?: string | null;
   name: string;
   amount: number;
   paidBy: string;
@@ -21,7 +22,7 @@ const paidBy = ({ paidBy, payerCount = 1 }: ExportedExpense) => (paidBy || '') +
 /** The expenses as a CSV file for Excel. */
 export function expensesCsv(expenses: ExportedExpense[]): string {
   const rows = expenses.map(expense => [
-    new Date(serverTime(expense.createdAt)).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }),
+    expenseDay(expense).replace(/^(\d+)-0?(\d+)-0?(\d+)$/, '$3/$2/$1'), // 5/12/2026
     text(expense.name), expense.amount, text(paidBy(expense)), expense.youOwe, expense.youLent
   ].join(','));
   // BOM: without it Excel reads the UTF-8 file as ANSI and garbles non-ASCII names

@@ -91,6 +91,11 @@ describe('LoginPageComponent', () => {
     http.expectOne(LOGIN);
   });
 
+  it('says that Google can create an account, with the terms and the privacy page in a new tab', () => {
+    expect(page.textContent).toContain('Continuing with Google creates an account if you have none.');
+    expect([...page.querySelectorAll('a[target=_blank]')].map(a => a.getAttribute('href'))).toEqual(['/terms', '/privacy']);
+  });
+
   it('offers a new link when the email is not verified yet', () => {
     logIn();
     refuse(401, { success: false, message: 'Please verify your email before logging in' });

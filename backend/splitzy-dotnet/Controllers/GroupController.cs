@@ -528,8 +528,6 @@ namespace splitzy_dotnet.Controllers
                 var expenses = await _context.Expenses
                     .AsNoTracking()
                     .Where(e => e.GroupId == groupId)
-                    .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.ExpenseId)
-                    .Page(limit, offset)
                     .Select(e => new
                     {
                         e.ExpenseId,
@@ -537,6 +535,8 @@ namespace splitzy_dotnet.Controllers
                         e.Amount,
                         PaidByUserId = e.PaidByUserId,
                         e.CreatedAt,
+                        // Expense.DayOf
+                        ExpenseDate = e.ExpenseDate ?? (e.CreatedAt == null ? null : (DateOnly?)DateOnly.FromDateTime(e.CreatedAt.Value.AddHours(5.5))),
                         YourSplit = e.ExpenseSplits
                             .Where(s => s.UserId == userId)
                             .Select(s => s.OwedAmount)
@@ -548,13 +548,16 @@ namespace splitzy_dotnet.Controllers
                         PayerCount = e.Payers.Count(),
                         e.Category
                     })
+                    // PostgreSQL has NULL first in a descending order; here, as on the web, what has no day or time comes last
+                    .OrderByDescending(e => e.ExpenseDate ?? DateOnly.MinValue).ThenByDescending(e => e.CreatedAt ?? DateTime.MinValue).ThenByDescending(e => e.ExpenseId)
+                    .Page(limit, offset)
                     .ToListAsync();
 
                 // Settlement Details
                 var settlements = await _context.Settlements
                     .AsNoTracking()
                     .Where(s => s.GroupId == groupId)
-                    .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
+                    .OrderByDescending(s => s.CreatedAt ?? DateTime.MinValue).ThenByDescending(s => s.Id)
                     .Page(limit, offset)
                     .Select(s => new
                     {
@@ -578,6 +581,7 @@ namespace splitzy_dotnet.Controllers
                     PaidBy = userNameMap[e.PaidByUserId],
                     e.PayerCount,
                     e.CreatedAt,
+                    e.ExpenseDate,
                     YouOwe = Math.Round(Math.Max(e.YourSplit - e.YouPaid, 0), 2),
                     YouLent = Math.Round(Math.Max(e.YouPaid - e.YourSplit, 0), 2),
                     e.Category,

@@ -8,6 +8,7 @@ import { MoneyPipe } from '../../../shared/money.pipe';
 import { SplitzService } from '../../services/splitz.service';
 import { ExpenseCategory, ExpensePayment, SplitMember } from '../../splitz.model';
 import { apiErrorMessage } from '../../utils/api-error.util';
+import { dayInIndia, expenseDay } from '../../utils/day-label.util';
 import { categorizeExpense } from '../../utils/expense-categorizer.util';
 import { IdempotencyKeys } from '../../utils/idempotency.util';
 import { isSplitTotalAccepted, MAX_AMOUNT, roundToPaise, splitEqually, toPaise } from '../../utils/split-amounts.util';
@@ -50,6 +51,13 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
   splitMembers: SplitMember[] = [];
   isUnequalSplit: boolean = false;
   selectedCategory: ExpenseCategory = ExpenseCategory.Uncategorized;
+  /** The API stores the date and the note; until it says so the form doesn't ask for them. */
+  dateAndNoteSupported = false;
+  /** Like 2026-12-12, and empty while it isn't a whole date. Never made into a Date: that could move it by a day. */
+  date = dayInIndia(Date.now());
+  note = '';
+  /** What the form started with. An edit sends only what the person changed. */
+  private saved = { date: this.date, note: '' };
   /** The members of the chosen group, or the expense to edit */
   loading = false;
   loadError = '';
@@ -77,6 +85,7 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
     this.setMembers(this.members);
 
     this.splitzService.supportsMultiplePayers().subscribe(supported => this.multiplePayersSupported = supported);
+    this.splitzService.supportsDateAndNote().subscribe(supported => this.dateAndNoteSupported = supported);
 
     if (this.addOrEdit === 'Edit' && this.expenseId) this.loadExpense();
     else this.chooseFirstGroup();
@@ -182,6 +191,8 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
         }
         this.selectedCategory = response.data.category ?? ExpenseCategory.Uncategorized;
         this.categoryFrom = 'stored';
+        this.saved = { date: expenseDay(response.data), note: response.data.note ?? '' };
+        ({ date: this.date, note: this.note } = this.saved);
 
         const splits = response.data.splits;
         const firstSplitAmount = splits[0]?.amount || 0;
@@ -356,6 +367,13 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
     return payments.length > 0 && payments.every(p => p.amount > 0) && this.getPaymentsRemaining() === 0;
   }
 
+  /** Today here or in India, whichever is later. The API allows a day that has started somewhere. */
+  get latestDate(): string {
+    const now = Date.now();
+    const here = new Date(now - new Date(now).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+    return here > dayInIndia(now) ? here : dayInIndia(now);
+  }
+
   /** What is missing before it can be saved. */
   problem(): string | null {
     const amount = this.amount ?? 0;
@@ -367,6 +385,10 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
       : amount > MAX_AMOUNT ? 'Enter a smaller amount'
       : !this.description.trim() ? 'Say what it was for'
       : this.description.length > 255 ? 'Use a shorter text'
+      : this.date !== this.saved.date && !this.date ? 'Pick a date'
+      : this.date !== this.saved.date && this.date > this.latestDate ? "The date can't be in the future"
+      : this.date !== this.saved.date && this.date < '2000' ? "The date can't be before 2000"
+      : this.note.trim().length > 500 ? 'Use a shorter note'
       : !this.isSomeoneSelected() ? 'Pick who shares it'
       : !this.isPaymentsValid() ? (this.multiplePayers ? 'Payments must match the total' : 'Pick who paid')
       : !this.isSplitValid() ? 'Shares must match the total'
@@ -415,7 +437,11 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
         .map(m => ({
           userId: m.id,
           amount: roundToPaise(this.getSplitAmount(m))
-        }))
+        })),
+      // A new expense always has the day that is shown. If it were left out until midnight has passed, saving again after a
+      // lost answer would be a different request, and the API would add the expense twice
+      ...(this.addOrEdit === 'Add' ? this.dateAndNoteSupported : this.date !== this.saved.date) && { expenseDate: this.date },
+      ...this.note.trim() !== this.saved.note && { note: this.note.trim() }
     };
 
     if (this.addOrEdit === 'Add') {

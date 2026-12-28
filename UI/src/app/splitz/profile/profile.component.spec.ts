@@ -104,6 +104,11 @@ describe('profile page', () => {
     expect(page.textContent).toContain('Member since 15 Jan 2026');
   });
 
+  it('leads to the terms and the privacy page', async () => {
+    await open();
+    expect([...page.querySelectorAll('nav[aria-label="About Splitzy"] a')].map(a => a.getAttribute('href'))).toEqual(['/terms', '/privacy']);
+  });
+
   it('is reachable from the sidebar and from the bottom bar', async () => {
     await open();
     expect(sidebar()).toContain('Ann Lee');

@@ -107,7 +107,7 @@ namespace spllitzy_dotnet_tests
             using var client = Client(factory);
 
             var overview = await GetAsync(client, ann, $"/api/Group/GetGroupOverview/{group}");
-            Assert.That(Without(overview, "category", "yourShare", "debts", "canRename"), Is.EqualTo(
+            Assert.That(Without(overview, "category", "yourShare", "debts", "canRename", "expenseDate"), Is.EqualTo(
                 $$"""{"groupId":{{group}},"name":"Goa trip","createdAt":"2026-01-01T10:00:00","canDelete":true,"canRemoveMembers":false,"groupBalance":96.66,"membersCount":3""" +
                 $$""","expenses":[{"expenseId":{{taxi}},"name":"Taxi","amount":90.00,"paidBy":"Bob","payerCount":2,"createdAt":"2026-01-03T09:15:30.25","youOwe":0,"youLent":40.00}""" +
                 $$""",{"expenseId":{{dinner}},"name":"Dinner","amount":100.00,"paidBy":"Ann","payerCount":1,"createdAt":"2026-01-02T20:30:00","youOwe":0,"youLent":66.66}]""" +
@@ -124,7 +124,7 @@ namespace spllitzy_dotnet_tests
                 $$""","groupWiseSummary":[{"groupId":{{group}},"groupName":"Goa trip","netBalance":96.66}]}"""));
 
             var details = await GetAsync(client, bob, $"/api/Expense/{taxi}");
-            Assert.That(Without(details, "groupId", "groupName", "createdAt", "addedBy"), Is.EqualTo(
+            Assert.That(Without(details, "groupId", "groupName", "createdAt", "addedBy", "expenseDate", "note"), Is.EqualTo(
                 $$"""{"success":true,"message":"Expense details fetched successfully","data":{"expenseId":{{taxi}},"name":"Taxi","amount":90.00,"category":8,"paidBy":{"userId":{{bob}},"userName":"Bob"}""" +
                 $$""","splits":[{"userId":{{bob}},"userName":"Bob","amount":45.00},{"userId":{{cara}},"userName":"Cara","amount":45.00}]""" +
                 $$$""","payments":[{"userId":{{{ann}}},"userName":"Ann","amount":40.00},{"userId":{{{bob}}},"userName":"Bob","amount":50.00}]}}"""));

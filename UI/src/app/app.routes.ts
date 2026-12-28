@@ -53,6 +53,18 @@ export const routes: Routes = [
                 .then(m => m.JoinGroupComponent),
     },
     {
+        path: 'terms',
+        loadComponent: () =>
+            import('./splitz/legal/terms.component')
+                .then(m => m.TermsComponent),
+    },
+    {
+        path: 'privacy',
+        loadComponent: () =>
+            import('./splitz/legal/privacy.component')
+                .then(m => m.PrivacyComponent),
+    },
+    {
         path: '',
         canActivate: [() => {
             const router = inject(Router);

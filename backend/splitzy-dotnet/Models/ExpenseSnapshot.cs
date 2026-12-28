@@ -7,7 +7,7 @@ namespace splitzy_dotnet.Models
     /// #281: what an expense was like after an event (for a deletion: before it), stored as JSON in the details of its log.
     /// People are ids only, because of account deletion. An edit also has the old and new value of everything it changed.
     /// </summary>
-    public sealed class ExpenseSnapshot
+    public sealed record ExpenseSnapshot
     {
         /// <summary>Raise it when older code would misread the new JSON; it then shows the event without details.</summary>
         private const int Version = 1;
@@ -25,7 +25,12 @@ namespace splitzy_dotnet.Models
         public string Name { get; set; } = null!;
         public decimal Amount { get; set; }
         public ExpenseCategory Category { get; set; }
+        /// <summary>When it was entered (created_at), not <see cref="ExpenseDate"/>.</summary>
         public DateTime? Date { get; set; }
+        /// <summary>As stored: null when nobody chose a day, and in snapshots from before #286, like the note.</summary>
+        public DateOnly? ExpenseDate { get; set; }
+        /// <summary>Only stored for a deletion, see <see cref="ToJson"/>. RestoreExpense removes it from there by its name in the JSON, "note".</summary>
+        public string? Note { get; set; }
         public int PaidBy { get; set; }
         public Dictionary<int, decimal> Payers { get; set; } = null!;
         public Dictionary<int, decimal> Shares { get; set; } = null!;
@@ -44,6 +49,8 @@ namespace splitzy_dotnet.Models
                 Amount = InPaise(expense.Amount),
                 Category = expense.Category,
                 Date = expense.CreatedAt,
+                ExpenseDate = expense.ExpenseDate,
+                Note = expense.Note,
                 PaidBy = expense.PaidByUserId,
                 Payers = payers.ToDictionary(p => p.UserId, p => InPaise(p.Amount)),
                 Shares = parts.ToDictionary(s => s.UserId, s => InPaise(s.Amount)),
@@ -57,6 +64,7 @@ namespace splitzy_dotnet.Models
         /// <summary>This state, reached by an edit of <paramref name="before"/>.</summary>
         public ExpenseSnapshot After(ExpenseSnapshot before)
         {
+            var (dayBefore, day) = (Expense.DayOf(before.ExpenseDate, before.Date), Expense.DayOf(ExpenseDate, Date));
             Changes = new()
             {
                 Name = before.Name == Name ? null : [before.Name, Name],
@@ -64,7 +72,9 @@ namespace splitzy_dotnet.Models
                 Category = before.Category == Category ? null : [before.Category, Category],
                 PaidBy = before.PaidBy == PaidBy ? null : [before.PaidBy, PaidBy],
                 Payers = Compare(before.Payers, Payers),
-                Shares = Compare(before.Shares, Shares)
+                Shares = Compare(before.Shares, Shares),
+                ExpenseDate = dayBefore == day ? null : [dayBefore, day],
+                Note = before.Note == Note ? null : before.Note == null ? "added" : Note == null ? "removed" : "changed"
             };
             return this;
         }
@@ -76,7 +86,8 @@ namespace splitzy_dotnet.Models
             return changed.Count == 0 ? null : changed;
         }
 
-        public string ToJson() => JsonSerializer.Serialize(this, Options);
+        /// <summary>The note is only kept to restore a deleted expense. Otherwise one that somebody removed would stay here for good.</summary>
+        public string ToJson(bool withNote = false) => JsonSerializer.Serialize(withNote ? this : this with { Note = null }, Options);
 
         /// <summary>Null when there is none, or none that this version understands.</summary>
         public static ExpenseSnapshot? Read(string? json) =>
@@ -108,10 +119,15 @@ namespace splitzy_dotnet.Models
         public int[]? PaidBy { get; set; }
         public Dictionary<int, decimal?[]>? Payers { get; set; }
         public Dictionary<int, decimal?[]>? Shares { get; set; }
+        /// <summary>The days it counted for, also when they weren't stored.</summary>
+        public DateOnly?[]? ExpenseDate { get; set; }
+        /// <summary>"added", "changed" or "removed"; never the text.</summary>
+        public string? Note { get; set; }
 
         [JsonIgnore]
         public bool IsComplete =>
             (Name is null or { Length: 2 }) && (Amount is null or { Length: 2 }) && (Category is null or { Length: 2 }) && (PaidBy is null or { Length: 2 })
+            && (ExpenseDate is null or { Length: 2 }) && (Note is null or "added" or "changed" or "removed")
             && ArePairs(Payers) && ArePairs(Shares);
 
         private static bool ArePairs(Dictionary<int, decimal?[]>? changed) => changed == null || changed.Values.All(pair => pair is { Length: 2 });

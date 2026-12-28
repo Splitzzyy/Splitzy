@@ -9,8 +9,8 @@ export const PASSWORD = randomUUID(); // only for the accounts of this run
 
 export interface Person { name: string; email: string; page: Page }
 
-/** What index.html and the sign-in page load from elsewhere. They get no answer here; every other host fails the test. */
-const LEFT_OUT = ['www.clarity.ms', 'accounts.google.com'];
+/** What the sign-in pages load from elsewhere. It gets no answer here; every other host fails the test. */
+const LEFT_OUT = ['accounts.google.com'];
 
 export const test = base.extend<{
   /** A new browser session. Nothing it does leaves this computer. */

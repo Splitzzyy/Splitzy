@@ -1,6 +1,6 @@
 import { MoneyPipe } from '../../shared/money.pipe';
 import { ExpenseCategory, ExpenseEvent } from '../splitz.model';
-import { dayLabel, serverTime } from '../utils/day-label.util';
+import { dayLabel, plainDayLabel, serverTime } from '../utils/day-label.util';
 
 export interface HistoryRow {
   id: number;
@@ -26,6 +26,9 @@ export function historyRow(event: ExpenseEvent, me: number): HistoryRow {
   };
 }
 
+/** With the year and never "Today": next to another day that reads better */
+const fullDay = (day: string | null) => day ? plainDayLabel(day, 0) : 'unknown';
+
 const nameOf = (person: { userId: number; userName: string | null }, me: number) => person.userId === me ? 'you' : person.userName || 'someone';
 
 function state({ type, name, amount, details }: ExpenseEvent, me: number): string[] {
@@ -40,11 +43,13 @@ function state({ type, name, amount, details }: ExpenseEvent, me: number): strin
   return lines;
 }
 
-function changes({ name, amount, category, paidBy, payers, shares }: NonNullable<ExpenseEvent['changes']>, me: number): string[] {
+function changes({ name, amount, category, paidBy, payers, shares, expenseDate, note }: NonNullable<ExpenseEvent['changes']>, me: number): string[] {
   const lines: string[] = [];
   if (name) lines.push(`Name: "${name.from}" to "${name.to}"`);
   if (amount) lines.push(`Total: ${money(amount.from)} to ${money(amount.to)}`);
   if (category) lines.push(`Category: ${ExpenseCategory[category.from] ?? 'unknown'} to ${ExpenseCategory[category.to] ?? 'unknown'}`);
+  if (expenseDate) lines.push(`Date: ${fullDay(expenseDate.from)} to ${fullDay(expenseDate.to)}`);
+  if (note) lines.push(`Note ${note}`);
   // Otherwise the lines of the payers say it
   if (paidBy && !payers.length) lines.push(`Main payer: ${nameOf(paidBy.from, me)} to ${nameOf(paidBy.to, me)}`);
 

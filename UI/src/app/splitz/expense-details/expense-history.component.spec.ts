@@ -104,6 +104,12 @@ describe('ExpenseHistoryComponent', () => {
     expect(page.querySelector('img')).toBeNull();
   });
 
+  it('shows a changed date, and that the note changed', () => {
+    answer(['added', 'changed', 'removed'].map((note, i) => event(5 - i, { changes: { ...NONE, note } }))
+      .concat(event(2, { changes: { ...NONE, expenseDate: { from: '2026-12-23', to: '2025-12-31' }, note: null } })));
+    expect(events().map(([, ...lines]) => lines)).toEqual([['Note added'], ['Note changed'], ['Note removed'], ['Date: Wed 23 Dec 2026 to Wed 31 Dec 2025']]);
+  });
+
   it('names the main payer only when nothing else about the payers changed', () => {
     answer([event(3, { changes: { ...NONE, paidBy: { from: ASHA, to: BEN } } })]);
     expect(events()[0].slice(1)).toEqual(['Main payer: you to Ben']);

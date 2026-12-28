@@ -37,6 +37,12 @@ describe('spendingOf', () => {
     expect(amounts(list, Date.parse('2026-01-01T00:05:00+05:30'))).toEqual(only(0, 2));
   });
 
+  it('goes by the date of the expense, whatever day it was entered', () => {
+    const dated = (expenseDate: string, amount: number) => ({ ...expense('2026-12-24', amount), expenseDate });
+    expect(amounts([dated('2026-03-01', 1), dated('2026-02-28', 2), dated('2026-01-01', 4), dated('2025-12-31', 8), dated('2027-01-01', 16)]))
+      .toEqual([4, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+
   it('goes by the Indian calendar at the turn of a month', () => {
     expect(amounts([expense('2026-10-31T23:50:00+05:30', 1), expense('2026-11-01T00:10:00+05:30', 2)])).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0]);
   });

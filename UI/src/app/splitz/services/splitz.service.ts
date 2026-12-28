@@ -353,17 +353,23 @@ export class SplitzService {
     return this.http.get<{ events: ExpenseEvent[]; more: boolean }>(url, { params: before == null ? {} : { before } });
   }
 
-  private multiplePayers$?: Observable<boolean>;
+  private capabilities$?: Observable<any>;
 
-  /**
-   * Whether the API accepts several payers (#187), asked once per page load. False on an older API (it would
-   * ignore `payments` and save a single payer) or on any error.
-   */
-  supportsMultiplePayers(): Observable<boolean> {
-    return this.multiplePayers$ ??= this.http.get<any>(`${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/capabilities`).pipe(
-      map(capabilities => capabilities?.multiplePayers === true),
-      catchError(() => of(false)),
+  /** What the API supports: nothing on an older API or on any error. An answer is kept, after an error the next call asks again. */
+  private supports(name: string): Observable<boolean> {
+    this.capabilities$ ??= this.http.get<any>(`${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/capabilities`).pipe(
       shareReplay(1)
     );
+    return this.capabilities$.pipe(map(capabilities => capabilities?.[name] === true), catchError(() => of(false)));
+  }
+
+  /** Whether the API accepts several payers (#187). An older one would ignore `payments` and save a single payer. */
+  supportsMultiplePayers(): Observable<boolean> {
+    return this.supports('multiplePayers');
+  }
+
+  /** Whether the API stores the date and the note of an expense (#286). An older one would ignore them. */
+  supportsDateAndNote(): Observable<boolean> {
+    return this.supports('expenseDateAndNote');
   }
 }

@@ -155,6 +155,10 @@ namespace splitzy_dotnet.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<DateOnly?>("ExpenseDate")
+                        .HasColumnType("date")
+                        .HasColumnName("expense_date");
+
                     b.Property<int>("GroupId")
                         .HasColumnType("integer")
                         .HasColumnName("group_id");
@@ -164,6 +168,11 @@ namespace splitzy_dotnet.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("name");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
 
                     b.Property<int>("PaidByUserId")
                         .HasColumnType("integer")

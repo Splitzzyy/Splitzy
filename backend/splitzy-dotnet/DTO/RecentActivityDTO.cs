@@ -65,6 +65,9 @@
         public int AddedCount { get; set; }
         public List<string> Removed { get; set; } = [];
         public int RemovedCount { get; set; }
+        public Change<DateOnly?>? ExpenseDate { get; set; }
+        /// <summary>"added", "changed" or "removed"; never the text.</summary>
+        public string? Note { get; set; }
     }
 
     public record Change<T>(T From, T To);

@@ -29,7 +29,7 @@ namespace spllitzy_dotnet_tests
 
         /// <summary>The rows of an expense; who changed it last is left out, that is the one who restored it.</summary>
         private Task<string?> RowsAsync(int expense) => TextAsync($"""
-            SELECT concat_ws('|', group_id, name, amount, paid_by_user_id, split_per, expense_category, created_at,
+            SELECT concat_ws('|', group_id, name, amount, paid_by_user_id, split_per, expense_category, created_at, coalesce(expense_date::text, '-'), coalesce(note, '-'),
                 (SELECT string_agg(user_id || ':' || owed_amount, ',' ORDER BY id) FROM expense_splits WHERE expense_id = {expense}),
                 (SELECT string_agg(user_id || ':' || paid_amount, ',' ORDER BY user_id) FROM expense_payers WHERE expense_id = {expense})) AS "Value"
             FROM expenses WHERE expense_id = {expense}

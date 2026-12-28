@@ -1,4 +1,4 @@
-import { dayLabel } from './day-label.util';
+import { dayLabel, expenseDay, plainDayLabel } from './day-label.util';
 
 describe('dayLabel', () => {
   // Wednesday 23 December 2026, 14:00 in India
@@ -21,6 +21,18 @@ describe('dayLabel', () => {
   ] as const) {
     it(`${time} is "${label}": ${why}`, () => expect(dayLabel(time, now)).toBe(label));
   }
+
+  it('takes the day of an expense from its date, or from when it was entered in India', () => {
+    expect(expenseDay({ expenseDate: '2026-03-01', createdAt: '2026-12-22T18:40:00' })).toBe('2026-03-01');
+    expect(expenseDay({ createdAt: '2026-12-22T18:29:59' })).toBe('2026-12-22');
+    expect(expenseDay({ expenseDate: null, createdAt: '2026-12-22T18:30:00' })).toBe('2026-12-23');
+    for (const createdAt of [null, undefined, '0001-01-01T00:00:00']) expect(expenseDay({ createdAt })).toBe('');
+  });
+
+  it('never moves a plain day', () => {
+    expect(['2026-12-23', '2026-12-22', '2026-12-21', '2026-01-01', '2025-12-31', ''].map(day => plainDayLabel(day, now)))
+      .toEqual(['Today', 'Yesterday', 'Mon 21 Dec', 'Thu 1 Jan', 'Wed 31 Dec 2025', '']);
+  });
 
   it('finds yesterday across the turn of the year', () => {
     const newYear = Date.parse('2026-12-31T18:40:00Z'); // 1 January 2027, 00:10 in India
