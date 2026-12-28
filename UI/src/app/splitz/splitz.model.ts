@@ -130,6 +130,8 @@ export interface ActivityItem {
     yourShare: number | null;
     impact: ActivityItem['impact'] | null;
   } | null;
+  /** Only on the last row, and only when there are older ones: `before` for getRecentActivity */
+  next?: string | null;
   /** Of an "updated" row; null: not known */
   changes?: {
     name: Change<string> | null;

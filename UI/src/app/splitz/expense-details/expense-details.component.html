@@ -12,7 +12,7 @@
   }
 </section>
 } @else {
-<app-dialog title="Expense" maxWidth="880px" [busy]="deleting" (closed)="close.emit()">
+<app-dialog title="Expense" maxWidth="880px" [busy]="deleting" [steady]="asking()" (closed)="close.emit()">
   <ng-container [ngTemplateOutlet]="body" />
   @if (expense()) {
   <div footer><ng-container [ngTemplateOutlet]="actions" /></div>

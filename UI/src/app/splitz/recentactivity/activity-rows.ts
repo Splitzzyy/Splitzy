@@ -30,9 +30,13 @@ export interface ActivityRow {
   deletion?: boolean;
 }
 
+/** With the kind: an expense and the log of a deleted one can have the same id and time */
+export const rowKey = ({ action, logId, settlementId, expenseId, createdAt }: ActivityItem) =>
+  [logId ? 'log' : settlementId ? 'payment' : 'expense', action, logId ?? settlementId ?? expenseId, createdAt].join(' ');
+
 export function activityRows(items: ActivityItem[], now = Date.now()): ActivityRow[] {
   return items.map(item => ({
-    key: [item.action, item.logId ?? item.settlementId ?? item.expenseId, item.createdAt].join(' '),
+    key: rowKey(item),
     day: dayLabel(item.createdAt, now) || 'No date',
     groupId: item.groupId ?? undefined,
     groupName: item.groupName,

@@ -204,7 +204,7 @@ An expense that includes someone who left can't be changed or deleted until they
 
 ### Activity
 
-- **GET** `/api/Dashboard/recent?limit=10` – newest first, `limit` 1 to 50 (default 10). Payments (`action: "settleup"`) carry `settlementId` and `paidToName`; rows with an expense carry `expenseId`, `category` and `yourShare`.
+- **GET** `/api/Dashboard/recent?limit=10` – newest first, `limit` 1 to 50 (default 10). Payments (`action: "settleup"`) carry `settlementId` and `paidToName`; rows with an expense carry `expenseId`, `category` and `yourShare`. When there are older entries, the last row carries `next`: send it back unchanged as `before` (`?limit=10&before=<next>`) to get them. It is opaque text whose format can change; any other `before` is a `400`. Entries without a time come last.
 
 ### Notifications
 

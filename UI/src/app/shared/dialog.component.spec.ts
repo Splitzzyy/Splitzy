@@ -14,7 +14,7 @@ import { DialogComponent } from './dialog.component';
   template: `
     <button id="opener" (click)="open = true">Open</button>
     @if (open) {
-      <app-dialog #dialog title="Settle up" [busy]="busy" maxWidth="460px" (closed)="open = false; closed = closed + 1" [small]="small">
+      <app-dialog #dialog title="Settle up" [busy]="busy" maxWidth="460px" (closed)="open = false; closed = closed + 1" [small]="small" [steady]="steady">
         <form id="pay" (submit)="$event.preventDefault(); submitted = submitted + 1">
           <input id="amount" autofocus>
           <div [style.height.px]="height"></div>
@@ -33,6 +33,7 @@ class Host {
   busy = false;
   footer = true;
   small = false;
+  steady = false;
   closed = 0;
   submitted = 0;
   height = 10;
@@ -174,6 +175,25 @@ describe('app-dialog', () => {
       expect(page.documentElement.scrollWidth).withContext(`${width}px`).toBeLessThanOrEqual(width);
       page.defaultView!.frameElement!.remove();
     }
+  });
+
+  it('steady: content that comes later scrolls, and the buttons stay where they are', () => {
+    const at = (width: number) => {
+      const page = renderAtWidth(dialog(), width);
+      const copy = page.querySelector('dialog')!;
+      copy.close();
+      copy.showModal();
+      const [box, button] = [copy, copy.querySelector('#save')!].map(element => element.getBoundingClientRect());
+      page.defaultView!.frameElement!.remove();
+      return { height: box.height, button: button.top };
+    };
+    set({ steady: true });
+    const before = at(1024);
+    set({ height: 3000 });
+    expect(at(1024)).toEqual(before);
+    expect(at(360).height).withContext('full screen, as always').toBe(900);
+    set({ steady: false });
+    expect(at(1024).height).withContext('follows its content again').toBe(860);
   });
 
   it('small: a box in the middle at every width, without a close button', () => {

@@ -151,18 +151,30 @@ namespace splitzy_dotnet.Controllers
 
 
         /// <summary>
-        /// Gets recent activity (expenses, payments and logs) for a specific user, newest first.
+        /// Gets recent activity (expenses, payments and logs) for a specific user, newest first. If there is more, the last
+        /// row has the cursor for it in `next`.
         /// </summary>
         /// <param name="limit">Number of rows, 1 to 50; values out of range are clamped.</param>
+        /// <param name="before">The `next` of an earlier answer: only the rows after that one in the list. 400 for anything else.</param>
         /// <returns>List of recent activities</returns>
         [HttpGet("recent")]
         [ProducesResponseType(typeof(List<RecentActivityDTO>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(string), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(string), StatusCodes.Status500InternalServerError)]
-        public async Task<IActionResult> GetRecentActivity([FromQuery] int? limit = null)
+        public async Task<IActionResult> GetRecentActivity([FromQuery] int? limit = null, [FromQuery] string? before = null)
         {
             int userId = HttpContext.GetCurrentUserId();
             // The newest rows of each kind are enough for the newest rows of all
             var rows = Math.Clamp(limit ?? 10, 1, 50);
+
+            // Not only before != null: that is also the value of "before=", and of two of them only the first one is
+            var older = before != null || Request.Query.ContainsKey("before");
+            var after = Request.Query["before"].Count > 1 ? null : FeedPosition.Parse(before);
+            if (older && after == null)
+                return BadRequest("Invalid cursor");
+            var (time, lastExpense, lastLog, lastPayment) = after is { } place
+                ? (place.Time, place.LastId(FeedPosition.Expense), place.LastId(FeedPosition.Log), place.LastId(FeedPosition.Payment)) : default;
+
             try
             {
                 var groupIds = await _context.GroupMembers
@@ -178,8 +190,10 @@ namespace splitzy_dotnet.Controllers
                 // Only the columns the feed shows: no tracked entities, no user rows
                 var expenses = await _context.Expenses
                     .Where(e => groupIds.Contains(e.GroupId))
-                    .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.ExpenseId)
-                    .Take(rows)
+                    .Where(e => (!older || (e.CreatedAt ?? DateTime.MinValue) < time
+                        || ((e.CreatedAt ?? DateTime.MinValue) == time && e.ExpenseId <= lastExpense)))
+                    .OrderByDescending(e => e.CreatedAt ?? DateTime.MinValue).ThenByDescending(e => e.ExpenseId)
+                    .Take(rows + 1) // one more of each kind, to know whether there is more
                     .Select(e => new
                     {
                         e.ExpenseId,
@@ -266,8 +280,10 @@ namespace splitzy_dotnet.Controllers
                 var logs = await _context.ActivityLogs
                     .Where(a => groupIds.Contains(a.GroupId) && a.ActionType != "SettleUp"
                         && !(a.ActionType == "AddExpense" && a.ExpenseId != null))
-                    .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id)
-                    .Take(rows)
+                    .Where(a => (!older || (a.CreatedAt ?? DateTime.MinValue) < time
+                        || ((a.CreatedAt ?? DateTime.MinValue) == time && a.Id <= lastLog)))
+                    .OrderByDescending(a => a.CreatedAt ?? DateTime.MinValue).ThenByDescending(a => a.Id)
+                    .Take(rows + 1)
                     .Select(a => new
                     {
                         a.Id,
@@ -358,8 +374,10 @@ namespace splitzy_dotnet.Controllers
                 // From the settlements, not from their SettleUp logs: those don't say who was paid
                 var payments = await _context.Settlements
                     .Where(s => groupIds.Contains(s.GroupId))
-                    .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
-                    .Take(rows)
+                    .Where(s => (!older || (s.CreatedAt ?? DateTime.MinValue) < time
+                        || ((s.CreatedAt ?? DateTime.MinValue) == time && s.Id <= lastPayment)))
+                    .OrderByDescending(s => s.CreatedAt ?? DateTime.MinValue).ThenByDescending(s => s.Id)
+                    .Take(rows + 1)
                     .Select(s => new
                     {
                         s.Id,
@@ -389,11 +407,14 @@ namespace splitzy_dotnet.Controllers
                 }));
 
                 var sortedActivities = activities
-                    .OrderByDescending(a => a.CreatedAt)
+                    .Select(row => (Row: row, Place: FeedPosition.Of(row)))
+                    .OrderByDescending(a => a.Place.Time).ThenBy(a => a.Place.Kind).ThenByDescending(a => a.Place.Id)
                     .Take(rows)
                     .ToList();
+                if (activities.Count > rows)
+                    sortedActivities[^1].Row.Next = sortedActivities[^1].Place.ToString();
 
-                return Ok(sortedActivities);
+                return Ok(sortedActivities.Select(a => a.Row).ToList());
             }
             catch (Exception ex)
             {
