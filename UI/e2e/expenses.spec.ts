@@ -156,3 +156,34 @@ test('an expense gets another date and a note, and keeps them after Undo', async
   await page.getByRole('button', { name: /Boat/ }).click();
   await expect(details.getByText('Ask Ben')).toBeVisible();
 });
+
+test('the buttons of the question about deleting stay in place when the history arrives', async ({ person }) => {
+  const [anna, ben] = await Promise.all([person('Anna'), person('Ben')]);
+  const { page } = anna;
+  await createGroup(page, 'Goa trip', [ben.email]);
+  await save(page, await newExpense(page, 'Dinner', '800'));
+  let answer!: () => void;
+  const held = new Promise<void>(resolve => answer = resolve);
+  await page.route('**/Expense/*/history*', async route => {
+    await held;
+    await route.continue();
+  });
+
+  await (await section(page, 'Expenses')).getByRole('button', { name: /Dinner/ }).click();
+  const details = page.getByRole('dialog', { name: 'Expense', exact: true });
+  await details.getByRole('button', { name: 'Delete' }).click();
+  const [keep, confirm] = ['Keep it', 'Delete expense'].map(name => details.getByRole('button', { name }));
+  await expect(keep).toBeFocused();
+  await expect(details.getByText('Loading history')).toBeAttached();
+  const places = () => Promise.all([keep, confirm].map(button => button.boundingBox()));
+  const before = await places();
+  const { x, y, width, height } = before[1]!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+
+  answer();
+  await expect(details.getByText('You added this')).toBeAttached();
+  expect.soft(await places()).toEqual(before);
+  await page.mouse.down(); // where the button was when the person aimed at it
+  await page.mouse.up();
+  await expect(page.getByText('Expense deleted')).toBeVisible();
+});
