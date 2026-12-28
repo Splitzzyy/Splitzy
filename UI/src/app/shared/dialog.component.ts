@@ -1,4 +1,4 @@
-import { AfterViewInit, booleanAttribute, Component, ElementRef, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild } from '@angular/core';
+import { AfterViewInit, afterNextRender, booleanAttribute, Component, ElementRef, EventEmitter, inject, Injector, Input, OnChanges, OnDestroy, Output, SimpleChanges, ViewChild } from '@angular/core';
 import { IconComponent } from './icon.component';
 
 let count = 0;
@@ -14,9 +14,9 @@ let count = 0;
   template: `
     <dialog #dialog [attr.aria-labelledby]="titleId" [attr.closedby]="busy ? 'none' : 'any'" [style.--dialog-width]="maxWidth"
       (cancel)="onCancel($event)" (close)="closed.emit()"
-      class="flex-col overflow-hidden p-0 text-[15px] text-ink scheme-light-dark backdrop:bg-scrim open:flex"
+      class="flex-col overflow-hidden p-0 text-[15px] text-ink backdrop:bg-scrim open:flex"
       [class]="small ? 'm-auto h-fit max-h-[calc(100dvh-32px)] w-[calc(100%-32px)] max-w-[420px] rounded-[28px] bg-card'
-        : 'm-0 h-dvh max-h-none w-full max-w-none bg-bg lg:m-auto lg:h-fit lg:max-h-[calc(100dvh-40px)] lg:w-[calc(100%-40px)] lg:max-w-(--dialog-width) lg:rounded-dialog'">
+        : 'm-0 h-dvh max-h-none w-full max-w-none bg-bg lg:m-auto lg:h-(--dialog-height,fit-content) lg:max-h-[calc(100dvh-40px)] lg:w-[calc(100%-40px)] lg:max-w-(--dialog-width) lg:rounded-dialog'">
       <header class="flex flex-none gap-2" [class]="small ? 'px-6 pt-6' : 'px-5 pt-[max(16px,env(safe-area-inset-top))]'">
         @if (!small) {
           <button type="button" aria-label="Close" (click)="close()" [disabled]="busy"
@@ -36,9 +36,12 @@ export class DialogComponent implements AfterViewInit, OnChanges, OnDestroy {
   @Input() maxWidth = '460px';
   /** A question: a box in the middle at every width, without a close button, so its buttons need the safe answer */
   @Input({ transform: booleanAttribute }) small = false;
+  /** From now on content that loads scrolls instead of making the card taller: a card in the middle would move its buttons, away from under a click */
+  @Input() steady = false;
   /** The person closed it. Not sent when the parent removes the dialog itself. */
   @Output() closed = new EventEmitter<void>();
 
+  private readonly injector = inject(Injector);
   @ViewChild('dialog', { static: true }) private dialog!: ElementRef<HTMLDialogElement>;
   readonly titleId = `dialog-title-${++count}`;
   private opener: Element | null = null;
@@ -49,7 +52,13 @@ export class DialogComponent implements AfterViewInit, OnChanges, OnDestroy {
     this.dialog.nativeElement.showModal();
   }
 
-  ngOnChanges({ busy }: SimpleChanges): void {
+  ngOnChanges({ busy, steady }: SimpleChanges): void {
+    // With what is shown together with this change, e.g. the question
+    if (steady) afterNextRender(() => {
+      const { style } = this.dialog.nativeElement;
+      if (this.steady) style.setProperty('--dialog-height', getComputedStyle(this.dialog.nativeElement).height);
+      else style.removeProperty('--dialog-height');
+    }, { injector: this.injector });
     if (!busy || busy.firstChange) return;
     // A button that is disabled while saving loses the focus; give it back once it is enabled again
     if (this.busy) this.lastFocus = document.activeElement;

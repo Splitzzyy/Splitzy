@@ -10,6 +10,7 @@ import { MoneyPipe } from '../../../shared/money.pipe';
 import { SplitzService } from '../../services/splitz.service';
 import { InviteLink } from '../../splitz.model';
 import { apiErrorMessage } from '../../utils/api-error.util';
+import { RenameGroupComponent } from './rename-group.component';
 import { expensesCsv, ExportedExpense } from '../../utils/expenses-csv.util';
 
 interface Member {
@@ -29,6 +30,8 @@ export interface MembersOverview {
   /** Below 0 the person owes money. */
   userSummaries?: { userId: number; name: string; balance: number }[];
   canDelete?: boolean;
+  /** Undefined in an API that can't rename (#284) */
+  canRename?: boolean;
   /** Only the creator can. Undefined in an API without invite links, leaving and removing (#236). */
   canRemoveMembers?: boolean;
 }
@@ -47,17 +50,17 @@ interface Question {
 
 const money = (amount: number) => new MoneyPipe().transform(Math.abs(amount));
 
-/** Everything about a group's people (#268): invite link, adding, removing, leaving, export and deleting the group. */
+/** Everything about a group's people (#268): invite link, adding, removing, leaving, export, renaming and deleting the group. */
 @Component({
   selector: 'app-members-dialog',
-  imports: [AvatarComponent, DatePipe, DialogComponent, IconComponent],
+  imports: [AvatarComponent, DatePipe, DialogComponent, IconComponent, RenameGroupComponent],
   templateUrl: './members-dialog.component.html'
 })
 export class MembersDialogComponent implements OnInit, OnChanges {
   @Input({ required: true }) overview!: MembersOverview;
   @Input({ required: true, transform: numberAttribute }) currentUserId!: number;
   @Output() close = new EventEmitter<void>();
-  /** Members were added or removed, or the server refused something because the overview is out of date: load it again. */
+  /** The group was renamed, members were added or removed, or the server refused something because the overview is out of date: load it again. */
   @Output() changed = new EventEmitter<void>();
   /** Sent together with (close). */
   @Output() showBalances = new EventEmitter<void>();
@@ -78,6 +81,8 @@ export class MembersDialogComponent implements OnInit, OnChanges {
   adding = false;
   emailError = '';
   added = '';
+
+  renaming = false;
 
   question: Question | null = null;
   sending = false;

@@ -24,7 +24,56 @@
         public int? LogId { get; set; }
         /// <summary>Tells apart what <see cref="Action"/> calls the same, e.g. "RemoveMember" and "UndoSettleUp"; null like LogId.</summary>
         public string? LogType { get; set; }
+        /// <summary>
+        /// For the "deleted" row of an expense that is still deleted and can be opened with GET /api/Expense/{id}/deleted
+        /// (#282). ExpenseId stays null for it: installed apps would try to open it.
+        /// </summary>
+        public int? DeletedExpenseId { get; set; }
+        /// <summary>
+        /// For an "added" row whose expense was edited: what it was like then (#281). The other fields are as it is now, which
+        /// installed apps rely on.
+        /// </summary>
+        public OriginalExpense? Original { get; set; }
+        /// <summary>For "updated" rows: what the edit changed. Null when that wasn't stored.</summary>
+        public ExpenseChangesSummary? Changes { get; set; }
+        /// <summary>Only on the last row, and only when there are older ones: `before` of the request for them (#288).</summary>
+        public string? Next { get; set; }
     }
+
+    /// <summary>All but the name and the amount are null when they weren't stored.</summary>
+    public class OriginalExpense
+    {
+        public string Name { get; set; } = string.Empty;
+        public decimal? Amount { get; set; }
+        public int? Category { get; set; }
+        /// <summary>"You" or the primary payer's name.</summary>
+        public string? PaidBy { get; set; }
+        public decimal? YourShare { get; set; }
+        public ActivityImpact? Impact { get; set; }
+    }
+
+    /// <summary>Small, however many people the expense has: GET /api/Expense/{id}/history has every value.</summary>
+    public class ExpenseChangesSummary
+    {
+        public const int Names = 3;
+
+        public Change<string>? Name { get; set; }
+        public Change<decimal>? Amount { get; set; }
+        public Change<int>? Category { get; set; }
+        public bool Payers { get; set; }
+        public bool Shares { get; set; }
+        /// <summary>The first three people added to the split; the caller comes first, as "You".</summary>
+        public List<string> Added { get; set; } = [];
+        public int AddedCount { get; set; }
+        public List<string> Removed { get; set; } = [];
+        public int RemovedCount { get; set; }
+        public Change<DateOnly?>? ExpenseDate { get; set; }
+        /// <summary>"added", "changed" or "removed"; never the text.</summary>
+        public string? Note { get; set; }
+    }
+
+    public record Change<T>(T From, T To);
+
     public class ActivityImpact
     {
         public string Type { get; set; } = "get_back"; // or "owe"

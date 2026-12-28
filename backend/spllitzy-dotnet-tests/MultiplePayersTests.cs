@@ -308,12 +308,12 @@ namespace spllitzy_dotnet_tests
         // ---------- capabilities (Android checks this before offering or sending multiple payers) ----------
 
         [Test]
-        public void Capabilities_ReturnsMultiplePayersTrue()
+        public void Capabilities_SaysWhatThisServerSupports()
         {
             var value = ((OkObjectResult)_expenses.Capabilities()).Value!;
 
             Assert.That(System.Text.Json.JsonSerializer.Serialize(value, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)),
-                Is.EqualTo("{\"multiplePayers\":true}"));
+                Is.EqualTo("{\"multiplePayers\":true,\"expenseDateAndNote\":true}"));
         }
 
         [Test]

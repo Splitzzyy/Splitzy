@@ -8,6 +8,7 @@ import { MoneyPipe } from '../../../shared/money.pipe';
 import { SplitzService } from '../../services/splitz.service';
 import { ExpenseCategory, ExpensePayment, SplitMember } from '../../splitz.model';
 import { apiErrorMessage } from '../../utils/api-error.util';
+import { dayInIndia, expenseDay } from '../../utils/day-label.util';
 import { categorizeExpense } from '../../utils/expense-categorizer.util';
 import { IdempotencyKeys } from '../../utils/idempotency.util';
 import { isSplitTotalAccepted, MAX_AMOUNT, roundToPaise, splitEqually, toPaise } from '../../utils/split-amounts.util';
@@ -50,6 +51,13 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
   splitMembers: SplitMember[] = [];
   isUnequalSplit: boolean = false;
   selectedCategory: ExpenseCategory = ExpenseCategory.Uncategorized;
+  /** The API stores the date and the note; until it says so the form doesn't ask for them. */
+  dateAndNoteSupported = false;
+  /** Like 2026-12-12, and empty while it isn't a whole date. Never made into a Date: that could move it by a day. */
+  date = dayInIndia(Date.now());
+  note = '';
+  /** What the form started with. An edit sends only what the person changed. */
+  private saved = { date: this.date, note: '' };
   /** The members of the chosen group, or the expense to edit */
   loading = false;
   loadError = '';
@@ -57,6 +65,8 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
   private request?: Subscription;
   /** Shares entered by a person stay when the total or the people change; until then they are kept equal. */
   private sharesTyped = false;
+  /** The equal shares of the expense to edit, by member id. They stay while the amount and the people are the same. */
+  private savedShares = new Map<number, number>();
   private categoryDebounceTimer: any = null;
   /** Only a category guessed from the text changes with the text. */
   private categoryFrom: 'text' | 'stored' | 'person' = 'text';
@@ -75,6 +85,7 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
     this.setMembers(this.members);
 
     this.splitzService.supportsMultiplePayers().subscribe(supported => this.multiplePayersSupported = supported);
+    this.splitzService.supportsDateAndNote().subscribe(supported => this.dateAndNoteSupported = supported);
 
     if (this.addOrEdit === 'Edit' && this.expenseId) this.loadExpense();
     else this.chooseFirstGroup();
@@ -146,14 +157,15 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   private setMembers(members: any[]) {
-    this.splitMembers = members.map(member => ({
+    // By id, whatever order they arrive in: splitEqually depends on it
+    this.splitMembers = members.map((member): SplitMember => ({
       name: member.memberName || member.name || 'Unknown',
       isPending: member.isRegistered === false,
       isSelected: this.addOrEdit !== 'Edit',
       id: member.memberId || member.id,
       amount: 0,
       customAmount: 0
-    }));
+    })).sort((a, b) => a.id - b.id);
     if (this.currentUserId) this.paidBy = this.currentUserId;
     this.multiplePayers = false;
     this.sharesTyped = false;
@@ -179,12 +191,15 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
         }
         this.selectedCategory = response.data.category ?? ExpenseCategory.Uncategorized;
         this.categoryFrom = 'stored';
+        this.saved = { date: expenseDay(response.data), note: response.data.note ?? '' };
+        ({ date: this.date, note: this.note } = this.saved);
 
         const splits = response.data.splits;
         const firstSplitAmount = splits[0]?.amount || 0;
-        // Equal shares can differ by one paisa (extra paise go to the first shares)
+        // Equal shares can differ by one paisa
         this.isUnequalSplit = splits.some((split: any) => Math.abs(toPaise(split.amount) - toPaise(firstSplitAmount)) > 1);
         this.sharesTyped = this.isUnequalSplit;
+        this.savedShares = new Map(this.isUnequalSplit ? [] : splits.map((split: any) => [split.userId, split.amount]));
 
         splits.forEach((split: any) => {
           const member = this.splitMembers.find(m => m.id === split.userId);
@@ -236,8 +251,17 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
   /** The share of everyone selected, by member id. */
   shares(): Map<number, number> {
     const selected = this.splitMembers.filter(m => m.isSelected);
-    const amounts = this.isUnequalSplit ? selected.map(m => m.customAmount || 0) : splitEqually(this.amount ?? 0, selected.length);
+    const amounts = this.isUnequalSplit ? selected.map(m => m.customAmount || 0) : this.equalShares(selected);
     return new Map(selected.map((m, i) => [m.id, amounts[i]]));
+  }
+
+  /** The saved shares if they are for these people and this amount, otherwise new ones. */
+  private equalShares(people: SplitMember[]): number[] {
+    const saved = this.savedShares;
+    const total = [...saved.values()].reduce((sum, share) => sum + toPaise(share), 0);
+    return people.length === saved.size && people.every(m => saved.has(m.id)) && total === toPaise(this.amount ?? 0)
+      ? people.map(m => saved.get(m.id)!)
+      : splitEqually(this.amount ?? 0, people.length);
   }
 
   getSplitAmount(member: SplitMember): number {
@@ -261,7 +285,7 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
     const selectedMembers = this.splitMembers.filter(m => m.isSelected);
     if (selectedMembers.length === 0 || !this.amount) return;
 
-    const shares = splitEqually(this.amount, selectedMembers.length);
+    const shares = this.equalShares(selectedMembers);
     selectedMembers.forEach((member, i) => member.customAmount = shares[i]);
   }
 
@@ -343,6 +367,13 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
     return payments.length > 0 && payments.every(p => p.amount > 0) && this.getPaymentsRemaining() === 0;
   }
 
+  /** Today here or in India, whichever is later. The API allows a day that has started somewhere. */
+  get latestDate(): string {
+    const now = Date.now();
+    const here = new Date(now - new Date(now).getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+    return here > dayInIndia(now) ? here : dayInIndia(now);
+  }
+
   /** What is missing before it can be saved. */
   problem(): string | null {
     const amount = this.amount ?? 0;
@@ -354,6 +385,10 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
       : amount > MAX_AMOUNT ? 'Enter a smaller amount'
       : !this.description.trim() ? 'Say what it was for'
       : this.description.length > 255 ? 'Use a shorter text'
+      : this.date !== this.saved.date && !this.date ? 'Pick a date'
+      : this.date !== this.saved.date && this.date > this.latestDate ? "The date can't be in the future"
+      : this.date !== this.saved.date && this.date < '2000' ? "The date can't be before 2000"
+      : this.note.trim().length > 500 ? 'Use a shorter note'
       : !this.isSomeoneSelected() ? 'Pick who shares it'
       : !this.isPaymentsValid() ? (this.multiplePayers ? 'Payments must match the total' : 'Pick who paid')
       : !this.isSplitValid() ? 'Shares must match the total'
@@ -402,7 +437,11 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
         .map(m => ({
           userId: m.id,
           amount: roundToPaise(this.getSplitAmount(m))
-        }))
+        })),
+      // A new expense always has the day that is shown. If it were left out until midnight has passed, saving again after a
+      // lost answer would be a different request, and the API would add the expense twice
+      ...(this.addOrEdit === 'Add' ? this.dateAndNoteSupported : this.date !== this.saved.date) && { expenseDate: this.date },
+      ...this.note.trim() !== this.saved.note && { note: this.note.trim() }
     };
 
     if (this.addOrEdit === 'Add') {

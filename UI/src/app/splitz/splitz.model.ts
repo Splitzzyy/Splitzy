@@ -63,7 +63,45 @@ export interface ExpenseDetails {
   groupId?: number;
   groupName?: string;
   createdAt?: string | null; // UTC without Z
+  /** The day it counts for, like 2026-12-12. Read it with expenseDay() */
+  expenseDate?: string | null;
+  note?: string | null;
   addedBy?: { userId: number; userName: string | null } | null; // null: unknown
+  /** Only from GET /api/Expense/{id}/deleted: how it was at the end */
+  deletedAt?: string | null;
+  deletedBy?: { userId: number; userName: string | null };
+}
+/** What an edit changed. */
+export interface Change<T> {
+  from: T;
+  to: T;
+}
+/** The API doesn't say what the note was. */
+export type NoteChange = 'added' | 'changed' | 'removed';
+type Who = Pick<ExpensePart, 'userId' | 'userName'>;
+/** Someone's old and new amount; null when they weren't part of it. */
+export type PartChange = Who & Change<number | null>;
+/** One of `events` of GET /api/Expense/{id}/history (#281). */
+export interface ExpenseEvent {
+  id: number;
+  type: string; // "added", "updated", "deleted" or "restored"
+  user: Who;
+  createdAt: string | null; // UTC without Z
+  name: string;
+  amount: number | null;
+  /** The expense after it. null: older than the stored history */
+  details: { category: ExpenseCategory; payers: ExpensePart[]; shares: ExpensePart[] } | null;
+  /** Of an edit; null like details. Empty when it was saved without a change */
+  changes: {
+    name: Change<string> | null;
+    amount: Change<number> | null;
+    category: Change<ExpenseCategory> | null;
+    paidBy: Change<Who> | null;
+    payers: PartChange[];
+    shares: PartChange[];
+    expenseDate?: Change<string | null> | null;
+    note?: NoteChange | null;
+  } | null;
 }
 /** One row of GET /api/Dashboard/recent. An older API leaves out everything with a question mark. */
 export interface ActivityItem {
@@ -75,12 +113,39 @@ export interface ActivityItem {
   impact: { type: 'get_back' | 'owe' | 'info'; amount: number };
   groupId?: number | null;
   expenseId?: number | null;
+  /** Of the row of a deletion, when the expense can still be opened: expenseId is null then */
+  deletedExpenseId?: number | null;
   category?: ExpenseCategory | null;
   yourShare?: number | null;
   settlementId?: number | null;
   paidToName?: string | null; // "You" or a name
   logId?: number | null; // of rows that are neither an expense nor a payment
   logType?: string | null; // tells apart what `action` calls the same
+  /** Of the "added" row of an expense edited since: what it was then. Only name and amount for older ones */
+  original?: {
+    name: string;
+    amount: number | null;
+    category: ExpenseCategory | null;
+    paidBy: string | null; // "You" or a name
+    yourShare: number | null;
+    impact: ActivityItem['impact'] | null;
+  } | null;
+  /** Only on the last row, and only when there are older ones: `before` for getRecentActivity */
+  next?: string | null;
+  /** Of an "updated" row; null: not known */
+  changes?: {
+    name: Change<string> | null;
+    amount: Change<number> | null;
+    category: Change<ExpenseCategory> | null;
+    payers: boolean;
+    shares: boolean;
+    added: string[]; // the first three, "You" or names
+    addedCount: number;
+    removed: string[];
+    removedCount: number;
+    expenseDate?: Change<string | null> | null;
+    note?: NoteChange | null;
+  } | null;
 }
 
 export interface SettleUpRequest {

@@ -2,6 +2,7 @@ import { Component, afterEveryRender, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
+import { ThemeService } from './shared/theme.service';
 import { ToastComponent } from './splitz/toast/toast.component';
 import { NetworkStatusBannerComponent } from "./splitz/network-status-banner/network-status-banner.component";
 import { ApiAvailabilityService } from './splitz/services/api-availability.service';
@@ -19,6 +20,7 @@ export class AppComponent {
   readonly showUnavailable = signal(false);
 
   constructor() {
+    inject(ThemeService); // from the start: it follows the device
     // Older versions queued offline requests here, with their tokens and passwords, and never sent them
     try {
       indexedDB.deleteDatabase('offline-db');

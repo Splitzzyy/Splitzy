@@ -21,6 +21,17 @@ describe('activityRows', () => {
     ['an older API, nothing for you', { expenseId: 23, impact: { type: 'get_back', amount: 0 } }, { label: undefined, amount: undefined }],
     ['the log of a deleted expense', { expenseId: null }, { kind: 'expense', text: 'Riya added "Dinner"', paid: undefined, expenseId: undefined, amount: undefined }],
     ['an edit', { action: 'updated', expenseId: 23, category: 3 }, { kind: 'expense', text: 'Riya edited "Dinner"', groupName: 'Goa trip', expenseId: 23, category: 3 }],
+    ['the row of an edited expense, as it was added', { expenseName: 'Lunch', expenseId: 23, category: 2, yourShare: 450, impact: { type: 'owe', amount: 450 },
+      original: { name: 'Dinner', amount: 900, category: 1, paidBy: 'Asha', yourShare: 300, impact: { type: 'owe', amount: 300 } } },
+      { kind: 'expense', text: 'Dinner', paid: 'Asha paid', label: 'Your share', amount: 300, category: 1, expenseId: 23 }],
+    ['one that you paid when it was added', { expenseId: 23, yourShare: 0, impact: { type: 'get_back', amount: 0 },
+      original: { name: 'Dinner', amount: 900, category: 0, paidBy: 'You', yourShare: 300, impact: { type: 'get_back', amount: 600 } } }, { paid: 'You paid', label: 'You lent', amount: 600, category: 0 }],
+    ['one that you were not in when it was added', { expenseId: 23, yourShare: 450, impact: { type: 'owe', amount: 450 },
+      original: { name: 'Dinner', amount: 900, category: 1, paidBy: 'Asha', yourShare: 0, impact: { type: 'get_back', amount: 0 } } }, { label: undefined, amount: undefined }],
+    ['one of which only the name and the total are known: nothing of today', { expenseName: 'Lunch', expenseId: 23, category: 2, yourShare: 450, impact: { type: 'owe', amount: 450 },
+      original: { name: 'Dinner', amount: 900, category: null, paidBy: null, yourShare: null, impact: null } },
+      { kind: 'expense', text: 'Dinner', paid: undefined, label: 'Total', amount: 900, category: undefined, expenseId: 23 }],
+    ['an edit of which nothing more is known', { action: 'updated', expenseId: 23, changes: null }, { text: 'Riya edited "Dinner"', note: undefined }],
     ['a deletion', { action: 'deleted', expenseId: null }, { kind: 'expense', text: 'Riya deleted "Dinner"', groupName: 'Goa trip', expenseId: undefined }],
     ['a payment to you', { action: 'settleup', expenseName: 'Paid 1500', paidToName: 'You', settlementId: 4, impact: { type: 'info', amount: 1500 } },
       { kind: 'payment', text: 'Riya paid you', groupName: 'Goa trip', amount: 1500, category: 'payment', label: undefined, expenseId: undefined }],
@@ -32,11 +43,40 @@ describe('activityRows', () => {
     ['leaving', { actor: 'You', action: 'left', expenseName: 'the group' }, { kind: 'other', text: 'You left Goa trip', groupName: '' }],
     ['removing someone', { action: 'removed', expenseName: 'Bob' }, { kind: 'other', text: 'Riya removed Bob from Goa trip', groupName: '' }],
     ['removing someone with a name like that', { action: 'removed', logType: 'RemoveMember', expenseName: 'a payment of 5' }, { kind: 'other', text: 'Riya removed a payment of 5 from Goa trip' }],
-    ['an unknown action', { action: 'renamegroup', expenseName: 'Goa 2027' }, { kind: 'other', text: 'Riya renamegroup Goa 2027', groupName: 'Goa trip', expenseId: undefined }],
+    ['renaming a group', { action: 'renamed', logType: 'RenameGroup', expenseName: '"Goa" to "Goa trip"' }, { kind: 'other', text: 'Riya renamed "Goa" to "Goa trip"', groupName: 'Goa trip', icon: 'pencil', expenseId: undefined }],
+    ['an unknown action', { action: 'mergedgroup', expenseName: 'Goa 2027' }, { kind: 'other', text: 'Riya mergedgroup Goa 2027', groupName: 'Goa trip', expenseId: undefined }],
     ['an unknown action without a text', { action: 'archived', expenseName: '' }, { text: 'Riya archived' }]
   ] as [string, Partial<ActivityItem>, object][]) {
     it(name, () => Object.entries(expected).forEach(([key, value]) =>
       expect(row(item)[key as keyof ActivityRow]).withContext(key).toEqual(value)));
+  }
+
+  it('opens a deleted expense from its deletion, when the API has kept it', () => {
+    expect(row({ action: 'deleted', expenseId: null, deletedExpenseId: 23 })).toEqual(jasmine.objectContaining({ expenseId: 23, deleted: true }));
+    expect(row({ action: 'deleted', expenseId: null, deletedExpenseId: null })).toEqual(jasmine.objectContaining({ expenseId: undefined, deleted: false }));
+    expect(row({ action: 'deleted', expenseId: 23, deletedExpenseId: null }).deleted).withContext('restored').toBeFalse();
+    expect(row({ action: 'restored', expenseId: 23 })).toEqual(jasmine.objectContaining({ kind: 'expense', text: 'Riya restored "Dinner"', deleted: false }));
+  });
+
+  const none = { name: null, amount: null, category: null, payers: false, shares: false, added: [], addedCount: 0, removed: [], removedCount: 0 };
+  for (const [changes, note] of [
+    [{}, 'No changes'],
+    [{ name: { from: 'Snacks', to: 'Dinner' } }, 'Name was "Snacks"'],
+    [{ amount: { from: 900, to: 1000.5 }, shares: true }, '₹900.00 to ₹1,000.50'],
+    [{ category: { from: 1, to: 2 } }, 'Food to Travel'],
+    [{ category: { from: 77, to: 2 } }, 'Now Travel'],
+    [{ shares: true }, 'Shares changed'],
+    [{ expenseDate: { from: '2026-12-23', to: '2026-03-01' } }, 'Date is now Sun 1 Mar 2026'],
+    [{ note: 'removed' }, 'Note removed'],
+    [{ amount: { from: 1, to: 2 }, expenseDate: { from: null, to: '2025-12-31' }, note: 'added' }, '₹1.00 to ₹2.00. Date is now Wed 31 Dec 2025. Note added'],
+    [{ payers: true }, 'Payers changed'],
+    [{ amount: { from: 900, to: 1000 }, payers: true, shares: true }, '₹900.00 to ₹1,000.00'],
+    [{ shares: true, removed: ['You'], removedCount: 1 }, 'Removed you'],
+    [{ shares: true, added: ['Chen', 'Dev'], addedCount: 2, removed: ['You', 'Ben', 'Eve'], removedCount: 5 }, 'Added Chen and Dev. Removed you, Ben, Eve and 2 others'],
+    [{ shares: true, added: ['A', 'B', 'C'], addedCount: 4 }, 'Added A, B, C and 1 other'],
+    [{ amount: { from: 1, to: 2 }, payers: true, shares: true, added: ['Chen'], addedCount: 1, name: { from: '<b>x</b>', to: 'y' } }, 'Name was "<b>x</b>". ₹1.00 to ₹2.00. Added Chen']
+  ] as [object, string][]) {
+    it(`sums up an edit: ${note}`, () => expect(row({ action: 'updated', expenseId: 23, changes: { ...none, ...changes } }).note).toBe(note));
   }
 
   it('says the day, or that there is none', () => {

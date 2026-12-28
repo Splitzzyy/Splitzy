@@ -41,6 +41,14 @@
       </div>
       }
 
+      @if (dateAndNoteSupported) {
+      <div class="flex items-center justify-between gap-3">
+        <label for="expense-date" class="text-lg font-semibold">Date</label>
+        <input id="expense-date" type="date" required min="2000-01-01" [max]="latestDate" [(ngModel)]="date"
+          class="h-11 min-w-0 rounded-field border border-field-edge bg-card px-3 text-base font-semibold outline-offset-3 outline-brand focus-visible:outline-3">
+      </div>
+      }
+
       @if (loading || loadError) {
       <ng-container [ngTemplateOutlet]="notLoaded" />
       } @else if (groupId == null) {
@@ -123,6 +131,18 @@
       <p aria-live="polite" class="font-medium" [class]="isSplitValid() ? 'text-get' : 'text-owe'">
         {{ isSplitValid() ? 'Shares match the total' : left > 0 ? (left | money) + ' left to assign' : (-left | money) + ' over the total' }}
       </p>
+      }
+      @if (dateAndNoteSupported) {
+      <div class="mt-3 flex flex-col gap-2.5">
+        <div class="flex items-baseline justify-between gap-3">
+          <label for="expense-note" class="text-lg font-bold tracking-[-.03em]">Note <span class="text-base font-normal tracking-normal text-mute">(optional)</span></label>
+          @let length = note.trim().length;
+          <span id="expense-note-count" class="flex-none text-sm tabular-nums" [class]="length > 500 ? 'font-semibold text-err' : 'text-mute'">{{ length }}/500</span>
+        </div>
+        <textarea id="expense-note" rows="4" [attr.aria-invalid]="length > 500 || null" aria-describedby="expense-note-count expense-note-readers" [(ngModel)]="note"
+          class="w-full resize-y rounded-field border border-field-edge bg-card px-3 py-2.5 text-base outline-offset-3 outline-brand focus-visible:outline-3"></textarea>
+        <p id="expense-note-readers" class="text-sm text-mute">Everyone in the group can read it.</p>
+      </div>
       }
     </div>
     }

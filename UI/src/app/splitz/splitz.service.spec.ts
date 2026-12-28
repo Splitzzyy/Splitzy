@@ -96,6 +96,7 @@ describe('SplitzService', () => {
       'deleting a group': () => service.onDeleteGroup(1),
       'joining a group': () => service.joinGroup('t'),
       'leaving a group': () => service.leaveGroup(1),
+      'renaming a group': () => service.renameGroup(1, { groupName: 'Goa', idempotencyKey: 'k' }),
       'adding members': () => service.onAddMemeber({ groupId: 1, userEmails: [] }),
       'removing a member': () => service.removeMember(1, 2)
     };
@@ -136,6 +137,30 @@ describe('SplitzService', () => {
       http.expectOne(r => r.url.endsWith('/api/Expense/capabilities')).flush('Not found', { status: 404, statusText: 'Not Found' });
 
       expect(supported).toBeFalse();
+    });
+
+    it('asks again after an error, and keeps an answer', () => {
+      const answers: boolean[] = [];
+      const ask = () => {
+        service.supportsMultiplePayers().subscribe(s => answers.push(s));
+        service.supportsDateAndNote().subscribe(s => answers.push(s));
+      };
+      const request = () => http.expectOne(r => r.url.endsWith('/api/Expense/capabilities')); // one for both
+      ask();
+      request().flush(null, { status: 503, statusText: 'Service Unavailable' });
+      expect(answers).toEqual([false, false]);
+      ask();
+      request().flush({ multiplePayers: true, expenseDateAndNote: true });
+      ask(); // no request: verify() in afterEach
+      expect(answers).toEqual([false, false, true, true, true, true]);
+    });
+
+    it('asks once for the date and the note too', () => {
+      const answers: boolean[] = [];
+      service.supportsMultiplePayers().subscribe(s => answers.push(s));
+      service.supportsDateAndNote().subscribe(s => answers.push(s));
+      http.expectOne(r => r.url.endsWith('/api/Expense/capabilities')).flush({ expenseDateAndNote: true });
+      expect(answers).toEqual([false, true]);
     });
 
     it('is false when the API does not report multiplePayers', () => {

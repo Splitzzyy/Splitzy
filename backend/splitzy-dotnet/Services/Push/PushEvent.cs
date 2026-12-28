@@ -34,6 +34,15 @@ namespace splitzy_dotnet.Services.Push
 
         public int? ExpenseId { get; set; }
 
+        /// <summary>
+        /// The expense was deleted (#283); <see cref="ExpenseId"/> is null then, as there is none to open. This and
+        /// <see cref="Restored"/> go with the type ExpenseUpdated: installed apps drop a type they don't know, and an API pod of
+        /// the version before moves it to the dead-letter queue. With this one, such a pod says "updated".
+        /// </summary>
+        public int? DeletedExpenseId { get; set; }
+
+        public bool Restored { get; set; }
+
         public string? ExpenseName { get; set; }
 
         public decimal? Amount { get; set; }

@@ -12,6 +12,15 @@ public partial class ActivityLog
 
     public int? ExpenseId { get; set; }
 
+    /// <summary>
+    /// The expense of the log for good, also once it is deleted and <see cref="ExpenseId"/> is null (#281). Null for other
+    /// logs, and for those that an API without this column wrote: until the expense is deleted they have its ExpenseId.
+    /// </summary>
+    public int? ExpenseRef { get; set; }
+
+    /// <summary>JSON of an <see cref="ExpenseSnapshot"/>, null for other and older logs.</summary>
+    public string? Details { get; set; }
+
     public string ActionType { get; set; } = null!;
 
     public string? Description { get; set; }

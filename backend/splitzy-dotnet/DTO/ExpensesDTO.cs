@@ -19,6 +19,10 @@ namespace splitzy_dotnet.DTO
         public List<SplitDetailDto> SplitDetails { get; set; } = new(); // UserId → Amount
         /// <summary>Who paid how much (adds up to Amount; PaidByUserId is one of them). Null: PaidByUserId paid it all.</summary>
         public List<SplitDetailDto>? Payments { get; set; }
+        /// <summary>The day it was paid for. Null: the day it is entered, in India.</summary>
+        public DateOnly? ExpenseDate { get; set; }
+        /// <summary>Everyone in the group can read it. Not for logs or notifications.</summary>
+        public string? Note { get; set; }
     }
     public class SplitDetailDto
     {
@@ -39,6 +43,10 @@ namespace splitzy_dotnet.DTO
         /// several payers (a client without multiple payers must not collapse them). One entry goes back to one payer.
         /// </summary>
         public List<SplitDetailDto>? Payments { get; set; }
+        /// <summary>The day it was paid for. Null: as it is stored.</summary>
+        public DateOnly? ExpenseDate { get; set; }
+        /// <summary>Null: as it is stored. Empty: removes it.</summary>
+        public string? Note { get; set; }
     }
 
     public class ExpenseDetailsResponseDto
@@ -56,8 +64,19 @@ namespace splitzy_dotnet.DTO
         public string GroupName { get; set; }
         /// <summary>UTC, sent without a Z.</summary>
         public DateTime? CreatedAt { get; set; }
+        /// <summary>The day it was paid for: the day it was entered, in India, unless somebody chose another.</summary>
+        public DateOnly? ExpenseDate { get; set; }
+        public string? Note { get; set; }
         /// <summary>Who entered the expense, not always a payer. Null when unknown (no log row).</summary>
         public PaidByDto? AddedBy { get; set; }
+    }
+
+    /// <summary>A deleted expense as it was at the end (#282).</summary>
+    public class DeletedExpenseResponseDto : ExpenseDetailsResponseDto
+    {
+        /// <summary>UTC, sent without a Z.</summary>
+        public DateTime? DeletedAt { get; set; }
+        public PaidByDto DeletedBy { get; set; } = null!;
     }
 
     public class PaidByDto

@@ -2,7 +2,7 @@
 <nav aria-label="Main"
   class="sidebar fixed inset-y-0 left-0 hidden w-[260px] flex-col gap-1 border-r border-line bg-soft px-4 pt-6 pb-4 text-[15px] text-ink lg:flex">
   <div class="flex flex-none items-center gap-2.5 px-3 pt-1.5 pb-6 text-[26px] leading-none font-bold tracking-[-.04em]">
-    <img src="logo.webp" alt="" width="36" height="36">Splitzy
+    <img src="logo.svg" alt="" width="36" height="36">Splitzy
   </div>
   @for (link of links; track link.path) {
   <a [routerLink]="link.path" [attr.aria-current]="current(link.path)" class="nav-item flex-none">
@@ -14,7 +14,7 @@
     <button type="button" class="btn btn-text btn-sm" (click)="open.set('group')">
       <app-icon name="plus" [size]="17" [stroke]="2.4" />New group</button>
   </div>
-  <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:thin] scheme-light-dark" [attr.aria-busy]="!groups() && !store.failed()">
+  <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:thin]" [attr.aria-busy]="!groups() && !store.failed()">
     @if (groups(); as groups) {
     <ul class="flex flex-col gap-1">
       @for (group of groups; track group.groupId) {

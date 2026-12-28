@@ -11,6 +11,10 @@ namespace splitzy_dotnet.DTO
             [MaxLength(500)]
             public List<string> UserEmails { get; set; } = new();
         }
+        public class RenameGroupRequest
+        {
+            public required string GroupName { get; set; }
+        }
         public class GroupSummaryDTO
         {
             public int GroupId { get; set; }

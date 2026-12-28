@@ -39,6 +39,7 @@ describe('HomePageComponent', () => {
     expect(links('Create a free account')).toEqual(['/register', '/register']);
     expect(links('Source code')).toEqual(['https://github.com/Splitzzyy/Splitzy']);
     expect(links('Report a problem')).toEqual(['https://github.com/Splitzzyy/Splitzy/issues']);
+    expect([links('Terms'), links('Privacy')]).toEqual([['/terms'], ['/privacy']]);
     expect(page.querySelectorAll('button').length).toBe(0);
   });
 

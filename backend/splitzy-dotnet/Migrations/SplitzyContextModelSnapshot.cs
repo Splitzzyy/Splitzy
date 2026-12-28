@@ -52,9 +52,17 @@ namespace splitzy_dotnet.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
+                    b.Property<string>("Details")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("details");
+
                     b.Property<int?>("ExpenseId")
                         .HasColumnType("integer")
                         .HasColumnName("expense_id");
+
+                    b.Property<int?>("ExpenseRef")
+                        .HasColumnType("integer")
+                        .HasColumnName("expense_ref");
 
                     b.Property<int>("GroupId")
                         .HasColumnType("integer")
@@ -68,6 +76,9 @@ namespace splitzy_dotnet.Migrations
                         .HasName("activity_log_pkey");
 
                     b.HasIndex("ExpenseId");
+
+                    b.HasIndex("ExpenseRef")
+                        .HasFilter("expense_ref IS NOT NULL");
 
                     b.HasIndex("GroupId");
 
@@ -144,6 +155,10 @@ namespace splitzy_dotnet.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
+                    b.Property<DateOnly?>("ExpenseDate")
+                        .HasColumnType("date")
+                        .HasColumnName("expense_date");
+
                     b.Property<int>("GroupId")
                         .HasColumnType("integer")
                         .HasColumnName("group_id");
@@ -153,6 +168,11 @@ namespace splitzy_dotnet.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("name");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
 
                     b.Property<int>("PaidByUserId")
                         .HasColumnType("integer")

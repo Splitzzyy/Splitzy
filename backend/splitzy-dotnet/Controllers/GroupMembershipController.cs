@@ -14,7 +14,7 @@ using System.Text;
 namespace splitzy_dotnet.Controllers
 {
     /// <summary>
-    /// #236: joining a group with an invite link, leaving it and removing members. Refusals are
+    /// #236: joining a group with an invite link, leaving it and removing members; #284: renaming it. Refusals are
     /// <c>{ success: false, code, message }</c>. Every write runs under the group lock, like the expense writes. Membership is
     /// checked before it, so outsiders can't hold up a group, and again under it.
     /// </summary>
@@ -268,6 +268,45 @@ namespace splitzy_dotnet.Controllers
             _logger.LogInformation("User {MemberId} taken out of group {GroupId} by {UserId}", memberId, groupId, callerId);
 
             return Ok(new { Success = true, Message = self ? "You left the group." : $"{member.User.Name} was removed from the group." });
+        }
+
+        // ---------- renaming ----------
+
+        /// <summary>For the same people as deleting the group. Spaces around the name are dropped; the name it has already changes nothing.</summary>
+        [HttpPut("{groupId:int}/name")]
+        [Idempotent]
+        public async Task<IActionResult> RenameGroup(int groupId, [FromBody] GroupDTO.RenameGroupRequest request)
+        {
+            int userId = HttpContext.GetCurrentUserId();
+            if (await FindMembersGroupAsync(groupId, userId) == null)
+                return NotAMember();
+
+            var name = request.GroupName.Trim();
+            if (Group.WhyNotNamed(name) is { } problem)
+                return Refuse(StatusCodes.Status400BadRequest, "INVALID_NAME", problem);
+
+            using var tx = await _context.Database.BeginTransactionAsync();
+            await _context.LockGroupAsync(groupId);
+
+            // Tracked, and read under the lock: the log needs the name that is replaced
+            var group = await _context.Groups
+                .FirstOrDefaultAsync(g => g.GroupId == groupId && g.GroupMembers.Any(gm => gm.UserId == userId));
+            if (group == null)
+                return NotAMember();
+            if (!group.CanBeRenamedBy(userId))
+                return OnlyTheCreator("rename it");
+
+            if (group.Name.Trim() != name)
+            {
+                // Shown as: Ann renamed "Goa" to "Goa trip"
+                Log(groupId, userId, "RenameGroup", $"\"{group.Name}\" to \"{name}\"");
+                group.Name = name;
+                await _context.SaveChangesAsync();
+                await tx.CommitAsync();
+                _logger.LogInformation("Group {GroupId} renamed by {UserId}", groupId, userId);
+            }
+
+            return Ok(new { Success = true, Message = "Group renamed.", GroupName = group.Name });
         }
 
         // ---------- shared ----------

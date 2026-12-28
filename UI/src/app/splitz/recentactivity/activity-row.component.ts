@@ -24,7 +24,8 @@ import { ActivityRow } from './activity-rows';
     <ng-template #content>
       <app-tile [category]="row.category" [icon]="row.icon" />
       <span class="min-w-0 flex-1">
-        <span class="line-clamp-3 font-semibold wrap-anywhere">{{ row.text }}</span>
+        <span class="font-semibold wrap-anywhere" [class]="row.kind === 'other' ? 'block' : 'line-clamp-3'">{{ row.text }}</span> <!-- two names of a group can be long -->
+        @if (row.note) { <span class="line-clamp-3 text-sm wrap-anywhere">{{ row.note }}</span> }
         @if (row.groupName || showDay) {
         <span class="line-clamp-2 text-sm text-mute wrap-anywhere">@if (showDay) {{{ row.day }}{{ row.groupName && ', ' }}} @else if (row.paid) {<span class="hidden lg:inline">{{ row.paid }}, </span>}{{ row.groupName }}</span>
         }

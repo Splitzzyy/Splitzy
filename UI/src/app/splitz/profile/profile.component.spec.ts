@@ -74,6 +74,20 @@ describe('profile page', () => {
     localStorage.clear();
   });
 
+  it('lets people choose the theme, and keeps it after logging out', async () => {
+    await open();
+    const choices = () => [...page.querySelectorAll('[aria-labelledby=theme-title] button')]
+      .map(b => `${b.textContent!.trim()}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`);
+    expect(choices()).toEqual(['Device*', 'Light', 'Dark']);
+    press('Dark');
+    expect(choices()).toEqual(['Device', 'Light', 'Dark*']);
+    expect(document.documentElement.dataset['theme']).toBe('dark');
+    TestBed.inject(SplitzService).clearLocalSession();
+    expect(localStorage.getItem('theme')).toBe('dark');
+    press('Device');
+    expect(localStorage.getItem('theme')).toBeNull();
+  });
+
   it('stores no name when the profile arrives after logging out', async () => {
     await open(null);
     const request = http.expectOne(`${USER}/me`);
@@ -88,6 +102,11 @@ describe('profile page', () => {
     expect(field('email').value).toBe('ann@example.com');
     expect(field('email').readOnly).toBeTrue();
     expect(page.textContent).toContain('Member since 15 Jan 2026');
+  });
+
+  it('leads to the terms and the privacy page', async () => {
+    await open();
+    expect([...page.querySelectorAll('nav[aria-label="About Splitzy"] a')].map(a => a.getAttribute('href'))).toEqual(['/terms', '/privacy']);
   });
 
   it('is reachable from the sidebar and from the bottom bar', async () => {

@@ -44,6 +44,15 @@ describe('ToastComponent', () => {
       fixture.detectChanges();
     };
 
+    /** element.focus() or blur(). While the browser page itself has no focus, that changes activeElement without an event: then it is sent here. */
+    const change = (element: HTMLElement, how: 'focus' | 'blur') => {
+      const type = how === 'focus' ? 'focusin' : 'focusout';
+      let sent = false;
+      element.addEventListener(type, () => sent = true, { once: true });
+      element[how]();
+      if (!sent) element.dispatchEvent(new FocusEvent(type, { bubbles: true }));
+    };
+
     beforeEach(() => undone = 0);
 
     it('are announced, each one on its own', () => {
@@ -99,13 +108,13 @@ describe('ToastComponent', () => {
     it('stay while focused, also when the pointer leaves, and get their full time afterwards', fakeAsync(() => {
       show('Payment recorded', true);
       wait(7000);
-      button('Undo').focus();
+      change(button('Undo'), 'focus');
       wait(20000);
-      button('Dismiss').focus();
+      change(button('Dismiss'), 'focus');
       page().querySelector('.toast')!.dispatchEvent(new MouseEvent('mouseleave'));
       wait(20000);
       expect(toasts()).toEqual(['Payment recorded']);
-      button('Dismiss').blur();
+      change(button('Dismiss'), 'blur');
       wait(7999);
       expect(toasts()).toEqual(['Payment recorded']);
       wait(1);

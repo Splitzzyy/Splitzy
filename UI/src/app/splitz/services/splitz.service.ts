@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, skip, Subject, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { ActivityItem, AddMembersRequest, Dashboard, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
+import { ActivityItem, AddMembersRequest, Dashboard, ExpenseEvent, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 import { Idempotent } from '../utils/idempotency.util';
 import { pendingInviteToken } from '../utils/pending-invite.util';
@@ -142,10 +142,13 @@ export class SplitzService {
     return this.changing(this.sendOnce('POST', this.ENDPOINTS.CREATE_GROUP, group));
   }
 
-  /** The newest rows; an older API ignores the limit and sends 10. fillsPage: when the page has nothing to show without it, see FILLS_PAGE */
-  getRecentActivity(fillsPage = false, limit = 50) {
+  /**
+   * The newest rows, or with the `next` of a row the ones after it; an older API ignores both and sends the newest 10.
+   * fillsPage: when the page has nothing to show without it, see FILLS_PAGE
+   */
+  getRecentActivity(fillsPage = false, limit = 50, before?: string | null) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.RECENT}`;
-    return this.http.get<ActivityItem[]>(url, { params: { limit }, context: new HttpContext().set(FILLS_PAGE, fillsPage) });
+    return this.http.get<ActivityItem[]>(url, { params: { limit, ...before && { before } }, context: new HttpContext().set(FILLS_PAGE, fillsPage) });
   }
   handleGoogleSignIn(googleResponse: any): void {
     try {
@@ -247,6 +250,10 @@ export class SplitzService {
     return this.changing(this.http.post<JoinedGroup>(`${this.GROUP_API}/join`, { token }));
   }
 
+  renameGroup(groupId: number, request: Idempotent<{ groupName: string }>): Observable<any> {
+    return this.changing(this.sendOnce('PUT', `/api/Group/${groupId}/name`, request));
+  }
+
   leaveGroup(groupId: number): Observable<any> {
     return this.changing(this.http.post<any>(`${this.GROUP_API}/${groupId}/leave`, {}));
   }
@@ -333,17 +340,39 @@ export class SplitzService {
     return this.http.get<any>(url);
   }
 
-  private multiplePayers$?: Observable<boolean>;
+  /** 404 when the API hasn't kept it, or has it and it isn't deleted. */
+  getDeletedExpense(expenseId: number) {
+    return this.http.get<any>(`${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/${expenseId}/deleted`);
+  }
 
-  /**
-   * Whether the API accepts several payers (#187), asked once per page load. False on an older API (it would
-   * ignore `payments` and save a single payer) or on any error.
-   */
-  supportsMultiplePayers(): Observable<boolean> {
-    return this.multiplePayers$ ??= this.http.get<any>(`${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/capabilities`).pipe(
-      map(capabilities => capabilities?.multiplePayers === true),
-      catchError(() => of(false)),
+  /** `restored` is false when it was there already. */
+  restoreExpense(expenseId: number, request: Idempotent<object>): Observable<{ restored: boolean }> {
+    return this.changing(this.sendOnce('POST', `${this.ENDPOINTS.GET_EXPENSE_DETAILS}/${expenseId}/restore`, request));
+  }
+
+  /** 20 events, newest first; `before` is the id of the last one shown. */
+  getExpenseHistory(expenseId: number, before?: number) {
+    const url = `${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/${expenseId}/history`;
+    return this.http.get<{ events: ExpenseEvent[]; more: boolean }>(url, { params: before == null ? {} : { before } });
+  }
+
+  private capabilities$?: Observable<any>;
+
+  /** What the API supports: nothing on an older API or on any error. An answer is kept, after an error the next call asks again. */
+  private supports(name: string): Observable<boolean> {
+    this.capabilities$ ??= this.http.get<any>(`${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/capabilities`).pipe(
       shareReplay(1)
     );
+    return this.capabilities$.pipe(map(capabilities => capabilities?.[name] === true), catchError(() => of(false)));
+  }
+
+  /** Whether the API accepts several payers (#187). An older one would ignore `payments` and save a single payer. */
+  supportsMultiplePayers(): Observable<boolean> {
+    return this.supports('multiplePayers');
+  }
+
+  /** Whether the API stores the date and the note of an expense (#286). An older one would ignore them. */
+  supportsDateAndNote(): Observable<boolean> {
+    return this.supports('expenseDateAndNote');
   }
 }

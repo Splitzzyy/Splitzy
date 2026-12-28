@@ -9,8 +9,8 @@ export const PASSWORD = randomUUID(); // only for the accounts of this run
 
 export interface Person { name: string; email: string; page: Page }
 
-/** What index.html and the sign-in page load from elsewhere. They get no answer here; every other host fails the test. */
-const LEFT_OUT = ['www.clarity.ms', 'accounts.google.com'];
+/** What the sign-in pages load from elsewhere. It gets no answer here; every other host fails the test. */
+const LEFT_OUT = ['accounts.google.com'];
 
 export const test = base.extend<{
   /** A new browser session. Nothing it does leaves this computer. */
@@ -79,6 +79,7 @@ export async function expectAccessible(page: Page): Promise<void> {
   if (page.context().browser()!.browserType().name() !== 'chromium') return;
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
     await page.evaluate(() => Promise.all(document.getAnimations() // colors fade; what blinks forever is not waited for
       .filter(animation => animation.effect?.getComputedTiming().endTime !== Infinity).map(animation => animation.finished.catch(() => { }))));
     const { violations } = await new AxeBuilder({ page }).analyze();

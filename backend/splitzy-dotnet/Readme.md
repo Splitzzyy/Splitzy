@@ -51,7 +51,7 @@ cd Splitzy/backend/splitzy-dotnet
    - `Email:*` (SMTP sender) and `Google:ClientId`
    - `Push:*` (optional, push notifications to the Android app through Firebase Cloud Messaging): `Push:Enabled` (default `false`), `Push:ProjectId` (Firebase project id) and `Push:CredentialsFile` (path of the Firebase service account key; a secret, mount it). When enabled, startup fails unless the project id is set and the key file exists.
    - `Google:AndroidClientId` (optional): also accept Google sign-in tokens issued to the Android app
-   - `MW:ApiKey`, `MW:TargetUrl`, `MW:ServiceName` (optional): middleware.io telemetry and log export
+   - `MW:ApiKey`, `MW:TargetUrl`, `MW:ServiceName` (optional): middleware.io telemetry and log export. Before you switch it on, the privacy page (`UI/src/app/splitz/legal/privacy.component.html`) has to name middleware.io: the logs have the user id, IP address, browser and path of each request.
    - `AppVersion:AndroidMinimumVersionCode` (default `0`, off): mandatory Android update. Requests whose `X-Android-Version-Code` is below it get `426` and the app shows its update screen; web and requests without the header are unaffected. Publish the matching release first. An invalid value turns the gate off and logs a warning at startup.
    - Set the frontend URLs under `App`: `FrontendBaseUrl` (used for links in emails) and `AllowedOrigins` (CORS). They can also be set with environment variables, e.g. `App__FrontendBaseUrl=https://splitzy.example.com` and `App__AllowedOrigins__0=https://splitzy.example.com`. Note that arrays merge by index across config files, so an override file should list every origin.
 
@@ -94,9 +94,9 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
 ## Rules worth knowing
 
 - **Email verification**: password signups must verify their email before they can log in (`POST /api/Auth/verify-email` with `{ "token": "..." }`, `POST /api/Auth/resend-verification` with `{ "email": "..." }`). Both still accept the value in the query string (`GET` for `verify-email`) for older app versions; don't use that in new code, it ends up in proxy logs.
-- **Authorization**: group-scoped endpoints (expenses, settle-up, group overview/summary, add members, delete group) return `403` unless the caller is a member of the group. Payer and split users must be group members (`400` otherwise). Only the group's creator can delete it (`403` with a message otherwise); groups older than `groups.created_by_user_id` have no known creator, so any member can. `canDelete` in `GetGroupOverview` tells which applies to the caller.
+- **Authorization**: group-scoped endpoints (expenses, settle-up, group overview/summary, add members, rename or delete group) return `403` unless the caller is a member of the group. Payer and split users must be group members (`400` otherwise). Only the group's creator can rename (`PUT /api/Group/{id}/name`) or delete it (`403` with a message otherwise); groups older than `groups.created_by_user_id` have no known creator, so any member can. `canRename` and `canDelete` in `GetGroupOverview` tell which applies to the caller.
 - **Concurrency**: writes that change a group's balances or members lock that group's row for the duration of the transaction, so parallel requests apply one after another.
-- **Idempotency**: write endpoints (add/update/delete expense, settle-up and taking it back, create group, add members, delete group, reminders) accept an optional `Idempotency-Key` header (max 100 chars, scoped per user, kept 24 hours).
+- **Idempotency**: write endpoints (add/update/delete expense, settle-up and taking it back, create group, add members, rename or delete group, reminders) accept an optional `Idempotency-Key` header (max 100 chars, scoped per user, kept 24 hours).
   - The first request with a key runs; repeats with the same key and payload get the stored response with `Idempotent-Replayed: true` instead of running again.
   - A repeat that arrives while the first is still running waits for it (up to 10 s, then `409`).
   - Reusing a key for a different request returns `422`.
@@ -204,7 +204,7 @@ An expense that includes someone who left can't be changed or deleted until they
 
 ### Activity
 
-- **GET** `/api/Dashboard/recent?limit=10` – newest first, `limit` 1 to 50 (default 10). Payments (`action: "settleup"`) carry `settlementId` and `paidToName`; rows with an expense carry `expenseId`, `category` and `yourShare`.
+- **GET** `/api/Dashboard/recent?limit=10` – newest first, `limit` 1 to 50 (default 10). Payments (`action: "settleup"`) carry `settlementId` and `paidToName`; rows with an expense carry `expenseId`, `category` and `yourShare`. When there are older entries, the last row carries `next`: send it back unchanged as `before` (`?limit=10&before=<next>`) to get them. It is opaque text whose format can change; any other `before` is a `400`. Entries without a time come last.
 
 ### Notifications
 

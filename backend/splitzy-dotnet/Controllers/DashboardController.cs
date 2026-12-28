@@ -151,18 +151,30 @@ namespace splitzy_dotnet.Controllers
 
 
         /// <summary>
-        /// Gets recent activity (expenses, payments and logs) for a specific user, newest first.
+        /// Gets recent activity (expenses, payments and logs) for a specific user, newest first. If there is more, the last
+        /// row has the cursor for it in `next`.
         /// </summary>
         /// <param name="limit">Number of rows, 1 to 50; values out of range are clamped.</param>
+        /// <param name="before">The `next` of an earlier answer: only the rows after that one in the list. 400 for anything else.</param>
         /// <returns>List of recent activities</returns>
         [HttpGet("recent")]
         [ProducesResponseType(typeof(List<RecentActivityDTO>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(string), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(string), StatusCodes.Status500InternalServerError)]
-        public async Task<IActionResult> GetRecentActivity([FromQuery] int? limit = null)
+        public async Task<IActionResult> GetRecentActivity([FromQuery] int? limit = null, [FromQuery] string? before = null)
         {
             int userId = HttpContext.GetCurrentUserId();
             // The newest rows of each kind are enough for the newest rows of all
             var rows = Math.Clamp(limit ?? 10, 1, 50);
+
+            // Not only before != null: that is also the value of "before=", and of two of them only the first one is
+            var older = before != null || Request.Query.ContainsKey("before");
+            var after = Request.Query["before"].Count > 1 ? null : FeedPosition.Parse(before);
+            if (older && after == null)
+                return BadRequest("Invalid cursor");
+            var (time, lastExpense, lastLog, lastPayment) = after is { } place
+                ? (place.Time, place.LastId(FeedPosition.Expense), place.LastId(FeedPosition.Log), place.LastId(FeedPosition.Payment)) : default;
+
             try
             {
                 var groupIds = await _context.GroupMembers
@@ -173,11 +185,15 @@ namespace splitzy_dotnet.Controllers
                 if (groupIds.Count == 0)
                     return Ok(new List<RecentActivityDTO>());
 
+                var me = userId.ToString(CultureInfo.InvariantCulture);
+
                 // Only the columns the feed shows: no tracked entities, no user rows
                 var expenses = await _context.Expenses
                     .Where(e => groupIds.Contains(e.GroupId))
-                    .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.ExpenseId)
-                    .Take(rows)
+                    .Where(e => (!older || (e.CreatedAt ?? DateTime.MinValue) < time
+                        || ((e.CreatedAt ?? DateTime.MinValue) == time && e.ExpenseId <= lastExpense)))
+                    .OrderByDescending(e => e.CreatedAt ?? DateTime.MinValue).ThenByDescending(e => e.ExpenseId)
+                    .Take(rows + 1) // one more of each kind, to know whether there is more
                     .Select(e => new
                     {
                         e.ExpenseId,
@@ -190,11 +206,32 @@ namespace splitzy_dotnet.Controllers
                         GroupName = e.Group.Name,
                         PayerName = e.PaidByUser.Name,
                         UserSplit = e.ExpenseSplits.Where(s => s.UserId == userId).Select(s => (decimal?)s.OwedAmount).FirstOrDefault(),
-                        UserPaid = e.Payers.Where(p => p.UserId == userId).Select(p => (decimal?)p.PaidAmount).FirstOrDefault()
+                        UserPaid = e.Payers.Where(p => p.UserId == userId).Select(p => (decimal?)p.PaidAmount).FirstOrDefault(),
+                        // One, or none when it was never edited. A list, because EF would number the logs of every expense there is to find the first of each.
+                        // Not by group too: the database could read all logs of a large group for every expense, and they are in its group anyway
+                        Added = e.ActivityLogs
+                            .Where(a => a.ActionType == "AddExpense"
+                                && e.ActivityLogs.Any(u => u.ActionType == "UpdateExpense"))
+                            .Select(a => new
+                            {
+                                a.Id,
+                                a.Description,
+                                a.Amount,
+                                Version = SplitzyContext.JsonText(a.Details, "v"),
+                                Category = SplitzyContext.JsonText(a.Details, "category"),
+                                PaidBy = SplitzyContext.JsonText(a.Details, "paidBy"),
+                                Share = SplitzyContext.JsonText(a.Details, "shares", me),
+                                Paid = SplitzyContext.JsonText(a.Details, "payers", me)
+                            })
+                            .ToList()
                     })
                     .ToListAsync();
 
                 var activities = new List<RecentActivityDTO>();
+
+                // Rows that need the name of someone, known by id: filled in below, for all of them at once
+                var naming = new List<(IEnumerable<int> Ids, Action<Dictionary<int, string>> Fill)>();
+                string NameOf(int id, Dictionary<int, string> names) => id == userId ? "You" : names.GetValueOrDefault(id) ?? "Someone";
 
                 foreach (var expense in expenses)
                 {
@@ -222,6 +259,20 @@ namespace splitzy_dotnet.Controllers
                         Category = (int)expense.Category,
                         YourShare = userSplit
                     });
+
+                    if (expense.Added.MinBy(a => a.Id) is not { } added)
+                        continue;
+
+                    var original = activities[^1].Original = new OriginalExpense { Name = added.Description ?? "", Amount = added.Amount };
+                    if (added.Version != ExpenseSnapshot.CurrentVersion || !int.TryParse(added.Category, out var category) || !int.TryParse(added.PaidBy, out var paidBy))
+                        continue;
+
+                    var share = Amount(added.Share);
+                    var lent = Amount(added.Paid) - share;
+                    original.Category = category;
+                    original.YourShare = share;
+                    original.Impact = new ActivityImpact { Type = lent >= 0 ? "get_back" : "owe", Amount = Math.Abs(lent) };
+                    naming.Add(([paidBy], names => original.PaidBy = NameOf(paidBy, names)));
                 }
 
                 // Expenses and payments have rows of their own. Every AddExpense log is written with its ExpenseId, and the
@@ -229,13 +280,23 @@ namespace splitzy_dotnet.Controllers
                 var logs = await _context.ActivityLogs
                     .Where(a => groupIds.Contains(a.GroupId) && a.ActionType != "SettleUp"
                         && !(a.ActionType == "AddExpense" && a.ExpenseId != null))
-                    .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id)
-                    .Take(rows)
+                    .Where(a => (!older || (a.CreatedAt ?? DateTime.MinValue) < time
+                        || ((a.CreatedAt ?? DateTime.MinValue) == time && a.Id <= lastLog)))
+                    .OrderByDescending(a => a.CreatedAt ?? DateTime.MinValue).ThenByDescending(a => a.Id)
+                    .Take(rows + 1)
                     .Select(a => new
                     {
                         a.Id,
                         a.GroupId,
                         a.ExpenseId,
+                        // Any of its deletions opens it, as long as the last thing known about it is a deletion with its values.
+                        // Not by group too, as above
+                        DeletedExpenseId = a.ActionType == "DeleteExpense" && a.ExpenseId == null && a.ExpenseRef != null
+                            && _context.ActivityLogs
+                                .Where(l => l.ExpenseRef == a.ExpenseRef)
+                                .OrderByDescending(l => l.Id)
+                                .Select(l => l.ActionType == "DeleteExpense" ? SplitzyContext.JsonText(l.Details, "v") : null)
+                                .FirstOrDefault() == ExpenseSnapshot.CurrentVersion ? a.ExpenseRef : null,
                         a.UserId,
                         a.ActionType,
                         a.Description,
@@ -243,16 +304,12 @@ namespace splitzy_dotnet.Controllers
                         a.Amount,
                         GroupName = a.Group.Name,
                         UserName = a.User.Name,
+                        Changes = a.ActionType == "UpdateExpense" ? SplitzyContext.JsonText(a.Details, "changes") : null,
+                        Version = a.ActionType == "UpdateExpense" ? SplitzyContext.JsonText(a.Details, "v") : null,
                         Category = (ExpenseCategory?)a.Expense!.Category,
                         UserSplit = a.Expense.ExpenseSplits.Where(s => s.UserId == userId).Select(s => (decimal?)s.OwedAmount).FirstOrDefault()
                     })
                     .ToListAsync();
-
-                var removedIds = logs.Where(l => l.ActionType == "RemoveMember").Select(l => ActivityLog.RemovedUserId(l.Description)).OfType<int>().Distinct().ToList();
-                var removedNames = removedIds.Count == 0 ? [] : await _context.Users
-                    .Where(u => removedIds.Contains(u.UserId))
-                    .Select(u => new { u.UserId, u.Name })
-                    .ToDictionaryAsync(u => u.UserId, u => u.Name);
 
                 foreach (var log in logs)
                 {
@@ -270,17 +327,18 @@ namespace splitzy_dotnet.Controllers
                             "AddExpense" => "added",
                             "UpdateExpense" => "updated",
                             "DeleteExpense" => "deleted",
+                            "RestoreExpense" => "restored",
                             // Shown as: Bob joined "via link" in "Trip"; Ann removed "Bob" in "Trip"
                             "JoinGroup" => "joined",
                             "LeaveGroup" => "left",
                             "RemoveMember" => "removed",
                             // Ann removed "a payment of ₹1,500.00"
                             "UndoSettleUp" => "removed",
+                            "RenameGroup" => "renamed",
                             _ => log.ActionType.ToLower()
                         },
                         ExpenseName = log.ActionType == "UndoSettleUp" ? $"a payment of ₹{(log.Amount ?? 0).ToString("N2", IndianNumbers)}"
-                            : log.ActionType == "RemoveMember" && ActivityLog.RemovedUserId(log.Description) is int removedId
-                            && removedNames.TryGetValue(removedId, out var removedName) ? removedName : log.Description ?? "",
+                            : log.Description ?? "",
                         GroupName = groupName,
                         CreatedAt = log.CreatedAt,
                         Impact = new ActivityImpact
@@ -291,18 +349,35 @@ namespace splitzy_dotnet.Controllers
                         GroupId = log.GroupId,
                         // Null once the expense is deleted (activity_log.expense_id is ON DELETE SET NULL)
                         ExpenseId = log.ExpenseId,
+                        DeletedExpenseId = log.DeletedExpenseId,
                         Category = (int?)log.Category,
                         YourShare = log.ExpenseId == null ? null : log.UserSplit ?? 0,
                         LogId = log.Id,
                         LogType = log.ActionType
                     });
+
+                    var row = activities[^1];
+                    if (log.ActionType == "RemoveMember" && ActivityLog.RemovedUserId(log.Description) is int removedId)
+                        naming.Add(([removedId], names => row.ExpenseName = names.GetValueOrDefault(removedId) ?? row.ExpenseName));
+                    else if (log.Version == ExpenseSnapshot.CurrentVersion && ExpenseSnapshot.ReadChanges(log.Changes) is { } changes)
+                        naming.Add(Summarize(row, changes, userId, NameOf));
                 }
+
+                var userIds = naming.SelectMany(n => n.Ids).Distinct().ToList();
+                var found = userIds.Count == 0 ? [] : await _context.Users
+                    .Where(u => userIds.Contains(u.UserId))
+                    .Select(u => new { u.UserId, u.Name })
+                    .ToDictionaryAsync(u => u.UserId, u => u.Name);
+                foreach (var (_, fill) in naming)
+                    fill(found);
 
                 // From the settlements, not from their SettleUp logs: those don't say who was paid
                 var payments = await _context.Settlements
                     .Where(s => groupIds.Contains(s.GroupId))
-                    .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
-                    .Take(rows)
+                    .Where(s => (!older || (s.CreatedAt ?? DateTime.MinValue) < time
+                        || ((s.CreatedAt ?? DateTime.MinValue) == time && s.Id <= lastPayment)))
+                    .OrderByDescending(s => s.CreatedAt ?? DateTime.MinValue).ThenByDescending(s => s.Id)
+                    .Take(rows + 1)
                     .Select(s => new
                     {
                         s.Id,
@@ -332,17 +407,49 @@ namespace splitzy_dotnet.Controllers
                 }));
 
                 var sortedActivities = activities
-                    .OrderByDescending(a => a.CreatedAt)
+                    .Select(row => (Row: row, Place: FeedPosition.Of(row)))
+                    .OrderByDescending(a => a.Place.Time).ThenBy(a => a.Place.Kind).ThenByDescending(a => a.Place.Id)
                     .Take(rows)
                     .ToList();
+                if (activities.Count > rows)
+                    sortedActivities[^1].Row.Next = sortedActivities[^1].Place.ToString();
 
-                return Ok(sortedActivities);
+                return Ok(sortedActivities.Select(a => a.Row).ToList());
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error occurred while fetching recent activity");
                 return StatusCode(500, "An error occurred while fetching recent activity.");
             }
+        }
+
+        private static decimal Amount(string? json) => decimal.TryParse(json, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount) ? amount : 0;
+
+        /// <summary>Puts what the edit changed on its row, and says whose names are still missing.</summary>
+        private static (IEnumerable<int>, Action<Dictionary<int, string>>) Summarize(
+            RecentActivityDTO row, ExpenseChanges changes, int userId, Func<int, Dictionary<int, string>, string> nameOf)
+        {
+            var people = (changes.Shares ?? []).OrderBy(s => s.Key != userId).ThenBy(s => s.Key).ToList();
+            var added = people.Where(s => s.Value[0] == null).Select(s => s.Key).ToList();
+            var removed = people.Where(s => s.Value[1] == null).Select(s => s.Key).ToList();
+            var (firstAdded, firstRemoved) = (added.Take(ExpenseChangesSummary.Names), removed.Take(ExpenseChangesSummary.Names));
+            var summary = row.Changes = new ExpenseChangesSummary
+            {
+                Name = changes.Name is [var oldName, var newName] ? new(oldName, newName) : null,
+                Amount = changes.Amount is [var oldAmount, var newAmount] ? new(oldAmount, newAmount) : null,
+                Category = changes.Category is [var oldCategory, var newCategory] ? new((int)oldCategory, (int)newCategory) : null,
+                Payers = changes.PaidBy != null || changes.Payers != null,
+                Shares = changes.Shares != null,
+                AddedCount = added.Count,
+                RemovedCount = removed.Count,
+                ExpenseDate = changes.ExpenseDate is [var oldDay, var newDay] ? new(oldDay, newDay) : null,
+                Note = changes.Note
+            };
+            return (firstAdded.Concat(firstRemoved), names =>
+            {
+                summary.Added = [.. firstAdded.Select(id => nameOf(id, names))];
+                summary.Removed = [.. firstRemoved.Select(id => nameOf(id, names))];
+            });
         }
 
         /// <summary>1,23,456.00, whatever cultures the machine has.</summary>

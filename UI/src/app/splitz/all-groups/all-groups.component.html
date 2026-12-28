@@ -20,7 +20,7 @@
       <app-icon name="search" class="pointer-events-none absolute top-[15px] left-4" />
       <input #search type="search" aria-label="Find a group" placeholder="Find a group" autocomplete="off"
         [value]="query()" (input)="query.set(search.value)"
-        class="h-[50px] w-full rounded-full border border-field-edge bg-soft pr-4 pl-[46px] text-ink scheme-light-dark placeholder:text-mute">
+        class="h-[50px] w-full rounded-full border border-field-edge bg-soft pr-4 pl-[46px] text-ink placeholder:text-mute">
     </div>
   </div>
   <p role="status" class="sr-only">{{ found().size ? found().size + (found().size === 1 ? ' group' : ' groups') : 'No group matches' }}</p>

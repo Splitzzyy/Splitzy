@@ -541,6 +541,7 @@ namespace spllitzy_dotnet_tests
                 ["disable link"] = db => Membership(db, cara).DisableInviteLink(group),
                 ["leave"] = db => Membership(db, cara).LeaveGroup(group),
                 ["remove"] = db => Membership(db, cara).RemoveMember(group, bob),
+                ["rename"] = db => Membership(db, cara).RenameGroup(group, new() { GroupName = "Mine" }),
                 ["add expense"] = db => Expenses(db, cara).AddExpense(new CreateExpenseDto
                 {
                     GroupId = group, Name = "Dinner", Amount = 100, PaidByUserId = ann, SplitDetails = Halves(100, ann, bob)

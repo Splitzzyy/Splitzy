@@ -2,7 +2,7 @@
 
 Colors, font and button classes are in `src/styles.css`, the components in `src/app/shared`. Import a component in `imports: [...]`.
 
-**One breakpoint: 1024px.** Below it is the phone layout, from it the desktop layout: `flex-col lg:flex-row`. Dark mode follows the device, and the color names below switch by themselves: no `dark:` and no hex values in new templates.
+**One breakpoint: 1024px.** Below it is the phone layout, from it the desktop layout: `flex-col lg:flex-row`. Dark mode is `data-theme="dark"` on `<html>`, from `ThemeService` (`theme.dark()`: the choice on the profile page, otherwise the device), and the color names below switch by themselves: no `dark:` and no hex values in new templates.
 
 ## Colors, corners, text
 
@@ -130,6 +130,7 @@ A card of at most `maxWidth` from 1024px, full screen below. It is open as long 
 - **Body and footer:** everything goes into the scrolling body, except the element with the attribute `footer`, which stays at the bottom. No such element, no footer. The footer is outside the `<form>`, so its button needs `form="id of the form"`; then Enter works too.
 - **Closing:** Escape, Back on Android, a click next to the card, the close button and `close()` send `(closed)` once. After saving, just set your flag to false; that doesn't send `(closed)`.
 - **`busy`:** while true none of these closes it. The button that was disabled gets the focus back when `busy` ends.
+- **`steady`:** while true, content that loads scrolls instead of making the card taller, so the buttons don't move away from under a click. Example: `expense-details`, while it asks about deleting.
 - **Focus** starts on the element with `autofocus`, otherwise on the close button, and returns to what opened the dialog.
 - **Errors** belong into the dialog, with `role="alert"`. A toast is shown above it, below the title, but it can't be clicked and isn't read out while the dialog is open.
 - **A question:** `small` makes it a box in the middle at every width, without a close button: put `autofocus` on the safe button. It can be shown over another `app-dialog`; Escape closes only the box. While the box is busy, make the dialog behind it busy too, otherwise Escape closes that one. Example: `members-dialog`.

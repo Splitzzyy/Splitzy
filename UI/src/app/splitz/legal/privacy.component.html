@@ -1,0 +1,61 @@
+<app-legal-page heading="Privacy">
+  <p>The Splitzy team runs Splitzy. This page says what the website and the Android app store about you, who can see it, and how to delete it.</p>
+
+  <h2>What we store</h2>
+  <ul>
+    <li><b>Your account:</b> your name, your email address and when you signed up. We store a hash of your password, not the password. If you sign in with Google, we get your name and email address from Google.</li>
+    <li><b>Your groups:</b> their names, their members and what each member owes or gets back.</li>
+    <li><b>Expenses and payments:</b> the name, amount, category, date and note of an expense, who paid, and each person's share. For a payment: who paid whom, how much and when.</li>
+    <li><b>Activity and history:</b> who added, changed, deleted or restored an expense and when, with the old and new values. If a note changes, the history says so but doesn't keep the old text. Activity also shows who joined or left a group.</li>
+    <li><b>Invites by email:</b> if someone adds you to a group and you have no account, we store your email address, and use the part before the @ as your name until you sign up.</li>
+    <li><b>Your sessions:</b> what we need to keep you signed in.</li>
+    <li><b>Android notifications:</b> an ID of the installed app, the address Google gives it for notifications, and which notifications you want.</li>
+  </ul>
+  <p>We use this to run Splitzy: to show who owes whom, keep you signed in, and send emails and notifications. The website has no ads and no analytics.</p>
+  <p>The data is stored on our own server in India.</p>
+
+  <h2>Who can see it</h2>
+  <ul>
+    <li>Members of your groups see your name and email address, and everything in the group: expenses, notes, payments, balances and activity.</li>
+    <li>Someone who is signed in and opens a group's invite link sees the group's name, the first name of the person who created it and the number of members, before they join.</li>
+    <li>The Splitzy team runs the server and the database, and so has access to what is stored there.</li>
+  </ul>
+
+  <h2>Other companies that receive data</h2>
+  <ul>
+    <li><b>Cloudflare:</b> every request to Splitzy passes through its network.</li>
+    <li><b>Google, for signing in:</b> the login and sign-up pages load Google's sign-in button. That happens before you click anything, so Google sees your IP address and browser even if you use your email instead.</li>
+    <li><b>Google, for emails:</b> Google delivers our emails, and so handles your email address and the text of the email.</li>
+    <li><b>Google, for Android notifications:</b> they are sent through Firebase. Their text can have names, the group, the name of an expense and an amount, but never a note.</li>
+    <li><b>GitHub:</b> the Android app looks there for new versions and downloads them from there.</li>
+  </ul>
+  <p>When you scan a receipt in the Android app, the text is recognised on your phone. The app doesn't send the picture to our server.</p>
+
+  <h2>Emails we send</h2>
+  <p>We send emails to confirm your address, to reset your password, when you are added to a group, and when someone reminds you of what you owe them. We also tell you when Splitzy is down for several minutes, and when it is back.</p>
+  <p>An email that can't be delivered stays in a queue on our server, with its address and text.</p>
+
+  <h2>In your browser and on your phone</h2>
+  <ul>
+    <li>A cookie keeps you signed in for up to 30 days after your last visit.</li>
+    <li>The website also stores in your browser: an access token, your user ID, name and email address, the theme you chose, the group you used last, and an invite you opened but haven't used yet.</li>
+    <li>The Android app stores your session on your phone, encrypted, and your settings.</li>
+  </ul>
+
+  <h2>Server logs</h2>
+  <p>For each request, our server logs your user ID if you are signed in, your IP address, your browser or app, and what was requested. Notes aren't logged.</p>
+
+  <h2>Deleting your data</h2>
+  <ul>
+    <li><b>Your account:</b> you can delete it in your <a routerLink="/profile">profile</a> once you have settled up in all your groups. This removes your name, email address, password, sessions and notification settings. Groups that have no other members are deleted.</li>
+    <li><b>What stays:</b> expenses, payments and history in groups with other members, because their balances depend on them. Your name there becomes "Deleted user". We don't search text that people typed, such as the names of expenses and notes, so your name can still be in it.</li>
+    <li><b>A short delay:</b> we keep the answers to recent requests for about a day, so that nothing is saved twice when a connection breaks. In rare cases one of them still has your name and email address for up to about 25 hours after you delete your account.</li>
+    <li><b>Backups:</b> we back up the database every night, on the same server. Deleted data can stay in our backups for up to 16 days.</li>
+    <li><b>An expense:</b> we keep a copy of a deleted expense, with its note, so that the group can restore it.</li>
+    <li><b>A group:</b> deleting a group deletes everything in it, including its history and deleted expenses.</li>
+  </ul>
+
+  <h2>Changes and questions</h2>
+  <p>When this page changes, we change the date at the top. If you have a question, write to <a href="mailto:info.splitzy@gmail.com">info.splitzy@gmail.com</a>.</p>
+  <p>See also our <a routerLink="/terms">terms</a>.</p>
+</app-legal-page>

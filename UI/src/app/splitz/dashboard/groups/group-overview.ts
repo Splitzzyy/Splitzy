@@ -5,7 +5,7 @@ import { ExpenseCategory, MemberBalance } from '../../splitz.model';
 export interface GroupOverview extends MembersOverview {
   createdAt: string; // UTC without Z, like all times here
   membersCount: number;
-  expenses: GroupExpense[]; // newest first, like the settlements
+  expenses: GroupExpense[]; // the newest day first
   settlements: GroupPayment[];
   userSummaries: MemberBalance[];
   debts?: GroupDebt[];
@@ -18,6 +18,8 @@ export interface GroupExpense {
   paidBy: string;
   payerCount?: number;
   createdAt: string;
+  /** The day it counts for, like 2026-12-12: no time, no zone. Read it with expenseDay() */
+  expenseDate?: string | null;
   /** Share minus paid, or paid minus share: one of them is 0 */
   youOwe: number;
   youLent: number;
@@ -43,8 +45,3 @@ export interface GroupDebt {
   toName: string;
   amount: number;
 }
-
-const AHEAD = 5.5 * 60 * 60 * 1000;
-
-/** The date in India, to be read with getUTC...() and toISOString(). Cheap: Intl takes a second for 400 expenses on a slow phone. */
-export const inIndia = (time: number) => new Date(time + AHEAD);
