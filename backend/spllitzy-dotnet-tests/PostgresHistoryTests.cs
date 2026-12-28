@@ -139,14 +139,14 @@ namespace spllitzy_dotnet_tests
             }
             Assert.That(Compact(events[0]), Is.EqualTo(
                 $$"""{"type":"updated","user":{{User(ben, "Ben")}},"name":"Dinner","amount":900.00,"details":{"category":1,"payers":[{{Share(asha, "Asha", "900.00")}}],"shares":[{{Share(asha, "Asha", "450.00")}},{{Share(ben, "Ben", "450.00")}}]}""" +
-                $$""","changes":{"name":null,"amount":null,"category":null,"paidBy":null,"payers":[],"shares":[{{Change(asha, "Asha", "300.00", "450.00")}},{{Change(ben, "Ben", "300.00", "450.00")}},{{Change(chen, "Chen", "300.00", "null")}}]}""" + "}"));
+                $$""","changes":{"name":null,"amount":null,"category":null,"paidBy":null,"payers":[],"shares":[{{Change(asha, "Asha", "300.00", "450.00")}},{{Change(ben, "Ben", "300.00", "450.00")}},{{Change(chen, "Chen", "300.00", "null")}}],"expenseDate":null,"note":null}""" + "}"));
             Assert.That(Compact(events[1]), Is.EqualTo(
                 $$"""{"type":"added","user":{{User(asha, "Asha")}},"name":"Dinner","amount":900.00,"details":{"category":1,"payers":[{{Share(asha, "Asha", "900.00")}}]""" +
                 $$""","shares":[{{Share(chen, "Chen", "300.00")}},{{Share(asha, "Asha", "300.00")}},{{Share(ben, "Ben", "300.00")}}]},"changes":null}"""), "the shares in the order they were saved");
 
             var feed = (await CallAsync(client, chen, HttpMethod.Get, "Dashboard/recent")).Body!.AsArray();
             Assert.That(Compact(feed[0]!["changes"]), Is.EqualTo(
-                """{"name":null,"amount":null,"category":null,"payers":false,"shares":true,"added":[],"addedCount":0,"removed":["You"],"removedCount":1}"""));
+                """{"name":null,"amount":null,"category":null,"payers":false,"shares":true,"added":[],"addedCount":0,"removed":["You"],"removedCount":1,"expenseDate":null,"note":null}"""));
             Assert.That((string?)feed[0]!["original"], Is.Null);
             Assert.That(Compact(feed[1]!["original"]), Is.EqualTo(
                 """{"name":"Dinner","amount":900.00,"category":1,"paidBy":"Asha","yourShare":300.00,"impact":{"type":"owe","amount":300.00}}"""));
@@ -180,7 +180,7 @@ namespace spllitzy_dotnet_tests
 
             var feed = (await CallAsync(client, asha, HttpMethod.Get, "Dashboard/recent")).Body![0]!["changes"]!;
             Assert.That(Compact(feed), Is.EqualTo(
-                """{"name":{"from":"Dinner","to":"Lunch \u003Cb\u003E"},"amount":{"from":900.00,"to":1000.00},"category":{"from":1,"to":2},"payers":true,"shares":true,"added":["Chen"],"addedCount":1,"removed":["You"],"removedCount":1}"""));
+                """{"name":{"from":"Dinner","to":"Lunch \u003Cb\u003E"},"amount":{"from":900.00,"to":1000.00},"category":{"from":1,"to":2},"payers":true,"shares":true,"added":["Chen"],"addedCount":1,"removed":["You"],"removedCount":1,"expenseDate":null,"note":null}"""));
         }
 
         [Test]
@@ -194,10 +194,10 @@ namespace spllitzy_dotnet_tests
 
             Assert.That(Compact(JsonNode.Parse((await DetailsAsync(group))[1]!)!["changes"]), Is.EqualTo("{}"));
             Assert.That(Compact((await HistoryAsync(client, asha, id))["events"]![0]!["changes"]), Is.EqualTo(
-                """{"name":null,"amount":null,"category":null,"paidBy":null,"payers":[],"shares":[]}"""));
+                """{"name":null,"amount":null,"category":null,"paidBy":null,"payers":[],"shares":[],"expenseDate":null,"note":null}"""));
             var row = (await CallAsync(client, asha, HttpMethod.Get, "Dashboard/recent")).Body![0]!;
             Assert.That(((string?)row["action"], Compact(row["changes"])), Is.EqualTo(("updated",
-                """{"name":null,"amount":null,"category":null,"payers":false,"shares":false,"added":[],"addedCount":0,"removed":[],"removedCount":0}""")));
+                """{"name":null,"amount":null,"category":null,"payers":false,"shares":false,"added":[],"addedCount":0,"removed":[],"removedCount":0,"expenseDate":null,"note":null}""")));
         }
 
         [Test]
@@ -294,7 +294,7 @@ namespace spllitzy_dotnet_tests
             {
                 "null", "1", "\"x\"", "[]", "{}", With("v", "2"), With("v", "\"1\""), With("shares", "null"), With("shares", "[1]"), With("shares", "{\"x\":1}"), With("payers", "{\"1\":\"a\"}"),
                 With("order", "7"), With("name", "null"), With("changes", "5"), With("changes", "{\"name\":[]}"), With("changes", "{\"amount\":[1]}"), With("changes", "{\"category\":[1,2,3]}"),
-                With("changes", "{\"paidBy\":[]}"), With("changes", "{\"shares\":{\"1\":null}}"), With("changes", "{\"payers\":{\"1\":[1]}}"), With("changes", "{\"shares\":[]}")
+                With("changes", "{\"paidBy\":[]}"), With("changes", "{\"shares\":{\"1\":null}}"), With("changes", "{\"payers\":{\"1\":[1]}}"), With("changes", "{\"shares\":[]}"), With("changes", "{\"expenseDate\":[null]}"), With("expenseDate", "\"soon\"")
             })
             {
                 await ExecuteAsync(_db, $"UPDATE activity_log SET details = '{bad}' WHERE group_id = {group}");

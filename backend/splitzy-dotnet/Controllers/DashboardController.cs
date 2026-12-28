@@ -420,7 +420,9 @@ namespace splitzy_dotnet.Controllers
                 Payers = changes.PaidBy != null || changes.Payers != null,
                 Shares = changes.Shares != null,
                 AddedCount = added.Count,
-                RemovedCount = removed.Count
+                RemovedCount = removed.Count,
+                ExpenseDate = changes.ExpenseDate is [var oldDay, var newDay] ? new(oldDay, newDay) : null,
+                Note = changes.Note
             };
             return (firstAdded.Concat(firstRemoved), names =>
             {

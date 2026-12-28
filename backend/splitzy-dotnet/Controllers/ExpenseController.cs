@@ -28,9 +28,10 @@ namespace splitzy_dotnet.Controllers
         /// <summary>
         /// What this server supports. The Android app checks <c>multiplePayers</c> before offering several payers and
         /// before sending <c>payments</c>: an older server would ignore the field and record a single payer.
+        /// <c>expenseDateAndNote</c> is the same for <c>expenseDate</c> and <c>note</c> (#286).
         /// </summary>
         [HttpGet("capabilities")]
-        public IActionResult Capabilities() => Ok(new { multiplePayers = true });
+        public IActionResult Capabilities() => Ok(new { multiplePayers = true, expenseDateAndNote = true });
 
         /// <summary>
         /// Add Expense API
@@ -69,7 +70,8 @@ namespace splitzy_dotnet.Controllers
             if (dto.SplitDetails.Any(s => !memberIds.Contains(s.UserId)))
                 return BadRequest("All split users must be group members");
 
-            var detailsError = ValidateDetails(dto.Name, dto.Category);
+            var note = dto.Note?.Trim();
+            var detailsError = ValidateDetails(dto.Name, dto.Category, dto.ExpenseDate, note);
             if (detailsError != null)
                 return BadRequest(detailsError);
 
@@ -94,7 +96,9 @@ namespace splitzy_dotnet.Controllers
                 UpdatedByUserId = callerId,
                 SplitPer = JsonSerializer.Serialize(splits),
                 CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified),
-                Category = dto.Category
+                Category = dto.Category,
+                ExpenseDate = dto.ExpenseDate,
+                Note = string.IsNullOrEmpty(note) ? null : note
             };
 
             _context.Expenses.Add(expense);
@@ -187,7 +191,7 @@ namespace splitzy_dotnet.Controllers
                 Description = expense.Name,
                 ExpenseId = expenseId,
                 ExpenseRef = expenseId,
-                Details = last.ToJson(),
+                Details = last.ToJson(withNote: true),
                 Amount = expense.Amount,
                 CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
             });
@@ -255,7 +259,9 @@ namespace splitzy_dotnet.Controllers
                 UpdatedByUserId = userId,
                 SplitPer = JsonSerializer.Serialize(splits),
                 CreatedAt = state.Date,
-                Category = state.Category
+                Category = state.Category,
+                ExpenseDate = state.ExpenseDate,
+                Note = state.Note
             };
             _context.Expenses.Add(expense);
             // Old expenses can have an amount of 0, and expense_payers takes only more than that
@@ -276,9 +282,10 @@ namespace splitzy_dotnet.Controllers
 
             await _context.SaveChangesAsync();
             // Activity shows an expense and hides its AddExpense log, which it knows by this. Only now: it refers to the expense
-            await _context.ActivityLogs
-                .Where(a => a.GroupId == groupId && a.ExpenseRef == expenseId && a.ExpenseId == null)
-                .ExecuteUpdateAsync(set => set.SetProperty(a => a.ExpenseId, expenseId));
+            // The deletion kept the note until now. Somebody may remove it from the expense, and then it should be gone
+            await _context.Database.ExecuteSqlInterpolatedAsync($@"
+                UPDATE activity_log SET expense_id = {expenseId}, details = details - 'note'
+                WHERE group_id = {groupId} AND expense_ref = {expenseId} AND expense_id IS NULL");
             await tx.CommitAsync();
 
             await _push.NotifyAsync(new PushEvent
@@ -344,7 +351,8 @@ namespace splitzy_dotnet.Controllers
             if (!memberIds.Contains(dto.PaidByUserId) || dto.SplitDetails.Any(s => !memberIds.Contains(s.UserId)))
                 return BadRequest("Payer and all split users must be group members");
 
-            var detailsError = ValidateDetails(dto.Name, dto.Category);
+            var note = dto.Note?.Trim();
+            var detailsError = ValidateDetails(dto.Name, dto.Category, dto.ExpenseDate, note);
             if (detailsError != null)
                 return BadRequest(detailsError);
 
@@ -375,6 +383,9 @@ namespace splitzy_dotnet.Controllers
             expense.PaidByUserId = dto.PaidByUserId;
             expense.SplitPer = JsonSerializer.Serialize(splits);
             expense.Category = dto.Category;
+            expense.ExpenseDate = dto.ExpenseDate ?? expense.ExpenseDate;
+            if (note != null)
+                expense.Note = note.Length == 0 ? null : note;
             expense.UpdatedByUserId = userId;
 
             _context.ExpenseSplits.RemoveRange(expense.ExpenseSplits);
@@ -484,6 +495,8 @@ namespace splitzy_dotnet.Controllers
                 GroupId = expense.GroupId,
                 GroupName = expense.Group.Name,
                 CreatedAt = expense.CreatedAt,
+                ExpenseDate = Expense.DayOf(expense.ExpenseDate, expense.CreatedAt),
+                Note = expense.Note,
                 AddedBy = addedBy
             };
 
@@ -542,6 +555,8 @@ namespace splitzy_dotnet.Controllers
                     GroupId = last.GroupId,
                     GroupName = last.GroupName,
                     CreatedAt = state.Date,
+                    ExpenseDate = Expense.DayOf(state.ExpenseDate, state.Date),
+                    Note = state.Note,
                     AddedBy = addedBy,
                     DeletedAt = last.CreatedAt,
                     DeletedBy = last.By
@@ -624,7 +639,9 @@ namespace splitzy_dotnet.Controllers
                         Category = FromTo(changes.Category),
                         PaidBy = changes.PaidBy is [var from, var to] ? new { From = Person(from), To = Person(to) } : null,
                         Payers = Parts(changes.Payers),
-                        Shares = Parts(changes.Shares)
+                        Shares = Parts(changes.Shares),
+                        ExpenseDate = FromTo(changes.ExpenseDate),
+                        changes.Note
                     }
                 }),
                 More = logs.Count > HistoryPage
@@ -779,10 +796,19 @@ namespace splitzy_dotnet.Controllers
             return error == null ? (requested, null) : ([], error);
         }
 
-        /// <summary>Rejects values the database cannot store (name column is 255 characters).</summary>
-        private static string? ValidateDetails(string? name, ExpenseCategory category) =>
+        private static readonly DateOnly FirstExpenseDate = new(2000, 1, 1);
+
+        /// <summary>
+        /// Rejects values the database cannot store (name column is 255 characters), and dates that are typing mistakes. Today is
+        /// that of UTC+14, where the day starts first, so that nobody is refused their own.
+        /// </summary>
+        private static string? ValidateDetails(string? name, ExpenseCategory category, DateOnly? date, string? note) =>
             name?.Length > 255 ? "Name cannot be longer than 255 characters"
             : !Enum.IsDefined(category) ? "Invalid category"
+            : date < FirstExpenseDate ? "The date cannot be before 2000"
+            : date > DateOnly.FromDateTime(DateTime.UtcNow.AddHours(14)) ? "The date cannot be in the future"
+            : note?.Length > Expense.MaxNoteLength ? $"The note cannot be longer than {Expense.MaxNoteLength} characters"
+            : note?.Contains('\0') == true ? "Invalid note"
             : null;
 
         /// <summary>Balance changes an expense makes: every payer is owed what they paid, every share is owed by its user.</summary>
