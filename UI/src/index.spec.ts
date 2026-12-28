@@ -1,5 +1,17 @@
 // @ts-expect-error: a text, read by the test build only
 import html from './index.html' with { loader: 'text' };
+// @ts-expect-error: a text, read by the test build only
+import manifest from '../public/manifest.webmanifest' with { loader: 'text' };
+// @ts-expect-error: a text, read by the test build only
+import nginx from '../nginx.conf' with { loader: 'text' };
+// @ts-expect-error: a text, read by the test build only
+import logo from '../public/logo.svg' with { loader: 'text' };
+// @ts-expect-error: bytes, read by the test build only
+import icon from '../public/icons/icon-192x192.png' with { loader: 'binary' };
+// @ts-expect-error: bytes, read by the test build only
+import maskable from '../public/icons/maskable-192x192.png' with { loader: 'binary' };
+// @ts-expect-error: bytes, read by the test build only
+import preview from '../public/preview.png' with { loader: 'binary' };
 
 describe('index.html', () => {
   let page: Document;
@@ -29,11 +41,46 @@ describe('index.html', () => {
 
   it('keeps the font, small icons and the manifest', () => {
     const links = [...page.querySelectorAll('link')].map(link => `${link.rel} ${link.getAttribute('href')}`);
-    expect(links).toEqual(jasmine.arrayContaining(['preload /fonts/inter.woff2', 'icon icons/icon-96x96.png', 'apple-touch-icon icons/icon-192x192.png', 'manifest manifest.webmanifest']));
+    expect(links).toEqual(jasmine.arrayContaining(['preload /fonts/inter.woff2', 'icon icons/icon-96x96.png', 'apple-touch-icon icons/maskable-192x192.png', 'manifest manifest.webmanifest']));
   });
 
   it('shows the page without waiting for another site', () => {
     expect([...page.querySelectorAll('link[rel=stylesheet]')].map(link => link.getAttribute('href'))).toEqual([]);
     expect([...page.querySelectorAll('script[src]')].map(script => script.getAttribute('src'))).toEqual([]);
   });
+
+  it('shows our own preview picture for shared links, with the full address filled in by nginx', async () => {
+    const tags = ['meta[property="og:image"]', 'meta[name="twitter:image"]'].map(tag => page.querySelector(tag)!.outerHTML);
+    for (const tag of tags) expect(tag).toContain('content="/preview.png"');
+    expect(html).not.toContain('i.ibb.co');
+    expect(nginx).toContain(`sub_filter 'content="/preview.png"' 'content="\${SITE_URL}/preview.png"';`);
+    const { width, height } = await pixels(preview);
+    const declared = ['width', 'height'].map(side => Number(page.querySelector(`meta[property="og:image:${side}"]`)!.getAttribute('content')));
+    expect([width, height]).toEqual([1200, 630]);
+    expect(declared).toEqual([1200, 630]);
+  });
+
+  it('has round icons, and full squares for places that cut out their own shape', async () => {
+    const icons: { src: string, sizes: string, purpose: string }[] = JSON.parse(manifest).icons;
+    expect(icons.filter(({ purpose }) => purpose === 'any').length).toBe(8);
+    expect(icons.filter(({ purpose }) => purpose === 'maskable').map(({ src }) => src))
+      .toEqual(['icons/maskable-192x192.png', 'icons/maskable-512x512.png']);
+    expect(icons.every(({ src, sizes, purpose }) => ['any', 'maskable'].includes(purpose) && src.includes(sizes))).toBeTrue();
+
+    const green = [8, 127, 70, 255]; // #087F46, the same all over
+    expect(logo).toContain('fill="#087F46"');
+    expect(logo).not.toContain('Gradient');
+    const [round, square] = [await pixels(icon), await pixels(maskable)];
+    expect(round.at(0, 0)[3]).toBe(0);
+    for (const [x, y] of [[96, 8], [96, 184]]) expect(round.at(x, y)).toEqual(green);
+    for (const [x, y] of [[0, 0], [191, 0], [0, 191], [191, 191]]) expect(square.at(x, y)).toEqual(green);
+  });
 });
+
+async function pixels(png: Uint8Array) {
+  const picture = await createImageBitmap(new Blob([new Uint8Array(png)], { type: 'image/png' }));
+  const { width, height } = picture;
+  const canvas = new OffscreenCanvas(width, height).getContext('2d')!;
+  canvas.drawImage(picture, 0, 0);
+  return { width, height, at: (x: number, y: number) => [...canvas.getImageData(x, y, 1, 1).data] };
+}
