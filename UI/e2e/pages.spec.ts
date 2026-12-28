@@ -6,7 +6,9 @@ for (const [path, heading] of [
   ['/setup-password?token=e2e', /password/i],
   ['/verify-email', 'Verify your email'],
   ['/verify-email?token=e2e', 'Verify your email'],
-  ['/join/broken', "Can't open this invite"]
+  ['/join/broken', "Can't open this invite"],
+  ['/terms', 'Terms'],
+  ['/privacy', 'Privacy']
 ] as const) {
   test(`${path} is accessible`, async ({ page }) => {
     await page.goto(path);
@@ -14,6 +16,28 @@ for (const [path, heading] of [
     await expectAccessible(page);
   });
 }
+
+test('the terms and the privacy page open from everywhere, and lead back', async ({ page, person }) => {
+  await page.goto('/register');
+  await page.getByLabel('Name').fill('Anna');
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), page.getByRole('link', { name: 'privacy page' }).click()]);
+  await expect(tab.getByRole('heading', { name: 'Privacy', level: 1 })).toBeVisible();
+  await expect(page.getByLabel('Name')).toHaveValue('Anna');
+  await tab.close();
+
+  await page.goto('/welcome');
+  await page.getByRole('link', { name: 'Terms' }).click();
+  await expect(page.getByRole('heading', { name: 'Terms', level: 1 })).toBeInViewport(); // the link is at the end of its page
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('link', { name: 'Create a free account' }).first()).toBeVisible();
+
+  const { page: signedIn } = await person('Anna');
+  await signedIn.goto('/profile');
+  await signedIn.getByRole('link', { name: 'Privacy' }).click();
+  await expect(signedIn.getByRole('heading', { name: 'Privacy', level: 1 })).toBeInViewport();
+  await signedIn.getByRole('button', { name: 'Back' }).click();
+  await expect(signedIn.getByRole('button', { name: 'Log out' })).toBeVisible();
+});
 
 test('the forms on the profile are accessible', async ({ person, hasTouch }) => {
   const { page } = await person('Anna');

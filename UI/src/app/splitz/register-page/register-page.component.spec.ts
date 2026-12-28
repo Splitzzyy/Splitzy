@@ -88,9 +88,10 @@ describe('RegisterPageComponent', () => {
     expect(page.querySelectorAll('form button[type=submit]').length).toBe(1);
   });
 
-  it('does not lead to pages that do not exist', () => {
+  it('leads to the terms and the privacy page, in a new tab that keeps the form', () => {
     expect(page.querySelector('a[href="#"]')).toBeNull();
-    expect(page.textContent).not.toMatch(/terms|privacy/i);
+    expect([...page.querySelectorAll<HTMLAnchorElement>('a[target=_blank]')].map(a => [a.getAttribute('href'), a.textContent]))
+      .toEqual([['/terms', 'terms'], ['/privacy', 'privacy page']]);
   });
 
   it('goes on to "Check your email", with the address outside the URL', () => {
