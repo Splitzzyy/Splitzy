@@ -40,21 +40,35 @@ describe('ExpenseHistoryComponent', () => {
   const answer = (events: object[], more = false, url = URL) => { http.expectOne(url).flush({ events, more }); fixture.detectChanges(); };
   const events = () => [...page.querySelectorAll('li[data-event]')].map(li => [text(li.querySelector('h4')), ...[...li.querySelectorAll('[data-line]')].map(text)]);
 
-  it('asks for nothing before it is opened, and says whether it is', () => {
-    expect(button('History')!.getAttribute('aria-expanded')).toBe('false');
-    press('History');
+  it('is open and loading from the start, without announcing that', () => {
     expect(button('History')!.getAttribute('aria-expanded')).toBe('true');
     expect(page.querySelector(`#${button('History')!.getAttribute('aria-controls')}`)).not.toBeNull();
-    expect(text(page.querySelector('[role=status]'))).toBe('Loading history');
+    expect(text(page)).toContain('Loading history');
+    expect(page.querySelector('[role=status], [role=alert], [aria-live]')).toBeNull();
+    answer([ADDED]);
+    expect(events().length).toBe(1);
+  });
+
+  it('can be closed, and opened without asking again', () => {
     answer([ADDED]);
     press('History');
+    expect(button('History')!.getAttribute('aria-expanded')).toBe('false');
     expect(events()).toEqual([]);
     press('History');
-    expect(events().length).withContext('without asking again').toBe(1);
+    expect(events().length).toBe(1);
+  });
+
+  it('is open again for another expense, without the events of the one before', () => {
+    answer([ADDED]);
+    press('History');
+    show({ expenseId: 24 });
+    expect(button('History')!.getAttribute('aria-expanded')).toBe('true');
+    expect(events()).toEqual([]);
+    answer([event(8)], false, URL.replace('23', '24'));
+    expect(events().length).toBe(1);
   });
 
   it('shows who added and edited it, with old and new values', () => {
-    press('History');
     answer([event(2, {
       user: BEN, changes: { ...NONE, shares: [{ ...ASHA, from: 300, to: 450 }, { ...BEN, from: 300, to: 450 }, { ...CHEN, from: 300, to: null }] }
     }), ADDED]);
@@ -67,7 +81,6 @@ describe('ExpenseHistoryComponent', () => {
   });
 
   it('shows every other change, as text', () => {
-    press('History');
     answer([event(3, {
       changes: {
         name: { from: 'Dinner', to: '<img src=x>' }, amount: { from: 900, to: 1000 }, category: { from: 1, to: 2 }, paidBy: { from: ASHA, to: BEN },
@@ -80,13 +93,11 @@ describe('ExpenseHistoryComponent', () => {
   });
 
   it('names the main payer only when nothing else about the payers changed', () => {
-    press('History');
     answer([event(3, { changes: { ...NONE, paidBy: { from: ASHA, to: BEN } } })]);
     expect(events()[0].slice(1)).toEqual(['Main payer: you to Ben']);
   });
 
   it('says when nothing changed, when it is not known, and lists several payers', () => {
-    press('History');
     answer([event(5, { changes: NONE }), event(4), event(2, { type: 'added', name: 'Old', amount: 90 }),
       event(1, { type: 'added', details: { category: 77, payers: [{ ...ASHA, amount: 500 }, { ...BEN, amount: 400 }], shares: [{ ...BEN, amount: 900 }] } }), event(0, { type: 'archived', createdAt: null })]);
     expect(events()).toEqual([
@@ -100,7 +111,6 @@ describe('ExpenseHistoryComponent', () => {
   });
 
   it('loads earlier events after the last one, and moves the focus there', async () => {
-    press('History');
     answer([event(9), event(8)], true);
     press('Show earlier');
     expect(button('Show earlier')!.getAttribute('aria-busy')).toBe('true');
@@ -113,10 +123,9 @@ describe('ExpenseHistoryComponent', () => {
   });
 
   it('can be asked again after a failure, also for earlier events', () => {
-    press('History');
     http.expectOne(URL).error(new ProgressEvent('error'));
     fixture.detectChanges();
-    expect(text(page.querySelector('[role=alert]'))).toBe("Couldn't load the history");
+    expect(text(page.querySelector('[role=status]'))).toBe("Couldn't load the history");
     press('Try again');
     answer([event(9)], true);
     press('Show earlier');
@@ -126,12 +135,10 @@ describe('ExpenseHistoryComponent', () => {
     press('Try again');
     answer([ADDED], false, `${URL}?before=9`);
     expect(events().length).toBe(2);
-    expect(page.querySelector('[role=alert]')).toBeNull();
+    expect(page.querySelector('[role=status]')).toBeNull();
   });
 
   it('is loaded again when the expense was, and only while it is open', () => {
-    show({ expenseId: 23 });
-    press('History');
     http.expectOne(URL);
     show({ expenseId: 23, name: 'Edited' });
     answer([event(2), ADDED]); // the first request was given up

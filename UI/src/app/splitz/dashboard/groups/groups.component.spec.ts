@@ -87,6 +87,7 @@ describe('GroupsComponent', () => {
   });
   afterEach(() => {
     http.match(api('/api/Expense/capabilities'));
+    http.match(({ url }) => url.endsWith('/history')); // of every expense shown, has a spec of its own
     http.verify();
     localStorage.clear();
   });

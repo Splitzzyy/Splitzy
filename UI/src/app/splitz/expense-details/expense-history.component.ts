@@ -4,7 +4,7 @@ import { IconComponent } from '../../shared/icon.component';
 import { SplitzService } from '../services/splitz.service';
 import { HistoryRow, historyRow } from './expense-history';
 
-/** What happened to an expense, newest first. Asks the API only once the person opens it. */
+/** What happened to an expense, newest first. Open until the person closes it, and loads by itself. */
 @Component({
   selector: 'app-expense-history',
   imports: [IconComponent],
@@ -28,8 +28,8 @@ import { HistoryRow, historyRow } from './expense-history';
         }
       </ol>
       }
-      @if (failed()) { <p role="alert" class="py-3">Couldn't load the history</p> }
-      @if (loading()) { <p role="status" [class]="rows() ? 'sr-only' : 'py-3 text-mute'">Loading history</p> }
+      @if (failed()) { <p role="status" class="py-3">Couldn't load the history</p> }
+      @if (loading() && !rows()) { <p class="py-3 text-mute">Loading history</p> } <!-- not announced: nobody asked for it -->
       @if (failed() || more()) {
       <button type="button" class="btn btn-outline btn-sm mt-3" [attr.aria-busy]="loading()" (click)="load(last)">{{ failed() ? 'Try again' : 'Show earlier' }}</button>
       }
@@ -46,7 +46,7 @@ export class ExpenseHistoryComponent implements OnChanges {
   private readonly injector = inject(Injector);
   private readonly element: ElementRef<HTMLElement> = inject(ElementRef);
 
-  readonly open = signal(false);
+  readonly open = signal(true);
   readonly rows = signal<HistoryRow[] | null>(null);
   readonly more = signal(false);
   readonly loading = signal(false);
@@ -54,6 +54,7 @@ export class ExpenseHistoryComponent implements OnChanges {
   /** The rows shown go up to this event; undefined: start with the newest */
   last?: number;
   private request?: Subscription;
+  private shownId?: number;
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.request?.unsubscribe());
@@ -63,8 +64,13 @@ export class ExpenseHistoryComponent implements OnChanges {
     this.request?.unsubscribe();
     this.loading.set(false);
     this.last = undefined;
+    if (this.expense.expenseId !== this.shownId) {
+      this.shownId = this.expense.expenseId;
+      this.rows.set(null);
+      this.open.set(true);
+    }
     if (this.open()) return this.load();
-    this.rows.set(null);
+    this.rows.set(null); // loads when it is opened
     this.more.set(false);
     this.failed.set(false);
   }

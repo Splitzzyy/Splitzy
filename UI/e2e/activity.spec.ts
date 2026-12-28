@@ -29,7 +29,6 @@ test('an expense opened from Activity is edited and deleted, and the balances fo
   await form.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Expense saved')).toBeVisible();
   await expect(details).toContainText('₹1,000.50');
-  await details.getByRole('button', { name: 'History' }).click();
   const events = details.locator('app-expense-history').getByRole('listitem');
   await expect(events).toHaveCount(2);
   for (const change of ['You edited this', 'Total: ₹800.00 to ₹1,000.50', 'Your share: ₹400.00 to ₹700.25', "Ben's share: ₹400.00 to ₹300.25"])

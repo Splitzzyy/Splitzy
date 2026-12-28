@@ -48,6 +48,7 @@ describe('ExpenseDetailsComponent', () => {
     fixture.detectChanges();
   });
   afterEach(() => {
+    http.match(({ url }) => url.endsWith('/history')); // of every expense shown, has a spec of its own
     http.verify();
     localStorage.clear();
   });
@@ -81,9 +82,19 @@ describe('ExpenseDetailsComponent', () => {
     await answer();
   };
 
-  it('has a history, which follows a change of the expense while it is open', async () => {
+  it('is not held up by its history, or hidden when that fails', async () => {
     await answer();
-    await click('History');
+    expect(text()).toContain('Your share is ₹965.00');
+    expect(button('Edit expense')).toBeDefined();
+    http.expectOne(`${EXPENSE}/23/history`).error(new ProgressEvent('error'));
+    fixture.detectChanges();
+    expect(text()).toContain("Couldn't load the history");
+    expect(text()).toContain('Your share is ₹965.00');
+    expect(button('Edit expense')).toBeDefined();
+  });
+
+  it('shows its history, also after a change', async () => {
+    await answer();
     const added = { id: 1, type: 'added', user: { userId: 8, userName: 'Kabir' }, createdAt: null, name: 'Dinner', amount: 5, details: null, changes: null };
     http.expectOne(`${EXPENSE}/23/history`).flush({ events: [added], more: false });
     fixture.detectChanges();
