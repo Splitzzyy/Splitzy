@@ -109,6 +109,8 @@ namespace splitzy_dotnet.Controllers
                 ActionType = "AddExpense",
                 Description = dto.Name,
                 ExpenseId = expense.ExpenseId,
+                ExpenseRef = expense.ExpenseId,
+                Details = Snapshot(expense, payments, splits).ToJson(),
                 Amount = expense.Amount,
                 CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
             });
@@ -165,6 +167,14 @@ namespace splitzy_dotnet.Controllers
             if (!await _context.TryApplyBalanceChangesAsync(expense.GroupId, Reversal(expense)))
                 return BadRequest(Helper.BalanceLimitError);
 
+            // Deleting it clears their ExpenseId. The in-memory test provider can't do it
+            if (_context.Database.IsRelational())
+                await _context.ActivityLogs
+                    .Where(a => a.GroupId == expense.GroupId && a.ExpenseId == expenseId && a.ExpenseRef == null)
+                    .ExecuteUpdateAsync(set => set.SetProperty(a => a.ExpenseRef, expenseId));
+            var last = Snapshot(expense);
+            var involved = Reversal(expense).Select(c => c.UserId).ToList();
+
             _context.ExpensePayers.RemoveRange(expense.Payers);
             _context.ExpenseSplits.RemoveRange(expense.ExpenseSplits);
             _context.Expenses.Remove(expense);
@@ -176,6 +186,8 @@ namespace splitzy_dotnet.Controllers
                 ActionType = "DeleteExpense",
                 Description = expense.Name,
                 ExpenseId = expenseId,
+                ExpenseRef = expenseId,
+                Details = last.ToJson(),
                 Amount = expense.Amount,
                 CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
             });
@@ -183,7 +195,105 @@ namespace splitzy_dotnet.Controllers
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
 
+            await _push.NotifyAsync(new PushEvent
+            {
+                Type = PushEventType.ExpenseUpdated,
+                ActorUserId = userId,
+                RecipientUserIds = involved,
+                GroupId = expense.GroupId,
+                DeletedExpenseId = expenseId,
+                ExpenseName = expense.Name,
+                Amount = expense.Amount
+            });
+
             return Ok(new { message = "Expense deleted successfully" });
+        }
+
+        /// <summary>
+        /// Brings a deleted expense back as it was, under its old id (#282). Any member of the group may. Does nothing when it
+        /// is there already.
+        /// </summary>
+        [HttpPost("{expenseId:int}/restore")]
+        [Idempotent]
+        public async Task<IActionResult> RestoreExpense(int expenseId)
+        {
+            var userId = HttpContext.GetCurrentUserId();
+            var (groupId, refusal) = await FindReadableAsync(expenseId, orDeleted: true);
+            if (refusal != null)
+                return refusal;
+
+            using var tx = await _context.Database.BeginTransactionAsync();
+            await _context.LockGroupAsync(groupId!.Value);
+
+            var memberIds = await GetMemberIdsAsync(groupId.Value);
+            if (!memberIds.Contains(userId))
+                return Forbid();
+
+            if (await _context.Expenses.AnyAsync(e => e.ExpenseId == expenseId))
+                return Ok(new { message = "The expense is already there", expenseId, restored = false });
+
+            if (await FindDeletedAsync(groupId.Value, expenseId) is not { } state)
+                return ExpenseNotFound();
+
+            List<SplitDetailDto> splits = [.. state.Order.Select(id => new SplitDetailDto { UserId = id, Amount = state.Shares[id] })];
+            List<SplitDetailDto> payments = [.. state.Payers.Select(p => new SplitDetailDto { UserId = p.Key, Amount = p.Value })];
+            var changes = Changes(payments, splits).ToList();
+
+            if (await _context.FormerMembersErrorAsync("expense", changes.Select(c => c.UserId), memberIds) is { } formerError)
+                return BadRequest(formerError);
+
+            if (!await _context.TryApplyBalanceChangesAsync(groupId.Value, changes))
+                return BadRequest(Helper.BalanceLimitError);
+
+            var expense = new Expense
+            {
+                ExpenseId = expenseId,
+                Name = state.Name,
+                Amount = state.Amount,
+                GroupId = groupId.Value,
+                PaidByUserId = state.PaidBy,
+                UpdatedByUserId = userId,
+                SplitPer = JsonSerializer.Serialize(splits),
+                CreatedAt = state.Date,
+                Category = state.Category
+            };
+            _context.Expenses.Add(expense);
+            // Old expenses can have an amount of 0, and expense_payers takes only more than that
+            AddSplitAndPayerRows(expenseId, splits, payments.Where(p => p.Amount > 0));
+
+            _context.ActivityLogs.Add(new ActivityLog
+            {
+                GroupId = groupId.Value,
+                UserId = userId,
+                ActionType = "RestoreExpense",
+                Description = state.Name,
+                ExpenseId = expenseId,
+                ExpenseRef = expenseId,
+                Details = Snapshot(expense, payments, splits).ToJson(),
+                Amount = state.Amount,
+                CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
+            });
+
+            await _context.SaveChangesAsync();
+            // Activity shows an expense and hides its AddExpense log, which it knows by this. Only now: it refers to the expense
+            await _context.ActivityLogs
+                .Where(a => a.GroupId == groupId && a.ExpenseRef == expenseId && a.ExpenseId == null)
+                .ExecuteUpdateAsync(set => set.SetProperty(a => a.ExpenseId, expenseId));
+            await tx.CommitAsync();
+
+            await _push.NotifyAsync(new PushEvent
+            {
+                Type = PushEventType.ExpenseUpdated,
+                ActorUserId = userId,
+                RecipientUserIds = changes.Select(c => c.UserId).ToList(),
+                GroupId = groupId,
+                ExpenseId = expenseId,
+                Restored = true,
+                ExpenseName = state.Name,
+                Amount = state.Amount
+            });
+
+            return Ok(new { message = "Expense restored", expenseId, restored = true });
         }
 
         /// <summary>
@@ -257,6 +367,9 @@ namespace splitzy_dotnet.Controllers
                 .Concat(payments.Select(p => p.UserId))
                 .ToList();
 
+            var before = Snapshot(expense);
+            await KeepHowItWasAddedAsync(expense, before);
+
             expense.Name = dto.Name;
             expense.Amount = amount;
             expense.PaidByUserId = dto.PaidByUserId;
@@ -275,6 +388,8 @@ namespace splitzy_dotnet.Controllers
                 ActionType = "UpdateExpense",
                 Description = dto.Name,
                 ExpenseId = expense.ExpenseId,
+                ExpenseRef = expense.ExpenseId,
+                Details = Snapshot(expense, payments, splits).After(before).ToJson(),
                 Amount = amount,
                 CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
             });
@@ -308,14 +423,9 @@ namespace splitzy_dotnet.Controllers
         [HttpGet("{expenseId:int}")]
         public async Task<IActionResult> GetExpenseDetails(int expenseId)
         {
-            var notFound = NotFound(new ApiResponse<object> { Success = false, Message = "Expense not found" });
-            var groupId = await _context.Expenses.Where(e => e.ExpenseId == expenseId).Select(e => (int?)e.GroupId).FirstOrDefaultAsync();
-            if (groupId == null)
-                return notFound;
-
-            var callerId = HttpContext.GetCurrentUserId();
-            if (!await _context.GroupMembers.AnyAsync(gm => gm.GroupId == groupId && gm.UserId == callerId))
-                return Forbid();
+            var (_, refusal) = await FindReadableAsync(expenseId);
+            if (refusal != null)
+                return refusal;
 
             var expense = await _context.Expenses
                 .AsNoTracking()
@@ -325,7 +435,7 @@ namespace splitzy_dotnet.Controllers
                 .FirstOrDefaultAsync(e => e.ExpenseId == expenseId);
 
             if (expense == null) // deleted meanwhile
-                return notFound;
+                return ExpenseNotFound();
 
             var userIds = expense.ExpenseSplits
                                 .Select(s => s.UserId)
@@ -384,6 +494,197 @@ namespace splitzy_dotnet.Controllers
                 Data = response
             });
         }
+
+        /// <summary>
+        /// A deleted expense as it was at the end (#282), in the shape of <see cref="GetExpenseDetails"/>, which answers 404
+        /// for it as before. 404 also when that isn't known: deleted before #281.
+        /// </summary>
+        [HttpGet("{expenseId:int}/deleted")]
+        public async Task<IActionResult> GetDeletedExpense(int expenseId)
+        {
+            var callerId = HttpContext.GetCurrentUserId();
+            var last = await _context.ActivityLogs
+                .Where(a => a.ExpenseRef == expenseId && !_context.Expenses.Any(e => e.ExpenseId == expenseId))
+                .OrderByDescending(a => a.Id)
+                .Select(a => new { a.CreatedAt, By = new PaidByDto { UserId = a.UserId, UserName = a.User.Name }, a.GroupId, GroupName = a.Group.Name,
+                    Details = a.ActionType == "DeleteExpense" ? a.Details : null })
+                .FirstOrDefaultAsync();
+
+            if (last == null || !await IsMemberAsync(last.GroupId, callerId) || ExpenseSnapshot.Read(last.Details) is not { } state)
+                return ExpenseNotFound();
+
+            var addedBy = await _context.ActivityLogs
+                .Where(a => a.GroupId == last.GroupId && a.ExpenseRef == expenseId && a.ActionType == "AddExpense")
+                .OrderBy(a => a.Id)
+                .Select(a => new PaidByDto { UserId = a.UserId, UserName = a.User.Name })
+                .FirstOrDefaultAsync();
+
+            var userIds = PeopleIn(state).Append(state.PaidBy).Distinct().ToList();
+            var names = await _context.Users
+                .Where(u => userIds.Contains(u.UserId))
+                .Select(u => new { u.UserId, u.Name })
+                .ToDictionaryAsync(u => u.UserId, u => u.Name);
+            ExpenseSplitDto Part(int id, decimal amount) => new() { UserId = id, UserName = names.GetValueOrDefault(id), Amount = amount };
+
+            return Ok(new
+            {
+                Success = true,
+                Message = "Deleted expense fetched successfully",
+                Data = new DeletedExpenseResponseDto
+                {
+                    ExpenseId = expenseId,
+                    Name = state.Name,
+                    Amount = state.Amount,
+                    Category = state.Category,
+                    PaidBy = new PaidByDto { UserId = state.PaidBy, UserName = names.GetValueOrDefault(state.PaidBy) },
+                    Splits = [.. state.Order.Select(id => Part(id, state.Shares[id]))],
+                    Payments = [.. state.Payers.OrderBy(p => p.Key).Select(p => Part(p.Key, p.Value))],
+                    GroupId = last.GroupId,
+                    GroupName = last.GroupName,
+                    CreatedAt = state.Date,
+                    AddedBy = addedBy,
+                    DeletedAt = last.CreatedAt,
+                    DeletedBy = last.By
+                }
+            });
+        }
+
+        /// <summary>
+        /// The state to restore. Only when the last thing known about the expense is its deletion: one that an older API
+        /// deleted again after a restore has left no values, and the ones before are outdated.
+        /// </summary>
+        private async Task<ExpenseSnapshot?> FindDeletedAsync(int groupId, int expenseId)
+        {
+            var last = await _context.ActivityLogs
+                .Where(a => a.GroupId == groupId && a.ExpenseRef == expenseId)
+                .OrderByDescending(a => a.Id)
+                .Select(a => new { a.ActionType, a.Details })
+                .FirstOrDefaultAsync();
+            return last?.ActionType == "DeleteExpense" ? ExpenseSnapshot.Read(last.Details) : null;
+        }
+
+        private const int HistoryPage = 20;
+
+        /// <summary>
+        /// What happened to an expense (#281), newest first, 20 events at a time. Events from before their values were stored
+        /// have only who, when, name and total: <c>details</c> and <c>changes</c> are null.
+        /// </summary>
+        /// <param name="expenseId">The expense.</param>
+        /// <param name="before">The id of the last event of the page before.</param>
+        [HttpGet("{expenseId:int}/history")]
+        public async Task<IActionResult> GetExpenseHistory(int expenseId, [FromQuery] int? before = null)
+        {
+            var (groupId, refusal) = await FindReadableAsync(expenseId, orDeleted: true);
+            if (refusal != null)
+                return refusal;
+
+            var logs = await _context.ActivityLogs
+                .Where(a => a.GroupId == groupId && (a.ExpenseRef == expenseId || a.ExpenseId == expenseId) && (before == null || a.Id < before))
+                .OrderByDescending(a => a.Id)
+                .Take(HistoryPage + 1)
+                .Select(a => new { a.Id, a.UserId, a.ActionType, a.Description, a.Amount, a.CreatedAt, a.Details })
+                .ToListAsync();
+            var events = logs.Take(HistoryPage).Select(log => (Log: log, Snapshot: ExpenseSnapshot.Read(log.Details))).ToList();
+
+            // Also of people who have left the group
+            var userIds = events.Select(e => e.Log.UserId)
+                .Concat(events.Where(e => e.Snapshot != null).SelectMany(e => PeopleIn(e.Snapshot!)))
+                .Distinct()
+                .ToList();
+            var names = userIds.Count == 0 ? [] : await _context.Users
+                .Where(u => userIds.Contains(u.UserId))
+                .Select(u => new { u.UserId, u.Name })
+                .ToDictionaryAsync(u => u.UserId, u => u.Name);
+
+            PaidByDto Person(int id) => new() { UserId = id, UserName = names.GetValueOrDefault(id) };
+            ExpenseSplitDto Part(int id, decimal amount) => new() { UserId = id, UserName = names.GetValueOrDefault(id), Amount = amount };
+            object[] Parts(Dictionary<int, decimal?[]>? changed) => [.. (changed ?? []).OrderBy(c => c.Key)
+                .Select(c => new { UserId = c.Key, UserName = names.GetValueOrDefault(c.Key), From = c.Value[0], To = c.Value[1] })];
+
+            return Ok(new
+            {
+                Events = events.Select(e => new
+                {
+                    e.Log.Id,
+                    Type = e.Log.ActionType switch { "AddExpense" => "added", "UpdateExpense" => "updated", "DeleteExpense" => "deleted", "RestoreExpense" => "restored", _ => e.Log.ActionType.ToLower() },
+                    User = Person(e.Log.UserId),
+                    e.Log.CreatedAt,
+                    Name = e.Log.Description,
+                    e.Log.Amount,
+                    Details = e.Snapshot is not { } state ? null : new
+                    {
+                        state.Category,
+                        Payers = state.Payers.OrderBy(p => p.Key).Select(p => Part(p.Key, p.Value)),
+                        Shares = state.Order.Select(id => Part(id, state.Shares[id]))
+                    },
+                    Changes = e.Snapshot?.Changes is not { } changes ? null : new
+                    {
+                        Name = FromTo(changes.Name),
+                        Amount = FromTo(changes.Amount),
+                        Category = FromTo(changes.Category),
+                        PaidBy = changes.PaidBy is [var from, var to] ? new { From = Person(from), To = Person(to) } : null,
+                        Payers = Parts(changes.Payers),
+                        Shares = Parts(changes.Shares)
+                    }
+                }),
+                More = logs.Count > HistoryPage
+            });
+        }
+
+        private static object? FromTo<T>(T[]? pair) => pair == null ? null : new { From = pair[0], To = pair[1] };
+
+        private static IEnumerable<int> PeopleIn(ExpenseSnapshot state) =>
+            state.Payers.Keys.Concat(state.Shares.Keys).Concat(state.Changes?.PaidBy ?? [])
+                .Concat(state.Changes?.Payers?.Keys.AsEnumerable() ?? []).Concat(state.Changes?.Shares?.Keys.AsEnumerable() ?? []);
+
+        private static ExpenseSnapshot Snapshot(Expense expense) =>
+            ExpenseSnapshot.Of(expense, PayersOf(expense).Select(p => (p.UserId, p.PaidAmount)), expense.ExpenseSplits.OrderBy(s => s.Id).Select(s => (s.UserId, s.OwedAmount)));
+
+        /// <summary>With new payers and shares that the expense doesn't have yet.</summary>
+        private static ExpenseSnapshot Snapshot(Expense expense, IEnumerable<SplitDetailDto> payments, IEnumerable<SplitDetailDto> splits) =>
+            ExpenseSnapshot.Of(expense, payments.Select(p => (p.UserId, p.Amount)), splits.Select(s => (s.UserId, s.Amount)));
+
+        /// <summary>
+        /// From this day on every edit is known to have left a log. A version from before 2026-01-05 could save an edit without
+        /// one; the oldest deployment on record, of 2026-12-12, already has the fix.
+        /// </summary>
+        private static readonly DateTime EveryEditIsLogged = new(2026, 12, 13);
+
+        /// <summary>
+        /// The first edit of an expense added before #281 also stores how it was added, which is how it is until now. Only when
+        /// that is certain: missing details are fine, wrong ones aren't.
+        /// </summary>
+        private async Task KeepHowItWasAddedAsync(Expense expense, ExpenseSnapshot now)
+        {
+            var added = await _context.ActivityLogs.FirstOrDefaultAsync(a =>
+                a.GroupId == expense.GroupId && a.ExpenseId == expense.ExpenseId && a.ActionType == "AddExpense" && a.Details == null
+                && a.CreatedAt >= EveryEditIsLogged && a.Description == expense.Name && a.Amount == expense.Amount
+                && !_context.ActivityLogs.Any(u => u.ExpenseId == expense.ExpenseId && u.ActionType == "UpdateExpense"));
+            if (added != null)
+                added.Details = now.ToJson();
+        }
+
+        private NotFoundObjectResult ExpenseNotFound() => NotFound(new ApiResponse<object> { Success = false, Message = "Expense not found" });
+
+        /// <summary>
+        /// The expense's group, or why the caller may not see it. With <paramref name="orDeleted"/> also of a deleted one (#282),
+        /// but for outsiders it is as if it had never been there. The group is found by the expense alone: together with the
+        /// caller's groups, the database may read all logs of a large group.
+        /// </summary>
+        private async Task<(int? GroupId, IActionResult? Refusal)> FindReadableAsync(int expenseId, bool orDeleted = false)
+        {
+            var callerId = HttpContext.GetCurrentUserId();
+            var groupId = await _context.Expenses.Where(e => e.ExpenseId == expenseId).Select(e => (int?)e.GroupId).FirstOrDefaultAsync();
+            var deleted = groupId == null && orDeleted;
+            if (deleted)
+                groupId = await _context.ActivityLogs.Where(a => a.ExpenseRef == expenseId).Select(a => (int?)a.GroupId).FirstOrDefaultAsync();
+            if (groupId == null)
+                return (null, ExpenseNotFound());
+
+            return await IsMemberAsync(groupId.Value, callerId) ? (groupId, null) : (null, deleted ? ExpenseNotFound() : Forbid());
+        }
+
+        private Task<bool> IsMemberAsync(int groupId, int userId) => _context.GroupMembers.AnyAsync(gm => gm.GroupId == groupId && gm.UserId == userId);
 
         private void AddSplitAndPayerRows(int expenseId, IEnumerable<SplitDetailDto> splits, IEnumerable<SplitDetailDto> payments)
         {

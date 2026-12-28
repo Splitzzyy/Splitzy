@@ -12,6 +12,7 @@ import { ActivityRowComponent } from './activity-row.component';
 import { ActivityRow, activityRows } from './activity-rows';
 
 const AT_ONCE = 5;
+const isLive = (row: ActivityRow) => !!row.expenseId && !row.deleted;
 
 /**
  * What happened in all groups. The open expense is in the address (?expense=23): from 1280px in a panel next to the
@@ -62,7 +63,7 @@ export class RecentactivityComponent {
   readonly wide = signal(this.media.matches);
 
   private readonly inAddress = signal<number | null>(null);
-  /** The first expense, and the same one for as long as it is in the list */
+  /** The first expense that isn't deleted, and the same one for as long as it is in the list */
   private readonly first = signal<number | null>(null);
   /** With the close button, until another one is opened */
   private readonly closed = signal(false);
@@ -133,15 +134,17 @@ export class RecentactivityComponent {
 
   private setRows(rows: ActivityRow[]): void {
     this.rows.set(rows);
-    if (!rows.some(row => row.expenseId === this.first())) this.first.set(rows.find(row => row.expenseId)?.expenseId ?? null);
+    const live = rows.filter(isLive);
+    if (!live.some(row => row.expenseId === this.first())) this.first.set(live[0]?.expenseId ?? null);
   }
 
-  /** The new list is on its way; until then the row is taken out here. */
+  /** The new list is on its way; until then its rows are taken out here, and its older deletions stay. */
   onDeleted(expenseId: number): void {
     const rows = this.rows() ?? [];
-    const others = rows.filter(row => row.expenseId !== expenseId);
+    const others = rows.filter(row => row.expenseId !== expenseId || row.deletion)
+      .map(row => row.expenseId === expenseId ? { ...row, deleted: true } : row);
     const at = rows.findIndex(row => row.expenseId === expenseId);
-    const next = (others.slice(Math.max(at, 0)).find(row => row.expenseId) ?? others.filter(row => row.expenseId).at(-1))?.expenseId;
+    const next = (others.slice(Math.max(at, 0)).find(isLive) ?? others.filter(isLive).at(-1))?.expenseId;
     const wasOpen = this.open() === expenseId;
     this.setRows(others);
     if (!wasOpen) return;

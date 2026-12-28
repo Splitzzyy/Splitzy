@@ -20,10 +20,19 @@ public partial class Group
     /// <summary>Resetting and disabling the invite link: the same people as deleting.</summary>
     public bool InviteLinkCanBeManagedBy(int userId) => CanBeDeletedBy(userId);
 
+    /// <summary>The same people as deleting.</summary>
+    public bool CanBeRenamedBy(int userId) => CanBeDeletedBy(userId);
+
     /// <summary>Only the creator, so nobody can in a group without a recorded one (its members can still leave).</summary>
     public bool MembersCanBeRemovedBy(int userId) => CreatedByUserId == userId;
 
     public const int MaxMembers = 100;
+
+    /// <summary>What is wrong with a name for a group, or null.</summary>
+    public static string? WhyNotNamed(string name) =>
+        string.IsNullOrWhiteSpace(name) ? "Group name is required"
+        : name.Length > 100 ? "Group name cannot be longer than 100 characters"
+        : null;
 
     public virtual ICollection<ActivityLog> ActivityLogs { get; set; } = new List<ActivityLog>();
 

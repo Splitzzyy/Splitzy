@@ -74,6 +74,20 @@ describe('profile page', () => {
     localStorage.clear();
   });
 
+  it('lets people choose the theme, and keeps it after logging out', async () => {
+    await open();
+    const choices = () => [...page.querySelectorAll('[aria-labelledby=theme-title] button')]
+      .map(b => `${b.textContent!.trim()}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`);
+    expect(choices()).toEqual(['Device*', 'Light', 'Dark']);
+    press('Dark');
+    expect(choices()).toEqual(['Device', 'Light', 'Dark*']);
+    expect(document.documentElement.dataset['theme']).toBe('dark');
+    TestBed.inject(SplitzService).clearLocalSession();
+    expect(localStorage.getItem('theme')).toBe('dark');
+    press('Device');
+    expect(localStorage.getItem('theme')).toBeNull();
+  });
+
   it('stores no name when the profile arrives after logging out', async () => {
     await open(null);
     const request = http.expectOne(`${USER}/me`);

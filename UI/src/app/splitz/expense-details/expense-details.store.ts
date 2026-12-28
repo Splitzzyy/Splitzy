@@ -1,6 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { map, Observable, of, tap } from 'rxjs';
+import { catchError, map, Observable, of, tap, throwError } from 'rxjs';
 import { SplitzService } from '../services/splitz.service';
 import { ExpenseDetails } from '../splitz.model';
 
@@ -17,9 +17,14 @@ export class ExpenseDetailsStore {
     this.splitzService.changed$.pipe(takeUntilDestroyed()).subscribe(() => this.kept.clear());
   }
 
-  get(expenseId: number): Observable<ExpenseDetails> {
+  /** Also a deleted one, if the API has kept it: it has a deletedAt then. `deleted`: it should be one, so ask for that first. */
+  get(expenseId: number, deleted = false): Observable<ExpenseDetails> {
     const kept = this.kept.get(expenseId);
-    return kept ? of(kept) : this.splitzService.onGetExpenseDetails(expenseId).pipe(
+    const live = this.splitzService.onGetExpenseDetails(expenseId);
+    const gone = this.splitzService.getDeletedExpense(expenseId);
+    const [first, second] = deleted ? [gone, live] : [live, gone];
+    return kept ? of(kept) : first.pipe(
+      catchError(error => error?.status === 404 ? second : throwError(() => error)),
       map(response => response.data as ExpenseDetails), tap(details => this.kept.set(expenseId, details)));
   }
 }

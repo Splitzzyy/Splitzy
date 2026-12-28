@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, skip, Subject, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { ActivityItem, AddMembersRequest, Dashboard, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
+import { ActivityItem, AddMembersRequest, Dashboard, ExpenseEvent, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 import { Idempotent } from '../utils/idempotency.util';
 import { pendingInviteToken } from '../utils/pending-invite.util';
@@ -247,6 +247,10 @@ export class SplitzService {
     return this.changing(this.http.post<JoinedGroup>(`${this.GROUP_API}/join`, { token }));
   }
 
+  renameGroup(groupId: number, request: Idempotent<{ groupName: string }>): Observable<any> {
+    return this.changing(this.sendOnce('PUT', `/api/Group/${groupId}/name`, request));
+  }
+
   leaveGroup(groupId: number): Observable<any> {
     return this.changing(this.http.post<any>(`${this.GROUP_API}/${groupId}/leave`, {}));
   }
@@ -331,6 +335,22 @@ export class SplitzService {
   onGetExpenseDetails(expenseId: number) {
     const url = `${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/${expenseId}`;
     return this.http.get<any>(url);
+  }
+
+  /** 404 when the API hasn't kept it, or has it and it isn't deleted. */
+  getDeletedExpense(expenseId: number) {
+    return this.http.get<any>(`${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/${expenseId}/deleted`);
+  }
+
+  /** `restored` is false when it was there already. */
+  restoreExpense(expenseId: number, request: Idempotent<object>): Observable<{ restored: boolean }> {
+    return this.changing(this.sendOnce('POST', `${this.ENDPOINTS.GET_EXPENSE_DETAILS}/${expenseId}/restore`, request));
+  }
+
+  /** 20 events, newest first; `before` is the id of the last one shown. */
+  getExpenseHistory(expenseId: number, before?: number) {
+    const url = `${this.BASE_URL}${this.ENDPOINTS.GET_EXPENSE_DETAILS}/${expenseId}/history`;
+    return this.http.get<{ events: ExpenseEvent[]; more: boolean }>(url, { params: before == null ? {} : { before } });
   }
 
   private multiplePayers$?: Observable<boolean>;

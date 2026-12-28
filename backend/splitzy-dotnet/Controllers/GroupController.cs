@@ -106,7 +106,7 @@ namespace splitzy_dotnet.Controllers
                     {
                         g.GroupId,
                         g.Name,
-                        Members = g.GroupMembers.Select(gm => new { gm.UserId, gm.User.Name }).ToList(),
+                        Members = g.GroupMembers.OrderBy(gm => gm.UserId).Select(gm => new { gm.UserId, gm.User.Name }).ToList(),
                         Expenses = g.Expenses.OrderBy(e => e.ExpenseId).Select(e => new GroupExpenseDTO
                         {
                             PaidBy = e.PaidByUser.Name,
@@ -383,11 +383,8 @@ namespace splitzy_dotnet.Controllers
         {
             var creatorUserId = HttpContext.GetCurrentUserId();
 
-            if (string.IsNullOrWhiteSpace(request.GroupName))
-                return BadRequest("Group name is required");
-
-            if (request.GroupName.Length > 100)
-                return BadRequest("Group name cannot be longer than 100 characters");
+            if (Group.WhyNotNamed(request.GroupName) is { } problem)
+                return BadRequest(problem);
 
             var requestedEmails = NormalizeEmails(request.UserEmails);
 
@@ -500,21 +497,21 @@ namespace splitzy_dotnet.Controllers
                     .Select(gm => gm.UserId)
                     .ToListAsync();
 
-                // User maps
-                var userDetailsMap = await _context.Users
+                // User maps. Sorted by id, like the balances: who gets the extra paisa of an equal split depends on the order
+                var memberUsers = await _context.Users
                     .AsNoTracking()
                     .Where(u => members.Contains(u.UserId))
-                    .ToDictionaryAsync(
-                        u => u.UserId,
-                        u => new { u.Name, u.Email, u.IsRegistered });
+                    .OrderBy(u => u.UserId)
+                    .Select(u => new { u.UserId, u.Name, u.Email, u.IsRegistered })
+                    .ToListAsync();
 
-                var userNameMap = userDetailsMap.ToDictionary(u => u.Key, u => u.Value.Name);
+                var userNameMap = memberUsers.ToDictionary(u => u.UserId, u => u.Name);
 
                 // Balances
-                var balances = await _context.GroupBalances
+                var balances = new SortedDictionary<int, decimal>(await _context.GroupBalances
                     .AsNoTracking()
                     .Where(b => b.GroupId == groupId)
-                    .ToDictionaryAsync(b => b.UserId, b => b.NetBalance);
+                    .ToDictionaryAsync(b => b.UserId, b => b.NetBalance));
 
                 // Ensure all members exist
                 foreach (var memberId in members)
@@ -596,7 +593,7 @@ namespace splitzy_dotnet.Controllers
                 });
 
                 // Who pays whom to settle the group. Sorted like the dashboard, so equal amounts are paired the same way
-                var debts = ExpenseSimplifier.Simplify(new SortedDictionary<int, decimal>(balances)).Select(d => new
+                var debts = ExpenseSimplifier.Simplify(balances).Select(d => new
                 {
                     FromUserId = d.FromUser,
                     FromName = userNameMap[d.FromUser],
@@ -627,6 +624,7 @@ namespace splitzy_dotnet.Controllers
                     group.Name,
                     group.CreatedAt,
                     CanDelete = group.CanBeDeletedBy(userId),
+                    CanRename = group.CanBeRenamedBy(userId),
                     CanRemoveMembers = group.MembersCanBeRemovedBy(userId),
                     GroupBalance = Math.Round(groupBalance, 2),
                     MembersCount = members.Count,
@@ -638,12 +636,12 @@ namespace splitzy_dotnet.Controllers
                         YouOwe = Math.Round(youOwe, 2),
                         YouAreOwed = Math.Round(youAreOwed, 2)
                     },
-                    Members = userDetailsMap.Select(m => new
+                    Members = memberUsers.Select(m => new
                     {
-                        MemberId = m.Key,
-                        MemberName = m.Value.Name,
-                        MemberEmail = m.Value.Email,
-                        m.Value.IsRegistered
+                        MemberId = m.UserId,
+                        MemberName = m.Name,
+                        MemberEmail = m.Email,
+                        m.IsRegistered
                     }),
                     UserSummaries = userSummaries,
                     Debts = debts

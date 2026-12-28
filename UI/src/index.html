@@ -16,11 +16,12 @@
   <link rel="canonical" href="/">
 
   <!-- Open Graph / Facebook / WhatsApp Meta Tags -->
+  <!-- /preview.png: nginx puts the address of the site in front (nginx.conf), because apps that show a link run no scripts -->
   <meta property="og:type" content="website">
   <meta property="og:url" content="/">
   <meta property="og:title" content="Splitzy: Expense Manager">
   <meta property="og:description" content="Simplify group expenses with Splitzy. Track shared bills, split costs fairly, and settle debts effortlessly. Perfect for roommates, trips, and friends.">
-  <meta property="og:image" content="https://i.ibb.co/BHpRJWdn/Chat-GPT-Image-Dec-26-2025-01-49-14-PM.png">
+  <meta property="og:image" content="/preview.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:site_name" content="Splitzy">
@@ -31,10 +32,23 @@
   <meta name="twitter:url" content="/">
   <meta name="twitter:title" content="Splitzy: Expense Manager">
   <meta name="twitter:description" content="Simplify group expenses with Splitzy. Track shared bills, split costs fairly, and settle debts effortlessly. Perfect for roommates, trips, and friends.">
-  <meta name="twitter:image" content="https://i.ibb.co/BHpRJWdn/Chat-GPT-Image-Dec-26-2025-01-49-14-PM.png">
+  <meta name="twitter:image" content="/preview.png">
 
   <!-- Additional SEO Meta Tags -->
-  <meta name="theme-color" content="#007A55">
+  <!-- data-theme: the build puts only rules that match something in here into the page itself, and the dark colors must be among them -->
+  <meta name="theme-color" content="#007A55" data-theme="dark">
+  <!-- The same as shared/theme.service.ts, before the first paint -->
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('theme'); } catch (error) { } // blocked by the browser
+      var dark = saved === 'dark' || saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches;
+      var root = document.documentElement;
+      root.setAttribute('data-theme', dark ? 'dark' : 'light');
+      root.style.colorScheme = dark ? 'dark' : 'light';
+      if (dark) document.querySelector('meta[name="theme-color"]').setAttribute('content', '#0B1415');
+    })();
+  </script>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Splitzy">
@@ -44,7 +58,7 @@
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="icons/icon-96x96.png">
-  <link rel="apple-touch-icon" href="icons/icon-192x192.png">
+  <link rel="apple-touch-icon" href="icons/maskable-192x192.png">
 
   <!-- External Resources -->
   <link rel="preload" href="/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>

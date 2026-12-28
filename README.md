@@ -23,7 +23,7 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 - **🔐 Secure Authentication**: Safe and secure user authentication
 - **📤 Export to Excel**: Download group expenses to CSV/Excel for offline records
 - **🔔 Smart Reminders**: Send gentle notifications to remind friends about pending settlements
-- **📧 Notifications**: Email reminders for pending expenses and settlements, and push notifications on Android for new or changed expenses, settle-ups, being added to a group and reminders (each kind and each group can be muted)
+- **📧 Notifications**: Email reminders for pending expenses and settlements, and push notifications on Android for new, changed, deleted or restored expenses, settle-ups, being added to a group and reminders (each kind and each group can be muted)
 
 ## Technology Stack
 
@@ -47,6 +47,7 @@ Design notes (outage alerts, balance repair, recent activity): [`Arch/`](Arch/RE
 - Entity Framework Core for data persistence (migrations applied at startup)
 - Startup balance repair (`Helper.RepairSplitRemainders`): fixes legacy split rounding so every group's balances net to zero; idempotent, so it is a no-op once repaired (#200)
 - Recent activity entries carry `groupId` and `expenseId`, so clients can open the item (#203)
+- Expense history: `activity_log.details` holds the state after every add, edit and delete, by user id only (`GET /api/Expense/{id}/history`). To go back to an older release, roll back the code and leave the two columns: it ignores them, while the migration's `Down` deletes the history for good (#281). It is also the only copy of deleted expenses, which `POST /api/Expense/{id}/restore` brings back (#282): never prune the table without keeping the latest `DeleteExpense` log of each
 - RabbitMQ queues for email and push notifications (push is sent through Firebase Cloud Messaging)
 - JWT-based authentication with refresh token support
 - Comprehensive logging and error handling

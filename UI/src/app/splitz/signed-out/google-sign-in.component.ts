@@ -1,5 +1,6 @@
-import { AfterViewInit, Component, DestroyRef, ElementRef, Injectable, NgZone, ViewChild, inject, signal } from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, ElementRef, Injectable, NgZone, ViewChild, effect, inject, signal, untracked } from '@angular/core';
 import { environment } from '../../../environments/environment';
+import { ThemeService } from '../../shared/theme.service';
 import { SplitzService } from '../services/splitz.service';
 
 /** Google's script, loaded once and only when a page with the button is opened. After a failure the next page tries again. */
@@ -38,7 +39,8 @@ export class GoogleScript {
     } @else {
     <div class="relative flex h-[50px] items-center justify-center">
       @if (state() === 'loading') { <div aria-hidden="true" class="absolute inset-0 rounded-full border border-edge bg-card motion-safe:animate-pulse"></div> }
-      <div #button class="relative w-full"></div>
+      <!-- scheme-light: the button is an iframe, which browsers put on white when its color-scheme is not that of what holds it -->
+      <div #button class="relative w-full scheme-light"></div>
     </div>
     <div class="flex items-center gap-3 text-sm text-mute before:flex-1 before:border-t before:border-line after:flex-1 after:border-t after:border-line">or</div>
     }`
@@ -51,28 +53,44 @@ export class GoogleSignInComponent implements AfterViewInit {
   private readonly splitzService = inject(SplitzService);
   private readonly zone = inject(NgZone);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly theme = inject(ThemeService);
+
+  constructor() {
+    // Drawn again in the other colors when the theme changes
+    effect(() => {
+      this.theme.dark();
+      if (untracked(this.state) === 'ready') this.script.load().then(google => {
+        if (!this.destroyRef.destroyed) this.draw(google);
+      });
+    });
+  }
 
   ngAfterViewInit(): void {
     this.script.load().then(google => {
       if (this.destroyRef.destroyed) return;
-      const button = this.button.nativeElement;
       google.initialize({
         client_id: environment.googleClientId,
         // Google calls it outside the Angular zone
         callback: (response: any) => this.zone.run(() => this.splitzService.handleGoogleSignIn(response)),
         auto_prompt: false
       });
-      google.renderButton(button, {
-        theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'filled_black' : 'outline',
-        size: 'large',
-        shape: 'pill',
-        text: 'continue_with',
-        width: Math.min(button.clientWidth, 400) // the most Google allows
-      });
+      this.draw(google);
       this.state.set('ready');
     }).catch(error => {
       console.error(error);
       this.state.set('failed');
+    });
+  }
+
+  private draw(google: any): void {
+    const button = this.button.nativeElement;
+    button.replaceChildren();
+    google.renderButton(button, {
+      theme: this.theme.dark() ? 'filled_black' : 'outline',
+      size: 'large',
+      shape: 'pill',
+      text: 'continue_with',
+      width: Math.min(button.clientWidth, 400) // the most Google allows
     });
   }
 }

@@ -106,6 +106,7 @@ describe('RecentactivityComponent', () => {
   });
 
   afterEach(() => {
+    http.match(({ url }) => url.endsWith('/history')); // of every expense shown, has a spec of its own
     http.verify();
     localStorage.clear();
   });
@@ -118,6 +119,25 @@ describe('RecentactivityComponent', () => {
       expect(rows()).toEqual(['Electricity bill Riya paid, Flat 302 Your share ₹880.50', 'Kabir paid you Flat 302 ₹1,500.00',
         'Groceries Riya paid, Flat 302 Your share ₹1,300.00', 'Fuel You paid, Flat 302 You lent ₹855.00']);
       expect(page.querySelectorAll('app-activity-row button').length).withContext('payments open nothing').toBe(3);
+    });
+
+    it('shows both names of a renamed group in full, as text', async () => {
+      const [before, after] = ['<b>a</b>'.padEnd(100, 'a'), 'b'.repeat(100)];
+      await open();
+      await feed([row({ action: 'renamed', logType: 'RenameGroup', expenseName: `"${before}" to "${after}"`, groupName: after }), BILL]);
+      expect(rows()[0]).toBe(`Riya renamed "${before}" to "${after}" ${after}`);
+      page.style.width = '320px';
+      const [line] = [...page.querySelectorAll<HTMLElement>('app-activity-row .font-semibold')];
+      expect(line.scrollHeight).withContext('cut off').toBeLessThanOrEqual(line.clientHeight);
+      page.style.width = '';
+    });
+
+    it('shows what an edit changed, and the row of the expense as it was added', async () => {
+      const changes = { name: null, amount: { from: 900, to: 1000 }, category: null, payers: false, shares: true, added: [], addedCount: 0, removed: ['<b>Chen</b>'], removedCount: 1 };
+      const original = { name: 'Dinner', amount: 900, category: 1, paidBy: 'Riya', yourShare: 300, impact: { type: 'owe', amount: 300 } };
+      await open();
+      await feed([row({ actor: 'Ben', action: 'updated', expenseId: 23, changes }), row({ expenseId: 23, yourShare: 500, original })]);
+      expect(rows()).toEqual(['Ben edited "Dinner" ₹900.00 to ₹1,000.00. Removed <b>Chen</b> Flat 302', 'Dinner Riya paid, Flat 302 Your share ₹300.00']);
     });
 
     it('filters expenses and payments', async () => {
@@ -383,9 +403,56 @@ describe('RecentactivityComponent', () => {
       expect(address()).toBe('/recent-activity?expense=21');
       expect(document.activeElement).toBe(rowOf(21));
       await answer(21, 'Fuel');
-      await feed([row({ action: 'deleted', actor: 'You', expenseName: 'Groceries' }), BILL, PAYMENT, FUEL]);
+      await feed([row({ action: 'deleted', actor: 'You', expenseName: 'Groceries', deletedExpenseId: 22 }), BILL, PAYMENT, FUEL]);
       expect(text(panel())).toContain('Fuel');
       expect(rows()[0]).toContain('You deleted "Groceries"');
+    });
+
+    it('opens a deleted expense only when it is chosen', async () => {
+      const gone = row({ action: 'deleted', expenseName: 'Groceries', deletedExpenseId: 22, logId: 1 });
+      await open('/recent-activity', true);
+      await feed([gone, BILL]);
+      await answer(23, 'Electricity bill');
+      await click('Delete');
+      await click('Delete expense');
+      http.expectOne(deleteUrl(23)).flush({});
+      await refresh();
+      await feed([row({ action: 'deleted', expenseName: 'Electricity bill', deletedExpenseId: 23, logId: 2 }), gone]);
+      expect(panel()).toBeNull();
+
+      await pick(22);
+      const deleted = () => http.expectOne(expenseUrl(22) + '/deleted').flush(details(22, 'Groceries', { deletedAt: '2026-12-23T08:00:00', deletedBy: { userId: 8, userName: 'Riya' } }));
+      deleted(); // without asking for the live one first
+      await refresh();
+      expect(address()).toBe('/recent-activity?expense=22');
+      expect(text(panel())).toContain('Deleted by Riya, Today');
+
+      TestBed.inject(SplitzService).onDeleteGroup(9).subscribe(); // something else changes
+      http.expectOne(({ method }) => method === 'DELETE').flush({});
+      http.expectOne(RECENT);
+      deleted();
+      await refresh();
+      await click('Restore expense');
+      http.expectOne(expenseUrl(22) + '/restore').flush({ restored: true });
+      await answer(22, 'Groceries'); // it is known to be back, whatever the row says
+      expect(text(panel())).not.toContain('Deleted by');
+      http.expectOne(RECENT);
+    });
+
+    it('keeps the rows of older deletions when a restored expense is deleted again', async () => {
+      const again = { expenseName: 'Groceries', expenseId: 22 };
+      await open('/recent-activity', true);
+      await feed([row({ ...again, action: 'restored', logId: 3 }), row({ ...again, action: 'deleted', logId: 2 }), row({ ...again, logId: 1 }), FUEL]);
+      await answer(22, 'Groceries');
+      await click('Delete');
+      await click('Delete expense');
+      http.expectOne(deleteUrl(22)).flush({});
+      await refresh();
+      expect(rows().map(shown => /deleted|restored|Fuel/.exec(shown)?.[0])).toEqual(['deleted', 'Fuel']);
+      expect(address()).toBe('/recent-activity');
+      expect(document.activeElement).withContext('the next one is not the deleted one').toBe(rowOf(21));
+      await answer(21, 'Fuel');
+      http.expectOne(RECENT);
     });
 
     it('shows the one before after deleting the last, and nothing after the only one', async () => {

@@ -34,6 +34,42 @@ test('someone new joins by invite link in a second browser session', async ({ pe
   await expect(anna.page.getByRole('dialog', { name: 'Ladakh' }).getByRole('listitem').filter({ hasText: email })).toContainText('Cara');
 });
 
+test('a renamed group has its new name everywhere, as text', async ({ person }) => {
+  const [anna, ben] = await Promise.all([person('Anna'), person('Ben')]);
+  const { page } = anna;
+  const name = 'Goa <b>2027</b> <img src=x>';
+  await createGroup(page, 'Goa', [ben.email]);
+  await save(page, await newExpense(page, 'Dinner', '100'));
+  const members = await openMembers(page, 'Goa');
+  await members.getByRole('button', { name: 'Rename group' }).click();
+  const form = page.getByRole('dialog', { name: 'Rename group' });
+  await expect(form.getByLabel('Group name')).toHaveValue('Goa');
+  await form.getByLabel('Group name').fill(name);
+  await expectAccessible(page);
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Group renamed')).toBeVisible();
+
+  // At once, without loading the page again
+  await expect(page.getByRole('dialog', { name })).toBeVisible();
+  await page.getByRole('dialog', { name }).getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+  await page.getByRole('listitem').getByRole('button', { name: /Dinner/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Expense', exact: true })).toContainText(name);
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { history.pushState(null, '', '/all-groups'); dispatchEvent(new PopStateEvent('popstate')); });
+  await expect(page.getByRole('main').getByRole('link', { name })).toBeVisible();
+  await expect(page.getByText('Goa', { exact: true })).toHaveCount(0);
+
+  await page.goto('/recent-activity');
+  await expect(page.getByText(`You renamed "Goa" to "${name}"`)).toBeVisible();
+  await page.goto('/dashboard');
+  await expect(page.getByText(name).filter({ visible: true }).first()).toBeVisible(); // in the sidebar on a wide screen
+
+  await openGroup(ben.page, name);
+  await expect((await openMembers(ben.page, name)).getByRole('button', { name: 'Leave group' })).toBeVisible();
+  await expect(ben.page.getByRole('button', { name: 'Rename group' })).toHaveCount(0);
+});
+
 test('remove, leave and delete are refused with open balances and work after settling', async ({ person }) => {
   const [anna, ben, cara] = await Promise.all([person('Anna'), person('Ben'), person('Cara')]);
   await createGroup(anna.page, 'Kerala', [ben.email, cara.email]);

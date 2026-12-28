@@ -2,7 +2,7 @@
 
 Colors, font and button classes are in `src/styles.css`, the components in `src/app/shared`. Import a component in `imports: [...]`.
 
-**One breakpoint: 1024px.** Below it is the phone layout, from it the desktop layout: `flex-col lg:flex-row`. Dark mode follows the device, and the color names below switch by themselves: no `dark:` and no hex values in new templates.
+**One breakpoint: 1024px.** Below it is the phone layout, from it the desktop layout: `flex-col lg:flex-row`. Dark mode is `data-theme="dark"` on `<html>`, from `ThemeService` (`theme.dark()`: the choice on the profile page, otherwise the device), and the color names below switch by themselves: no `dark:` and no hex values in new templates.
 
 ## Colors, corners, text
 

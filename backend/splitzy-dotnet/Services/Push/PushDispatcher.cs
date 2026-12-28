@@ -54,6 +54,8 @@ namespace splitzy_dotnet.Services.Push
                     data["groupId"] = group.ToString(CultureInfo.InvariantCulture);
                 if (pushEvent.ExpenseId is int expense)
                     data["expenseId"] = expense.ToString(CultureInfo.InvariantCulture);
+                if (pushEvent.DeletedExpenseId is int deleted)
+                    data["deletedExpenseId"] = deleted.ToString(CultureInfo.InvariantCulture);
 
                 PushResult result;
                 try
@@ -150,7 +152,8 @@ namespace splitzy_dotnet.Services.Push
             var (title, body) = pushEvent.Type switch
             {
                 PushEventType.ExpenseAdded => (group, $"{actor} added {pushEvent.ExpenseName} · {amount}"),
-                PushEventType.ExpenseUpdated => (group, $"{actor} updated {pushEvent.ExpenseName} · {amount}"),
+                PushEventType.ExpenseUpdated => (group,
+                    $"{actor} {(pushEvent.DeletedExpenseId != null ? "deleted" : pushEvent.Restored ? "restored" : "updated")} {pushEvent.ExpenseName} · {amount}"),
                 PushEventType.SettledUp => (group, $"{Name(pushEvent.PaidByUserId)} paid {Name(pushEvent.PaidToUserId)} {amount}"),
                 PushEventType.AddedToGroup => (group, $"{actor} added you to {group}"),
                 PushEventType.Reminder => ("Payment reminder", $"{actor} reminded you that you owe them {amount}"),

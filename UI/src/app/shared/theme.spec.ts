@@ -7,11 +7,10 @@ describe('color tokens', () => {
     on-avatar: avatar-0 avatar-1 avatar-2 avatar-3 avatar-4`;
 
   const rules = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]);
-  const root = (list: CSSRule[]) => list.filter(rule => rule instanceof CSSStyleRule && rule.selectorText === ':root'
-    && rule.style.getPropertyValue('--ink')) as CSSStyleRule[];
-  const [light] = root(rules);
-  const [dark] = root(rules.filter(rule => rule instanceof CSSMediaRule && rule.conditionText.includes('dark'))
-    .flatMap(rule => [...(rule as CSSMediaRule).cssRules]));
+  const colors = (selector: string) => rules.find(rule => rule instanceof CSSStyleRule && rule.selectorText === selector
+    && rule.style.getPropertyValue('--ink')) as CSSStyleRule;
+  const light = colors(':root');
+  const dark = colors(':root[data-theme="dark"]');
 
   function luminance(color: string): number {
     const canvas = document.createElement('canvas').getContext('2d')!;

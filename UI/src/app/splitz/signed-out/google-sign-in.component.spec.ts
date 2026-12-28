@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { environment } from '../../../environments/environment';
 import { until } from '../../testing/http-testing';
+import { ThemeService } from '../../shared/theme.service';
 import { SplitzService } from '../services/splitz.service';
 import { GoogleScript, GoogleSignInComponent } from './google-sign-in.component';
 
@@ -59,6 +60,31 @@ describe('GoogleSignInComponent', () => {
     expect(localStorage.getItem('userId')).toBe('7');
     expect(localStorage.getItem('userEmail')).toBe('ann@example.com');
     expect(navigate).toHaveBeenCalledOnceWith('/dashboard', { replaceUrl: true });
+  });
+
+  it('has the colors of the chosen theme, also when it changes', async () => {
+    const theme = TestBed.inject(ThemeService);
+    theme.choose('dark');
+    const page = open();
+    await until(() => page.componentInstance.state() === 'ready');
+    expect(gsi().options.theme).toBe('filled_black');
+    theme.choose('light');
+    page.detectChanges();
+    await until(() => gsi().options.theme === 'outline');
+    expect(page.nativeElement.textContent.match(/Continue with Google/g).length).toBe(1);
+    expect(gsi().calls.length).withContext('initialized once').toBe(1);
+  });
+
+  it('draws nothing when the page is left right after the theme changed', async () => {
+    const theme = TestBed.inject(ThemeService);
+    theme.choose('dark');
+    const page = open();
+    await until(() => page.componentInstance.state() === 'ready');
+    theme.choose('light');
+    page.detectChanges();
+    page.destroy();
+    await new Promise(resolve => setTimeout(resolve));
+    expect(gsi().options.theme).toBe('filled_black');
   });
 
   it('says so when Google sends no answer', async () => {

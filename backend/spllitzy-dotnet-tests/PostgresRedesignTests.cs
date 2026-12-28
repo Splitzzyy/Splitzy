@@ -107,7 +107,7 @@ namespace spllitzy_dotnet_tests
             using var client = Client(factory);
 
             var overview = await GetAsync(client, ann, $"/api/Group/GetGroupOverview/{group}");
-            Assert.That(Without(overview, "category", "yourShare", "debts"), Is.EqualTo(
+            Assert.That(Without(overview, "category", "yourShare", "debts", "canRename"), Is.EqualTo(
                 $$"""{"groupId":{{group}},"name":"Goa trip","createdAt":"2026-01-01T10:00:00","canDelete":true,"canRemoveMembers":false,"groupBalance":96.66,"membersCount":3""" +
                 $$""","expenses":[{"expenseId":{{taxi}},"name":"Taxi","amount":90.00,"paidBy":"Bob","payerCount":2,"createdAt":"2026-01-03T09:15:30.25","youOwe":0,"youLent":40.00}""" +
                 $$""",{"expenseId":{{dinner}},"name":"Dinner","amount":100.00,"paidBy":"Ann","payerCount":1,"createdAt":"2026-01-02T20:30:00","youOwe":0,"youLent":66.66}]""" +
@@ -128,6 +128,136 @@ namespace spllitzy_dotnet_tests
                 $$"""{"success":true,"message":"Expense details fetched successfully","data":{"expenseId":{{taxi}},"name":"Taxi","amount":90.00,"category":8,"paidBy":{"userId":{{bob}},"userName":"Bob"}""" +
                 $$""","splits":[{"userId":{{bob}},"userName":"Bob","amount":45.00},{"userId":{{cara}},"userName":"Cara","amount":45.00}]""" +
                 $$$""","payments":[{"userId":{{{ann}}},"userName":"Ann","amount":40.00},{"userId":{{{bob}}},"userName":"Bob","amount":50.00}]}}"""));
+        }
+
+        /// <summary>#280: who gets the extra paisa of an equal split depends on the order, so it must not change by itself.</summary>
+        [Test]
+        public async Task PeopleOfAGroup_AreSortedById_HoweverTheirRowsAreStored()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            var (cid, dev) = ((await AddUsersAsync(1))[0], (await AddUsersAsync(1))[0]);
+            // Joined in another order; Cid has no balance row; Ann's rows are written again, which moves them to the end
+            await ExecuteAsync(_db, $@"
+                INSERT INTO group_members (group_id, user_id) VALUES ({group}, {dev}), ({group}, {cid});
+                INSERT INTO group_balances (group_id, user_id, net_balance) VALUES ({group}, {dev}, 0);
+                UPDATE users SET name = 'Ann' WHERE user_id = {ann};
+                UPDATE group_balances SET net_balance = 0 WHERE group_id = {group} AND user_id = {ann};
+                UPDATE group_members SET user_id = user_id WHERE group_id = {group} AND user_id = {ann}");
+            int[] sorted = [ann, bob, cid, dev];
+            Assert.That(sorted, Is.Ordered);
+
+            var commands = new List<string>();
+            await using var db = NewContext(commands);
+            var overview = JsonSerializer.SerializeToElement(((OkObjectResult)await Groups(db, ann).GetGroupOverview(group)).Value);
+            int[] Ids(string list, string id) => [.. overview.GetProperty(list).EnumerateArray().Select(p => p.GetProperty(id).GetInt32())];
+            Assert.That(Ids("Members", "MemberId"), Is.EqualTo(sorted));
+            Assert.That(Ids("UserSummaries", "UserId"), Is.EqualTo(sorted));
+            Assert.That(commands, Has.Count.EqualTo(7), "as before: group, membership, members, users, balances, expenses, settlements");
+
+            var names = await db.Users.Where(u => sorted.Contains(u.UserId)).OrderBy(u => u.UserId).Select(u => u.Name).ToListAsync();
+            var summary = (GroupDTO.GroupSummaryDTO)((OkObjectResult)(await Groups(db, ann).GetGroupSummary(group)).Result!).Value!;
+            Assert.That(summary.Usernames, Is.EqualTo(names));
+        }
+
+        /// <summary>#284, through the real API.</summary>
+        [Test]
+        public async Task RenameGroup_OnlyForThoseWhoMayDeleteIt_WithTheRulesForNewNames()
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            var cara = (await AddUsersAsync(1))[0];
+            await using var db = NewContext();
+            Task SetCreatorAsync(int? creator) => db.Groups.Where(g => g.GroupId == group).ExecuteUpdateAsync(g => g.SetProperty(x => x.CreatedByUserId, creator));
+            await SetCreatorAsync(ann);
+            await using var factory = Api();
+            using var client = Client(factory);
+
+            async Task<(int Status, string Body, bool Replayed)> Rename(int? caller, object body, int? id = null, string? key = null)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/Group/{id ?? group}/name") { Content = JsonContent.Create(body) };
+                if (caller is int user)
+                    request.Headers.Authorization = new("Bearer", AccessToken(user, DateTime.UtcNow));
+                if (key != null)
+                    request.Headers.Add("Idempotency-Key", key);
+                using var response = await client.SendAsync(request);
+                return ((int)response.StatusCode, await response.Content.ReadAsStringAsync(), response.Headers.Contains("Idempotent-Replayed"));
+            }
+            Task<string> NameAsync() => db.Groups.Where(g => g.GroupId == group).Select(g => g.Name).SingleAsync();
+            Task<List<string?>> LogsAsync() => db.ActivityLogs.Where(a => a.GroupId == group).OrderBy(a => a.Id).Select(a => a.Description).ToListAsync();
+
+            // Who
+            Assert.That((await Rename(null, new { groupName = "X" })).Status, Is.EqualTo(401));
+            var outsider = await Rename(cara, new { groupName = "X" });
+            Assert.That(outsider.Status, Is.EqualTo(403));
+            Assert.That(await Rename(cara, new { groupName = "X" }, id: int.MaxValue), Is.EqualTo(outsider), "the same for a group that doesn't exist");
+            var member = await Rename(bob, new { groupName = "X" });
+            Assert.That((member.Status, member.Body.Contains("Only the person who created this group can rename it.")), Is.EqualTo((403, true)));
+
+            // The name, with CreateGroup's messages
+            foreach (var (name, message) in new[] { ("", "Group name is required"), ("   ", "Group name is required"), (new string('x', 101), "Group name cannot be longer than 100 characters") })
+            {
+                var refused = await Rename(ann, new { groupName = name });
+                Assert.That((refused.Status, refused.Body.Contains(message)), Is.EqualTo((400, true)), refused.Body);
+                var create = (BadRequestObjectResult)await Groups(db, ann).CreateGroup(new GroupDTO.CreateGroupRequest { GroupName = name });
+                Assert.That(create.Value, Is.EqualTo(message));
+            }
+            Assert.That((await Rename(ann, new { })).Status, Is.EqualTo(400));
+
+            // The same name, also with spaces around it
+            Assert.That((await Rename(ann, new { groupName = "Trip" })).Status, Is.EqualTo(200));
+            Assert.That((await Rename(ann, new { groupName = " Trip " })).Status, Is.EqualTo(200));
+            Assert.That((await NameAsync(), (await LogsAsync()).Count), Is.EqualTo(("Trip", 0)));
+
+            // A repeat with the same key does nothing more
+            const string html = "<img src=x> \"Goa\"";
+            var first = await Rename(ann, new { groupName = $" {html} " }, key: "rename");
+            var again = await Rename(ann, new { groupName = $" {html} " }, key: "rename");
+            Assert.That((first.Status, first.Replayed, again.Status, again.Replayed), Is.EqualTo((200, false, 200, true)));
+            Assert.That(await NameAsync(), Is.EqualTo(html));
+
+            // Two names of 100 characters, and a group without a recorded creator
+            await SetCreatorAsync(null);
+            var (longName, other) = (new string('a', 100), new string('b', 100));
+            Assert.That((await Rename(bob, new { groupName = longName })).Status, Is.EqualTo(200));
+            Assert.That((await Rename(bob, new { groupName = other })).Status, Is.EqualTo(200));
+            Assert.That(await LogsAsync(), Is.EqualTo(new[] { $"\"Trip\" to \"{html}\"", $"\"{html}\" to \"{longName}\"", $"\"{longName}\" to \"{other}\"" }));
+
+            var feed = JsonNode.Parse(await GetAsync(client, ann, "/api/Dashboard/recent"))!.AsArray()[0]!;
+            Assert.That(((string?)feed["actor"], (string?)feed["action"], (string?)feed["expenseName"], (string?)feed["groupName"], (string?)feed["logType"], (int?)feed["expenseId"]),
+                Is.EqualTo(("Bob", "renamed", $"\"{longName}\" to \"{other}\"", other, "RenameGroup", (int?)null)));
+            Assert.That((string?)feed["impact"]!["type"], Is.EqualTo("info"));
+        }
+
+        [Test]
+        public async Task RenamingAtOnce_LogsEveryNameThatWasReplaced()
+        {
+            var (group, ann, _) = await SeedGroupAsync();
+
+            var results = await AtOnce(8, (db, i) => Membership(db, ann).RenameGroup(group, new() { GroupName = $"G{i}" }));
+
+            Assert.That(results.Select(Status), Is.All.EqualTo(200));
+            await using var db = NewContext();
+            var logs = await db.ActivityLogs.Where(a => a.GroupId == group).OrderBy(a => a.Id).Select(a => a.Description!).ToListAsync();
+            var name = "\"Trip\"";
+            foreach (var log in logs)
+            {
+                Assert.That(log, Does.StartWith(name + " to "));
+                name = log[(name.Length + " to ".Length)..];
+            }
+            Assert.That((logs.Count, name), Is.EqualTo((8, $"\"{await db.Groups.Where(g => g.GroupId == group).Select(g => g.Name).SingleAsync()}\"")));
+        }
+
+        [TestCase("creator", true)]
+        [TestCase("someone else", false)]
+        [TestCase("nobody", true)]
+        public async Task GroupOverview_TellsWhoCanRename(string createdBy, bool expected)
+        {
+            var (group, ann, bob) = await SeedGroupAsync();
+            await using var db = NewContext();
+            int? creator = createdBy == "creator" ? ann : createdBy == "nobody" ? null : bob;
+            await db.Groups.Where(g => g.GroupId == group).ExecuteUpdateAsync(g => g.SetProperty(x => x.CreatedByUserId, creator));
+
+            var overview = JsonSerializer.SerializeToElement(((OkObjectResult)await Groups(db, ann).GetGroupOverview(group)).Value);
+            Assert.That(overview.TryGetProperty("CanRename", out var can) ? can.GetBoolean() : (bool?)null, Is.EqualTo(expected));
         }
 
         /// <summary>The expected text is what beta answered before #258, when payments came from their log rows.</summary>
@@ -181,7 +311,7 @@ namespace spllitzy_dotnet_tests
                 $$"""{"actor":"{{actor}}","action":"{{action}}","expenseName":"{{name}}","groupName":"Goa trip","createdAt":"2026""" +
                 $$"""-02-01T10:{{minute:00}}:00","impact":{"type":"{{impact}}","amount":{{amount}}},"groupId":{{group}},"expenseId":{{expense?.ToString() ?? "null"}}}""";
             var feed = await GetAsync(client, ann, "/api/Dashboard/recent");
-            Assert.That(Without(feed, "category", "yourShare", "settlementId", "paidToName", "logId", "logType").Replace("},{", "},\n{"), Is.EqualTo("[" + string.Join(",\n",
+            Assert.That(Without(feed, "category", "yourShare", "settlementId", "paidToName", "logId", "logType", "original", "changes", "deletedExpenseId").Replace("},{", "},\n{"), Is.EqualTo("[" + string.Join(",\n",
                 Row("Bob", "left", "the group", 9, "info", "0", null),
                 Row("You", "removed", "Cara", 8, "info", "0", null),
                 Row("Bob", "joined", "via link", 7, "info", "0", null),

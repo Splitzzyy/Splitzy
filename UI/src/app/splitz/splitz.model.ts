@@ -64,6 +64,37 @@ export interface ExpenseDetails {
   groupName?: string;
   createdAt?: string | null; // UTC without Z
   addedBy?: { userId: number; userName: string | null } | null; // null: unknown
+  /** Only from GET /api/Expense/{id}/deleted: how it was at the end */
+  deletedAt?: string | null;
+  deletedBy?: { userId: number; userName: string | null };
+}
+/** What an edit changed. */
+export interface Change<T> {
+  from: T;
+  to: T;
+}
+type Who = Pick<ExpensePart, 'userId' | 'userName'>;
+/** Someone's old and new amount; null when they weren't part of it. */
+export type PartChange = Who & Change<number | null>;
+/** One of `events` of GET /api/Expense/{id}/history (#281). */
+export interface ExpenseEvent {
+  id: number;
+  type: string; // "added", "updated", "deleted" or "restored"
+  user: Who;
+  createdAt: string | null; // UTC without Z
+  name: string;
+  amount: number | null;
+  /** The expense after it. null: older than the stored history */
+  details: { category: ExpenseCategory; payers: ExpensePart[]; shares: ExpensePart[] } | null;
+  /** Of an edit; null like details. Empty when it was saved without a change */
+  changes: {
+    name: Change<string> | null;
+    amount: Change<number> | null;
+    category: Change<ExpenseCategory> | null;
+    paidBy: Change<Who> | null;
+    payers: PartChange[];
+    shares: PartChange[];
+  } | null;
 }
 /** One row of GET /api/Dashboard/recent. An older API leaves out everything with a question mark. */
 export interface ActivityItem {
@@ -75,12 +106,35 @@ export interface ActivityItem {
   impact: { type: 'get_back' | 'owe' | 'info'; amount: number };
   groupId?: number | null;
   expenseId?: number | null;
+  /** Of the row of a deletion, when the expense can still be opened: expenseId is null then */
+  deletedExpenseId?: number | null;
   category?: ExpenseCategory | null;
   yourShare?: number | null;
   settlementId?: number | null;
   paidToName?: string | null; // "You" or a name
   logId?: number | null; // of rows that are neither an expense nor a payment
   logType?: string | null; // tells apart what `action` calls the same
+  /** Of the "added" row of an expense edited since: what it was then. Only name and amount for older ones */
+  original?: {
+    name: string;
+    amount: number | null;
+    category: ExpenseCategory | null;
+    paidBy: string | null; // "You" or a name
+    yourShare: number | null;
+    impact: ActivityItem['impact'] | null;
+  } | null;
+  /** Of an "updated" row; null: not known */
+  changes?: {
+    name: Change<string> | null;
+    amount: Change<number> | null;
+    category: Change<ExpenseCategory> | null;
+    payers: boolean;
+    shares: boolean;
+    added: string[]; // the first three, "You" or names
+    addedCount: number;
+    removed: string[];
+    removedCount: number;
+  } | null;
 }
 
 export interface SettleUpRequest {

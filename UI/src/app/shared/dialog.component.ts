@@ -14,7 +14,7 @@ let count = 0;
   template: `
     <dialog #dialog [attr.aria-labelledby]="titleId" [attr.closedby]="busy ? 'none' : 'any'" [style.--dialog-width]="maxWidth"
       (cancel)="onCancel($event)" (close)="closed.emit()"
-      class="flex-col overflow-hidden p-0 text-[15px] text-ink scheme-light-dark backdrop:bg-scrim open:flex"
+      class="flex-col overflow-hidden p-0 text-[15px] text-ink backdrop:bg-scrim open:flex"
       [class]="small ? 'm-auto h-fit max-h-[calc(100dvh-32px)] w-[calc(100%-32px)] max-w-[420px] rounded-[28px] bg-card'
         : 'm-0 h-dvh max-h-none w-full max-w-none bg-bg lg:m-auto lg:h-fit lg:max-h-[calc(100dvh-40px)] lg:w-[calc(100%-40px)] lg:max-w-(--dialog-width) lg:rounded-dialog'">
       <header class="flex flex-none gap-2" [class]="small ? 'px-6 pt-6' : 'px-5 pt-[max(16px,env(safe-area-inset-top))]'">
