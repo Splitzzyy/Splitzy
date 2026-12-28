@@ -359,21 +359,32 @@ describe('RecentactivityComponent', () => {
       expect(ids()).toEqual(range(1001, 100));
     });
 
-    it('are loaded again up to 10 pages; the rest can be asked for, and an open expense stays open', async () => {
-      await openPages(11, '/recent-activity?expense=455');
-      await answer(455, 'Expense 455');
+    it('are loaded again up to 4 pages; the rest can be asked for, and an open expense stays open', async () => {
+      await openPages(5, '/recent-activity?expense=755');
+      await answer(755, 'Expense 755');
       change();
       await send(http.expectOne(RECENT), batch(1000, 'd1'));
-      await answer(455, 'Expense 455');
-      for (let i = 1; i < 10; i++) await send(older(`d${i}`), batch(1000 - 50 * i, `d${i + 1}`));
-      await drawn(500);
-      expect(ids()).toEqual(range(1000, 500));
-      expect(text(dialog())).toContain('Expense 455');
+      await answer(755, 'Expense 755');
+      for (let i = 1; i < 4; i++) await send(older(`d${i}`), batch(1000 - 50 * i, `d${i + 1}`));
+      await drawn(200);
+      expect(ids()).toEqual(range(1000, 200));
+      expect(text(dialog())).toContain('Expense 755');
       await click('Show older');
-      await send(older('d10'), batch(500));
-      await drawn(550);
-      expect(ids()).toEqual(range(1000, 550));
-    }, 20_000);
+      await send(older('d4'), batch(800));
+      await drawn(250);
+      expect(ids()).toEqual(range(1000, 250));
+    });
+
+    it('an expense and the log of a deleted one with the same id and time are two entries', async () => {
+      await open();
+      await feed([{ ...GROCERIES, expenseId: 42, next: 'c1' }]);
+      await click('Show older');
+      await send(older('c1'), [{ ...GROCERIES, expenseId: null, logId: 42, expenseName: 'Fuel', impact: { type: 'info', amount: 855 } }]);
+      expect(problem()).toBe('');
+      expect(rows().length).toBe(2);
+      expect(rows()[0]).toContain('Groceries');
+      expect(rows()[1]).toContain('Riya added "Fuel"');
+    });
 
     it('a filter without a row says how far it looked, and keeps the button', async () => {
       await openPages(1);

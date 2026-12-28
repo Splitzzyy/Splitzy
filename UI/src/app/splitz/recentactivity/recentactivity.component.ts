@@ -14,8 +14,8 @@ import { ActivityRow, activityRows, rowKey } from './activity-rows';
 
 const AT_ONCE = 5;
 const PAGE = 50;
-/** So many are loaded again after a change: the API allows 60 requests a minute */
-const MOST_PAGES = 10;
+/** So many are loaded again after a change: the API allows 60 requests a minute, for everything the person does */
+const MOST_PAGES = 4;
 const isLive = (row: ActivityRow) => !!row.expenseId && !row.deleted;
 
 /**
