@@ -90,7 +90,7 @@ feature/fix branch ──PR──▶ beta ──PR (promotion)──▶ main ─
 - A refresh token works once. Using an old copy ends all sessions of the account
 - Email verification for accounts with a password
 - Rate limits on every API endpoint, strict ones on login and password reset
-- Every change to an expense is recorded: who, when, and the old and new values
+- Every change to an expense is recorded: who, when, and the old and new values (of a note only that it changed)
 
 Details: [Accounts and sessions](Arch/accounts-and-sessions.md). What is stored about people: the [privacy page](https://splitzy.aarshiv.in/privacy).
 

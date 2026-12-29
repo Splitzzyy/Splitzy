@@ -34,6 +34,7 @@ What a developer should know before writing code here: which technology, which c
 | `403` | Signed in, but not allowed, such as not in the group |
 | `404` | Not there |
 | `409` | Clashes with the current state, or a repeat of a request that is still running |
+| `422` | An `Idempotency-Key` was used again for a different request |
 | `426` | The Android app is too old |
 | `429` | Too many requests. Only for the rate limits: the Android app then stops all its requests for a minute, so a rule like "one reminder a day" answers `400` |
 
@@ -55,6 +56,8 @@ Error bodies aren't uniform: some endpoints answer with text, others with `{ "me
 | `GET /api/Expense/{id}/history` | Cursor: the id of the last event goes back as `before`; `more` says whether there are older ones | 20 |
 | `GET /api/Group/GetGroupOverview/{id}` | Optional `limit` and `offset`, for its expenses and payments | everything without them, else at most 200 |
 | `GET /api/User/GetAllUsers` | Optional `limit` and `offset` | everything without them, else at most 200 |
+
+The dashboard and the list of groups always answer everything.
 
 - **Use a cursor for a new list.** With an offset, a new entry at the top shifts the rest, so a row shows up twice; and the database still reads everything it skips. How the feed's cursor works: [Recent activity](recent-activity.md#older-entries-288).
 - **Sort by something unique at the end**, such as the id. Otherwise rows with the same time can change places between pages.

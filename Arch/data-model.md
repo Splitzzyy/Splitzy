@@ -72,7 +72,7 @@ erDiagram
   users {
     int user_id PK
     varchar email UK "lowercase"
-    text password_hash "null: placeholder"
+    text password_hash "or a marker: no password"
     bool is_registered
     bool is_email_verified
     timestamp sessions_revoked_at
