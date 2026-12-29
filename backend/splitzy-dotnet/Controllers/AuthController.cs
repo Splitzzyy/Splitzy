@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.Tokens;
+using Npgsql;
 using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
@@ -321,6 +322,16 @@ namespace splitzy_dotnet.Controllers
                     Success = true,
                     Message = "Signup successful",
                     Data = new { Id = user.UserId }
+                });
+            }
+            // Another sign-up with this email was saved after the check above
+            catch (DbUpdateException ex) when (ex.InnerException is PostgresException { ConstraintName: "users_email_key" })
+            {
+                await transaction.RollbackAsync();
+                return BadRequest(new ApiResponse<string>
+                {
+                    Success = false,
+                    Message = "Email already exists"
                 });
             }
             catch (Exception ex)

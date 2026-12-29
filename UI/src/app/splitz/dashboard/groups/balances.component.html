@@ -1,7 +1,7 @@
 @if (settled()) {
 <p class="py-3.5 text-mute">Nobody owes anything in this group.</p>
 } @else if (overview().debts) {
-<p class="mb-2.5 text-mute lg:hidden">The fewest payments that settle everyone.</p>
+<p class="mb-2.5 text-mute lg:hidden">These payments settle everyone.</p>
 <ul class="flex flex-col gap-3">
   @for (line of lines(); track line.debt.fromUserId + ' ' + line.debt.toUserId) {
   @let debt = line.debt;

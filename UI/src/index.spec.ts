@@ -12,6 +12,7 @@ import icon from '../public/icons/icon-192x192.png' with { loader: 'binary' };
 import maskable from '../public/icons/maskable-192x192.png' with { loader: 'binary' };
 // @ts-expect-error: bytes, read by the test build only
 import preview from '../public/preview.png' with { loader: 'binary' };
+import { environment } from './environments/environment';
 
 describe('index.html', () => {
   let page: Document;
@@ -69,6 +70,23 @@ describe('index.html', () => {
     expect([...page.querySelectorAll('script[src]')].map(script => script.getAttribute('src'))).toEqual([]);
   });
 
+  it('lets the browser run only the scripts of the page', async () => {
+    const policy: string = nginx.match(/add_header Content-Security-Policy "([^"]+)" always;/)?.[1] ?? '';
+    const allowed = policy.match(/script-src ([^;]+)/)?.[1].split(' ') ?? [];
+    // What the build adds to load the styles later, and the scripts in the page. A changed script needs its new hash in nginx.conf
+    const inPage = [...page.scripts].filter(script => !script.src && !script.type).map(script => script.text);
+    const hashes = await Promise.all(["this.media='all'", ...inPage].map(sha256));
+    expect(inPage.length).toBe(2);
+    expect(allowed).toEqual(jasmine.arrayWithExactContents(["'self'", "'unsafe-hashes'", ...hashes, 'https://accounts.google.com/gsi/client']));
+    expect(policy).toContain("default-src 'self'");
+    expect(policy).toContain("img-src 'self' data:"); // the logo on Google's button
+    expect(nginx).toContain('add_header Strict-Transport-Security "max-age=31536000" always;');
+  });
+
+  it('uses the API of the address it is opened at, so a developer never works on the live site', () => {
+    expect(environment.apiBaseUrl).toBe('');
+  });
+
   it('shows our own preview picture for shared links, with the full address filled in by nginx', async () => {
     const tags = ['meta[property="og:image"]', 'meta[name="twitter:image"]'].map(tag => page.querySelector(tag)!.outerHTML);
     for (const tag of tags) expect(tag).toContain('content="/preview.png"');
@@ -96,6 +114,12 @@ describe('index.html', () => {
     for (const [x, y] of [[0, 0], [191, 0], [0, 191], [191, 191]]) expect(square.at(x, y)).toEqual(green);
   });
 });
+
+/** As browsers do it: with the line ends of a parsed page */
+async function sha256(script: string) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script.replace(/\r\n/g, '\n')));
+  return `'sha256-${btoa(String.fromCharCode(...new Uint8Array(hash)))}'`;
+}
 
 async function pixels(png: Uint8Array) {
   const picture = await createImageBitmap(new Blob([new Uint8Array(png)], { type: 'image/png' }));

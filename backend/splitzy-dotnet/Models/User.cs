@@ -18,8 +18,8 @@ public partial class User
     public bool IsRegistered { get; set; } = true;
 
     /// <summary>
-    /// When every session of the user was last ended (password reset, refresh token reuse). Access tokens issued
-    /// before it stay valid until they expire, but can no longer register a phone for push notifications.
+    /// When every session of the user was last ended (password change or reset, refresh token reuse, account deletion).
+    /// Access tokens issued before it are refused, within a minute on every replica: see SessionRevocation.
     /// </summary>
     public DateTime? SessionsRevokedAt { get; set; }
 

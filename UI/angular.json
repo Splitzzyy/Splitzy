@@ -86,7 +86,8 @@
           },
           "options": {
             "poll": 2000,
-            "liveReload": true
+            "liveReload": true,
+            "proxyConfig": "proxy.conf.json"
           },
           "defaultConfiguration": "development"
         },

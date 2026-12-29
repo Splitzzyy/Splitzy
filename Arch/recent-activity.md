@@ -1,4 +1,4 @@
-# Recent activity ids (#203, FEED-2)
+# Recent activity (#203, #281, #288, FEED-2)
 
 `GET /api/Dashboard/recent` builds the feed from three sources in the user's groups and merges them, newest first:
 - expenses (shown as "added")
@@ -12,8 +12,26 @@ It reads one row more of each than the page has (`limit`, 1 to 50), to know whet
 Each `RecentActivityDTO` now carries nullable `groupId` and `expenseId`, so clients can open the group or expense from the feed. The fields are additive, and older clients ignore them.
 
 `expenseId` is null for:
-- **settle-ups**, which have no expense
+- **settle-ups**, which have no expense. They have `settlementId` instead.
 - **every log row of a deleted expense**: `activity_log.expense_id` has `ON DELETE SET NULL`, so deleting an expense clears the id on its log rows. The feed then shows the history; only the "deleted" row can still open the expense, with `deletedExpenseId`.
+
+Restoring an expense sets the id on those rows again, see [Expenses and balances](expenses-and-balances.md#history-delete-and-restore-281-282).
+
+## Edited expenses (#281)
+
+- The "added" row shows the expense as it is **now**, because installed apps rely on that. Once it was edited, `original` has what it was like when it was added.
+- An "updated" row has a short summary in `changes`: old and new name, total, category and day, whether payers or shares changed, and the first three people added or removed. `GET /api/Expense/{id}/history` has every value.
+- For edits from before #281 the values weren't stored: `changes` is null, and `original` has only the name and the total.
+
+## Older entries (#288)
+
+The last row of an answer carries `next` when there is more. The client sends it back as `before`.
+
+- **A position, not a page number.** The cursor is the time, the kind of row and its id. New entries at the top don't shift what comes after it, so nothing is shown twice or skipped.
+- **All three sources use the same order:** time, then kind, then id. Rows without a time come last.
+- **It grants nothing.** Membership is checked on every request, whatever the cursor says.
+- **Opaque for clients:** its format can change. Anything the API didn't write is a `400`.
+- **On the last row, not around the list:** the answer stays an array, as installed apps read it.
 
 ## Dedupe by ExpenseId (FEED-2)
 

@@ -94,6 +94,23 @@ namespace spllitzy_dotnet_tests
             }
         }
 
+        [Test]
+        public async Task Signup_SameNewEmailAtOnce_CreatesOneAccount_AndTellsTheOthers()
+        {
+            var email = $"new-{Guid.NewGuid():N}@x.in";
+            var config = Mock.Of<ISplitzyConfig>(c => c.App == new AppSettings { FrontendBaseUrl = "https://splitzy.test" });
+
+            var results = await AtOnce(4, (db, _) => new AuthController(db, Mock.Of<IJWTService>(), NullLogger<AuthController>.Instance,
+                    _producer.Object, config, new MemoryCache(new MemoryCacheOptions()))
+                .Signup(new SignupRequestDTO { Name = "New", Email = email, Password = "secret123" }));
+
+            Assert.That(results.Count(r => r is CreatedAtActionResult), Is.EqualTo(1));
+            Assert.That(results.OfType<BadRequestObjectResult>().Select(r => ((ApiResponse<string>)r.Value!).Message),
+                Is.EqualTo(Enumerable.Repeat("Email already exists", 3)));
+            await using var check = NewContext();
+            Assert.That(await check.Users.CountAsync(u => u.Email == email), Is.EqualTo(1));
+        }
+
         /// <summary>Two registered users in a group, with zero balances.</summary>
         private async Task<(int Group, int Ann, int Bob)> SeedGroupAsync()
         {

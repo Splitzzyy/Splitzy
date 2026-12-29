@@ -49,6 +49,11 @@ describe('BalancesComponent', () => {
     expect(paid).toEqual([owe, get, others]);
   });
 
+  it('does not promise the fewest payments: ExpenseSimplifier gives few, not always the fewest', () => {
+    render([debt(7, 10, 1)]);
+    expect(text(page.querySelector('p')!)).toBe('These payments settle everyone.');
+  });
+
   it('colors only your own money: red for what you owe, green for what you get', () => {
     render([debt(7, 10, 1), debt(9, 7, 2), debt(8, 9, 3)]);
     const color = (amount: string) => [...page.querySelectorAll('span.tabular-nums')].find(e => text(e) === amount)!.className.match(/text-\w+/)?.[0];

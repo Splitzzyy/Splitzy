@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, DestroyRef, OnInit, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { androidAppUrl } from '../../shared/android-app';
 import { groupLook } from '../../shared/group-look';
 import { TileComponent } from '../../shared/tile.component';
 import { SplitzService } from '../services/splitz.service';
@@ -23,6 +24,7 @@ export class JoinGroupComponent implements OnInit {
   canRetry = false;
   joining = false;
   token = '';
+  readonly androidAppUrl = androidAppUrl;
   readonly look = groupLook;
   readonly isAndroid = /Android/i.test(navigator.userAgent);
 

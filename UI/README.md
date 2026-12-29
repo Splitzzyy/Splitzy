@@ -2,6 +2,8 @@
 
 Angular 20 (standalone components, Tailwind CSS 4) front end for the Splitzy API. In production it is served by nginx, which also forwards `/api/*` to the API, so the site and the API share one domain.
 
+How the app is designed and why: [`Arch/web-app.md`](../Arch/web-app.md).
+
 ## Commands
 
 ```bash
@@ -10,6 +12,8 @@ npm start                                              # dev server on http://lo
 npm run build                                          # production build into dist/splitz1
 npx ng test --watch=false --browsers=ChromeHeadless    # unit tests (Karma + Jasmine)
 ```
+
+`npm start` passes `/api` on to an API on your computer, `http://localhost:5068` (`proxy.conf.json`). To start one, see [Contributing](../CONTRIBUTING.md#run-it-on-your-computer).
 
 ## End-to-end tests
 
@@ -47,7 +51,8 @@ Never print an answer of the API or its error to the console, only the status: t
 | `src/app/layout/main-layout/` | Sidebar, and the bottom bar below 1024px |
 | `src/app/splitz/home-page/`, `signed-out/` | Landing page, and the frame of the sign-in, sign-up, password and email pages |
 | `src/app/splitz/dashboard/` | Home, and the group page with the expense form, group form, members dialog and settle-up form |
-| `src/app/splitz/all-groups/`, `recentactivity/`, `expense-details/`, `profile/` | Groups, Activity, one expense, Profile |
+| `src/app/splitz/all-groups/`, `recentactivity/`, `expense-details/`, `profile/` | Groups, Activity, one expense with its history, Profile |
+| `src/app/splitz/join-group/`, `legal/` | The page behind an invite link; Terms and Privacy |
 | `src/app/splitz/utils/` | Paise-exact split maths, API error messages, expense categories |
 | `src/app/testing/` | Test helpers |
 | `e2e/` | End-to-end tests; `app.ts` holds the steps they share |

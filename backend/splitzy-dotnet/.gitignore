@@ -22,7 +22,8 @@
 mono_crash.*
 
 # Build results
-/Properties
+/Properties/*
+!/Properties/launchSettings.json
 [Dd]ebug/
 [Dd]ebugPublic/
 [Rr]elease/

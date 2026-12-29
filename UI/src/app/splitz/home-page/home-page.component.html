@@ -15,9 +15,15 @@
         <h1 class="text-[clamp(42px,4.9vw,64px)] max-[379px]:text-[39px] leading-[1.06] font-bold tracking-[-.06em]">
           More memories.<br>Less <span class="text-brand">money math.</span></h1>
         <p class="max-w-[460px] text-lg leading-[1.6] text-pretty text-mute">
-          Add what each person paid. Splitzy works out who owes whom, in the fewest payments.</p>
-        <a routerLink="/register" class="btn btn-main min-h-14 px-7 text-base">
-          Create a free account<app-icon name="arrow-right" [size]="19" /></a>
+          Add what each person paid. Splitzy works out who owes whom, so you settle up in fewer payments.</p>
+        <div class="flex flex-wrap gap-3">
+          <a routerLink="/register" class="btn btn-main min-h-14 px-7 text-base">
+            Create a free account<app-icon name="arrow-right" [size]="19" /></a>
+          <a [href]="androidAppUrl" class="btn btn-outline min-h-14 px-7 text-base">
+            <app-icon name="download" [size]="19" />Download for Android</a>
+        </div>
+        <p class="max-w-[460px] text-sm text-pretty text-mute">
+          The app needs Android 7 or newer. Your phone may ask you to allow installing it, because it comes from GitHub and not from an app store.</p>
       </div>
 
       <div role="img" aria-label="Example: a trip to Goa with four members. You paid for the hotel and get back ₹7,450.00."

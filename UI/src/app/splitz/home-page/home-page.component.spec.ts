@@ -30,6 +30,8 @@ describe('HomePageComponent', () => {
   it('claims nothing that is not true', () => {
     open();
     expect(page.textContent).not.toMatch(/100\+|10k\+|1k\+|thousands of users|happy users|scan/i);
+    // Few, but not always the fewest: see ExpenseSimplifier
+    expect(page.textContent).not.toMatch(/fewest|as few/i);
   });
 
   it('leads to log in and sign up with real links', () => {
@@ -41,6 +43,12 @@ describe('HomePageComponent', () => {
     expect(links('Report a problem')).toEqual(['https://github.com/Splitzzyy/Splitzy/issues']);
     expect([links('Terms'), links('Privacy')]).toEqual([['/terms'], ['/privacy']]);
     expect(page.querySelectorAll('button').length).toBe(0);
+  });
+
+  it('offers our Android app, not the other Splitzy on Google Play', () => {
+    open();
+    expect(links('Download for Android')).toEqual(['https://github.com/Splitzzyy/Splitzy/releases/latest/download/app-release.apk']);
+    expect(page.innerHTML).not.toContain('play.google.com');
   });
 
   it('has one h1, and headings in order', () => {

@@ -6,7 +6,7 @@ Operator steps (apply, test, pause, logs): [`deploy/k8s/README.md`](../deploy/k8
 
 When Splitzy goes down, users find out only when the app fails them, and the owner may not know at all. We want:
 - **Users:** one email when an outage is real (not a blip or a deploy), and one when it's over.
-- **Owner:** an alert even when the whole home setup is offline. In that case nothing inside the cluster can notice or send mail.
+- **Owner:** an alert even when the whole cluster is offline. In that case nothing inside the cluster can notice or send mail.
 
 ## Design decisions
 
@@ -149,4 +149,4 @@ With the broker down or email failing, the site works but emails and push notifi
 - **Policies outside this repo:** the namespace policies are managed by kustomize. If that ever prunes unknown objects, the watchdog policies go with them.
 - **SMTP down during an outage:** the down email is retried every minute until it's sent or the incident ends.
 - **Owner alert:** GitHub's cron runs late (expect the alert 10–25 min into an outage) and only from `main`. It's paused after 60 days with no repo activity. Cloudflare bot protection could block runners, which would open a false issue.
-- **Not covered by user emails:** the ryzen7 node (the control plane), its power, or the home network going down. No job runs, and no mail could leave. Only the GitHub owner alert covers this.
+- **Not covered by user emails:** the control plane or its network going down. No job runs, and no mail could leave. Only the GitHub owner alert covers this.
