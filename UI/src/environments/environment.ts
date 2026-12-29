@@ -1,6 +1,6 @@
 export const environment = {
     production: false,
-    apiBaseUrl: 'https://splitzy.aarshiv.in',
+    apiBaseUrl: '', // the address that serves the page; `npm start` passes /api on to the local API, see proxy.conf.json
     googleClientId: '181191664943-7db5glvs01ifeno7o78kotd9ujv910db.apps.googleusercontent.com',
     bypassAuthOnLocalhost: false,
     REFRESH_BEFORE_EXPIRY: 30 * 1000, // 30 seconds

@@ -604,6 +604,15 @@ namespace spllitzy_dotnet_tests
                 Assert.That(() => Configure("Production", KeyA, KeyB, key), Throws.Nothing);
         }
 
+        [Test] // Any other origin could make calls with the cookies of a visitor
+        public void Settings_AllowOnlyTheSiteAsAnOrigin()
+        {
+            var app = new ConfigurationBuilder()
+                .AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json")).Build()
+                .GetSection("App").Get<AppSettings>()!;
+            Assert.That(app.AllowedOrigins, Is.EqualTo(new[] { app.FrontendBaseUrl }));
+        }
+
         [Test]
         public void Startup_ConfiguresTokenValidationFromJwtSettings()
         {

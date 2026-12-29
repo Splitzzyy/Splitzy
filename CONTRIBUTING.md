@@ -35,17 +35,12 @@ docker run -d --name splitzy-mq -p 127.0.0.1:55672:5672 rabbitmq:4-alpine
 
 ```bash
 cd backend/splitzy-dotnet
-ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=http://localhost:5068 dotnet run
+dotnet run
 ```
-
-In PowerShell, set the two variables first: `$env:ASPNETCORE_ENVIRONMENT = "Development"; $env:ASPNETCORE_URLS = "http://localhost:5068"`. Without the first one the API runs as Production and ignores your settings file.
 
 Check: <http://localhost:5068/health> says `Healthy`, and <http://localhost:5068/swagger> lists the endpoints.
 
-**4. Web app.**
-
-> [!WARNING]
-> `npm start` uses the **live** API unless you change it: whatever you add or delete is real. Set `apiBaseUrl` in `UI/src/environments/environment.ts` to `http://localhost:5068` first, and don't commit that change.
+**4. Web app.** It passes `/api` on to the API of step 3 (`UI/proxy.conf.json`), so nothing you do reaches the live site.
 
 ```bash
 cd UI
@@ -61,7 +56,7 @@ docker exec splitzy-db psql -U postgres -d splitzy -c "UPDATE users SET is_email
 
 | Problem | Reason |
 |---|---|
-| `Jwt:Key and OtpJwt:Key must both be set` | `ASPNETCORE_ENVIRONMENT` isn't `Development` |
+| `Jwt:Key and OtpJwt:Key must both be set` | The API runs as Production: `ASPNETCORE_ENVIRONMENT` is set to something else, or you started it with `--no-launch-profile` |
 | `429` at login | At most 5 tries a minute, also on your computer |
 | Google sign-in fails | It needs a client id of your own in `Google:ClientId` and in `environment.ts` |
 
@@ -81,6 +76,7 @@ To start over with an empty database: `docker rm -f splitzy-db`, then step 1.
 | touch balances, shares or payments | lock the group, and keep its sum at zero: [Expenses and balances](Arch/expenses-and-balances.md) |
 | change a table | add a migration, see below |
 | store something new about people, or send it somewhere | update the privacy page, and what [deleting an account](Arch/accounts-and-sessions.md#deleting-an-account) removes |
+| load something from another site, or change a script in `index.html` | allow it in the Content-Security-Policy of `UI/nginx.conf` |
 | add a page or a component | use the existing [parts and colors](UI/docs/ui-parts.md), and check both themes, a phone width and the keyboard |
 
 ### Migrations

@@ -31,6 +31,9 @@ export const test = base.extend<{
         return route.abort();
       });
       const page = await context.newPage();
+      page.on('console', message => {
+        if (/content.security.policy/i.test(message.text())) problems.push(`In ${page.url()}: ${message.text()}`);
+      });
       page.on('pageerror', error => problems.push(`Error in ${page.url()}: ${error.message}`));
       return page;
     });

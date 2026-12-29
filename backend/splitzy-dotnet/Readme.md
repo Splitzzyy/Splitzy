@@ -59,15 +59,15 @@ cd Splitzy/backend/splitzy-dotnet
    - `Google:AndroidClientId` (optional): also accept Google sign-in tokens issued to the Android app
    - `MW:ApiKey`, `MW:TargetUrl`, `MW:ServiceName` (optional): middleware.io telemetry and log export. Before you switch it on, the privacy page (`UI/src/app/splitz/legal/privacy.component.html`) has to name middleware.io: the logs have the user id, IP address, browser and path of each request.
    - `AppVersion:AndroidMinimumVersionCode` (default `0`, off): mandatory Android update. Requests whose `X-Android-Version-Code` is below it get `426` and the app shows its update screen; web and requests without the header are unaffected. Publish the matching release first. An invalid value turns the gate off and logs a warning at startup.
-   - Set the frontend URLs under `App`: `FrontendBaseUrl` (used for links in emails) and `AllowedOrigins` (CORS). They can also be set with environment variables, e.g. `App__FrontendBaseUrl=https://splitzy.example.com` and `App__AllowedOrigins__0=https://splitzy.example.com`. Note that arrays merge by index across config files, so an override file should list every origin.
+   - Set the frontend URLs under `App`: `FrontendBaseUrl` (used for links in emails) and `AllowedOrigins` (CORS: other sites whose pages may call the API as the signed-in user, so only ones you control). They can also be set with environment variables, e.g. `App__FrontendBaseUrl=https://splitzy.example.com` and `App__AllowedOrigins__0=https://splitzy.example.com`. Note that arrays merge by index across config files, so an override file should list every origin.
 
    Environment variables use `__` as the separator, e.g. `Postgres__ConnectionString`.
 
 3. **Run the application**
 ```
-ASPNETCORE_ENVIRONMENT=Development dotnet run
+dotnet run
 ```
-   Without `ASPNETCORE_ENVIRONMENT` it runs as Production: no Swagger, and `appsettings.Development.json` isn't read.
+   It runs as Development on `http://localhost:5068` (`Properties/launchSettings.json`). The published app runs as Production unless `ASPNETCORE_ENVIRONMENT` says otherwise: no Swagger, and `appsettings.Development.json` isn't read.
 
    Pending EF Core migrations are applied automatically at startup. To apply them manually:
 ```

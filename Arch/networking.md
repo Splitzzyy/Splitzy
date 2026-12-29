@@ -33,7 +33,9 @@ flowchart LR
 
 **nginx looks up the API's address again every 10 seconds** (`resolver ... valid=10s`) instead of once at startup. It starts while the API is down, and finds it again when its address changes.
 
-**CORS** is only for web pages on other origins, such as `ng serve` in development: `App:AllowedOrigins`. The live site and the Android app don't need it.
+**CORS** (`App:AllowedOrigins`) is only for web pages on other origins. Nothing needs it today: the live site and `ng serve` pass `/api` on themselves, and the Android app isn't a web page. So only the site itself is allowed.
+
+**Content-Security-Policy** (`UI/nginx.conf`): a page may load and run only our own files and Google sign-in. The end-to-end tests use the same policy. **HSTS** makes browsers use https by themselves for a year.
 
 ## Who may connect to whom
 
