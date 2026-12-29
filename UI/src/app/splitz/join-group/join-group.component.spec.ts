@@ -154,7 +154,7 @@ describe('JoinGroupComponent', () => {
   });
 
   it('links to the app and its download on Android only', () => {
-    const download = () => fixture.nativeElement.querySelector('a[href="https://github.com/Splitzzyy/Splitzy/releases/latest/download/app-release.apk"]')?.textContent;
+    const download = () => fixture.nativeElement.querySelector('a[href="https://github.com/Splitzzyy/Splitzy/releases/latest"]')?.textContent;
     open(TOKEN, false);
     text();
     expect(download()).toBeUndefined();

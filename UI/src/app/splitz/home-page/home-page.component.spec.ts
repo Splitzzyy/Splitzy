@@ -47,7 +47,8 @@ describe('HomePageComponent', () => {
 
   it('offers our Android app, not the other Splitzy on Google Play', () => {
     open();
-    expect(links('Download for Android')).toEqual(['https://github.com/Splitzzyy/Splitzy/releases/latest/download/app-release.apk']);
+    expect(links('Download for Android')).toEqual(['https://github.com/Splitzzyy/Splitzy/releases/latest']);
+    expect(page.textContent).toContain('scroll down to Assets and choose app-release.apk');
     expect(page.innerHTML).not.toContain('play.google.com');
   });
 
