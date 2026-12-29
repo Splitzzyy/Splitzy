@@ -30,6 +30,8 @@ describe('HomePageComponent', () => {
   it('claims nothing that is not true', () => {
     open();
     expect(page.textContent).not.toMatch(/100\+|10k\+|1k\+|thousands of users|happy users|scan/i);
+    // Few, but not always the fewest: see ExpenseSimplifier
+    expect(page.textContent).not.toMatch(/fewest|as few/i);
   });
 
   it('leads to log in and sign up with real links', () => {

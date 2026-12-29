@@ -43,7 +43,7 @@ flowchart LR
 | RabbitMQ | Email and push queues, with retries | [Notifications](notifications.md) |
 | `splitzy-watchdog` | Tells users and the owner about outages | [Outage alerts](outage-alerts.md) |
 
-**One domain for the site and the API.** nginx forwards `/api/*`, so the web app, the Android app and the links in emails share an address. `/health` isn't forwarded: it queries the database and has no rate limit.
+How these connect, with ports, network policies and time limits: [Networking](networking.md).
 
 ## The path of a request
 

@@ -56,6 +56,8 @@ How it works and why, in [`Arch/`](Arch/README.md):
 | Topic | Doc |
 |---|---|
 | Parts, requests, releases, rolling back | [System overview](Arch/system-overview.md) |
+| API style, database, paging, caching, latency, hosting | [Tech choices](Arch/tech-choices.md) |
+| Way in, ports, network policies, timeouts | [Networking](Arch/networking.md) |
 | Tables and what a delete takes with it | [Data model](Arch/data-model.md) |
 | Shares, payers, settling up, history, restore | [Expenses and balances](Arch/expenses-and-balances.md) |
 | Permissions, invites, leaving | [Groups and invites](Arch/groups-and-invites.md) |
@@ -94,7 +96,7 @@ Details: [Accounts and sessions](Arch/accounts-and-sessions.md). What is stored 
 
 ## Deployment
 
-A two-node k3s cluster on self-hosted hardware, reached through a Cloudflare Tunnel: Cloudflare → `cloudflared` → `splitzy-ui` (nginx) → `splitzy-api`. Each namespace denies ingress by default and admits only the callers it needs.
+A two-node k3s cluster on self-hosted hardware, reached through a Cloudflare Tunnel: Cloudflare → `cloudflared` → `splitzy-ui` (nginx) → `splitzy-api`. Each namespace denies ingress by default and admits only the callers it needs. Details: [Networking](Arch/networking.md).
 
 - `splitzy`: `splitzy-ui` (nginx serving the Angular app and forwarding `/api/*` to the API), `splitzy-api` (ASP.NET Core API), `cloudflared`
 - `database`: PostgreSQL (StatefulSet)

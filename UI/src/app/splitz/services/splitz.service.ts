@@ -92,7 +92,7 @@ export class SplitzService {
     localStorage.removeItem('userName');
     localStorage.removeItem('googleToken');
 
-    // Clear token from sessionStorage and cookies
+    // Clear token from localStorage and cookies
     this.tokenStorageService.clearTokenAndCookies();
 
     // Update subjects

@@ -2,13 +2,15 @@
 
 Design docs: what was built and why. The other READMEs say how to set up, call and run things, and link here for the reasons.
 
-New here? Read the [system overview](system-overview.md), then the [data model](data-model.md) and [expenses and balances](expenses-and-balances.md).
+New here? Read the [system overview](system-overview.md) and the [tech choices](tech-choices.md), then the [data model](data-model.md) and [expenses and balances](expenses-and-balances.md).
 
 ## How it works today
 
 | Doc | Read it before you change |
 |---|---|
 | [System overview](system-overview.md) | anything: the parts, the path of a request, what runs in the background, the release order |
+| [Tech choices](tech-choices.md) | the API style, paging, caching, a dependency. Also: hosting, latency, limits |
+| [Networking](networking.md) | nginx, the tunnel, a port, a network policy, a timeout |
 | [Data model](data-model.md) | a table, a migration or what a delete takes with it |
 | [Expenses and balances](expenses-and-balances.md) | anything with money: shares, payers, settling up, history, restore |
 | [Groups and invites](groups-and-invites.md) | who may do what, adding by email, invite links, leaving |

@@ -24,7 +24,7 @@ export class HomePageComponent implements OnInit {
   readonly coloredCards = [
     { title: 'Several people paid', text: 'Record who put in what, then split it equally or by exact amounts.', icon: 'users', colors: 'bg-travel-bg text-travel' },
     { title: 'See where it goes', text: 'Spending by month and category for every group, with your share worked out.', icon: 'receipt-text', colors: 'bg-tint text-on-tint' },
-    { title: 'Fewer payments', text: 'Debts inside a group are simplified, so everyone settles with as few transfers as possible.', icon: 'arrow-left-right', colors: 'bg-get-bg text-get' }
+    { title: 'Fewer payments', text: 'Debts inside a group are simplified, so everyone settles up with fewer transfers.', icon: 'arrow-left-right', colors: 'bg-get-bg text-get' }
   ] as const;
 
   readonly cards = [
