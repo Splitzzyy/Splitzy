@@ -1,8 +1,7 @@
 import { Injectable } from '@angular/core';
 
 /**
- * Lightweight service to manage access token in sessionStorage only
- * User data (userId, email, name) remain in localStorage
+ * Keeps the access token in localStorage, next to the user data (userId, email, name)
  */
 @Injectable({
   providedIn: 'root'
@@ -11,21 +10,21 @@ export class TokenStorageService {
   private readonly TOKEN_KEY = 'token';
 
   /**
-   * Sets the access token in sessionStorage (cleared when tab closes)
+   * Sets the access token in localStorage (shared by all tabs, stays when they close)
    */
   setToken(token: string): void {
     localStorage.setItem(this.TOKEN_KEY, token);
   }
 
   /**
-   * Gets the access token from sessionStorage
+   * Gets the access token from localStorage
    */
   getToken(): string | null {
     return localStorage.getItem(this.TOKEN_KEY);
   }
 
   /**
-   * Removes the access token from sessionStorage
+   * Removes the access token from localStorage
    */
   removeToken(): void {
     localStorage.removeItem(this.TOKEN_KEY);

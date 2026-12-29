@@ -8,6 +8,8 @@ import { DATABASE, sql } from './database';
 const UI = join(__dirname, '..');
 const WEB = join(UI, 'dist/e2e');
 const API = join(UI, '../backend/splitzy-dotnet/bin/Release/net10.0');
+// The policy of the live site, so that a page that breaks it fails here
+const POLICY = readFileSync(join(UI, 'nginx.conf'), 'utf8').match(/add_header Content-Security-Policy "([^"]+)"/)![1];
 const TYPES: Record<string, string> = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json'
 };
@@ -94,7 +96,9 @@ function webServer(apiPort: number) {
     const path = decodeURIComponent(new URL(req.url!, 'http://localhost').pathname);
     if (!path.startsWith('/api/')) {
       const file = [join(WEB, path), join(WEB, 'index.html')].find(name => existsSync(name) && statSync(name).isFile())!;
-      res.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+      res.writeHead(200, {
+        'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', ...(file.endsWith('.html') && { 'Content-Security-Policy': POLICY })
+      }).end(readFileSync(file));
       return;
     }
     const passed = request({ port: apiPort, host: '127.0.0.1', path: req.url, method: req.method, headers: req.headers }, answer => {
