@@ -12,7 +12,7 @@
 # (signing keys, the API's DB account, RabbitMQ, FCM) is not mounted. See deploy/k8s/README.md.
 # The state file holds users' email addresses: the volume is node-local and only this CronJob mounts it.
 #
-# Not covered: the ryzen7 node, power or the home network going down. The control plane runs there, so no job is
+# Not covered: the control plane or its network going down. No job is
 # scheduled, and no email could leave anyway.
 #
 # Don't apply this file as it is: the image is a placeholder. Render it with the API's image first, see "Apply or

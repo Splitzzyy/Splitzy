@@ -9,7 +9,7 @@ New here? Read the [system overview](system-overview.md) and the [tech choices](
 | Doc | Read it before you change |
 |---|---|
 | [System overview](system-overview.md) | anything: the parts, the path of a request, what runs in the background, the release order |
-| [Tech choices](tech-choices.md) | the API style, paging, caching, a dependency. Also: hosting, latency, limits |
+| [Tech choices](tech-choices.md) | the API style, paging, caching, a dependency. Also: hosting, latency, tests |
 | [Networking](networking.md) | nginx, the tunnel, a port, a network policy, a timeout |
 | [Data model](data-model.md) | a table, a migration or what a delete takes with it |
 | [Expenses and balances](expenses-and-balances.md) | anything with money: shares, payers, settling up, history, restore |
@@ -36,4 +36,4 @@ New here? Read the [system overview](system-overview.md) and the [tech choices](
 - A change that alters a rule, a table, a queue or a page updates its doc in the same pull request.
 - Each fact has one home. Link to it instead of repeating it.
 - Write down the reason and what was rejected; the code already says what it does.
-- No secrets, and no real addresses of people.
+- This repository is public. No secrets, no real addresses of people, nothing about where the servers are or how much they can take, and no open weaknesses.

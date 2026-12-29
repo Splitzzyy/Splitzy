@@ -10,12 +10,12 @@ What a developer should know before writing code here: which technology, which c
 | Backend | ASP.NET Core on .NET 10, one service (a monolith) |
 | Database | PostgreSQL 17, through EF Core and Npgsql |
 | Cache | None shared, **no Redis**. A little in the API's memory, see [Caching](#caching) |
-| Queue | RabbitMQ 4, for emails and push notifications only |
+| Queue | RabbitMQ, for emails and push notifications only |
 | Paging | Cursor for feeds, optional limit and offset in two older endpoints, see [Paging](#paging) |
 | Login | JWT access token and a rotating refresh token, see [Accounts and sessions](accounts-and-sessions.md) |
 | Web app | Angular 20, standalone components, signals, Tailwind CSS 4. No server-side rendering |
-| Hosting | Self-hosted k3s on two small machines at home, behind Cloudflare. No cloud region |
-| Copies running | One each of the API, the web server, PostgreSQL and RabbitMQ. No autoscaling |
+| Hosting | Self-hosted k3s behind Cloudflare. No cloud region |
+| Copies running | One API pod for now, no autoscaling. Write code that also works with several |
 | Live updates | None. The web app loads again after its own changes; Android gets push notifications |
 
 ## API conventions
@@ -76,25 +76,20 @@ The dashboard and the list of groups always answer everything.
 
 **Why no Redis:** nothing needs it yet. One API pod runs, so its memory is shared by all requests. Balances are stored ready to read instead of being added up from all expenses. And what must be right across pods is already in PostgreSQL: locks, idempotency keys, sessions.
 
-**When a second API pod is added**, each pod has its own memory:
-- rate limits count per pod, so the real limit is higher
-- the pause between two emails counts per pod
-- an ended session can be used on the other pod for up to a minute
-
-Only the first needs fixing before it matters, and that is when a shared store such as Redis would earn its place.
+**When a second API pod is added**, each pod has its own memory for the rate limits, the pause between two emails and the time a session was ended. Move the rate limits to a shared store first. That is when Redis would earn its place.
 
 ## Latency
 
-Every request goes client → Cloudflare's nearest location → tunnel → the machines at home. So the distance from Cloudflare to the server is part of every API request, and there is no copy elsewhere. Only scripts and styles come from Cloudflare's cache.
+Every request goes client → Cloudflare's nearest location → tunnel → our server. So the distance from Cloudflare to the server is part of every API request. Only scripts and styles come from Cloudflare's cache.
 
-Measured on 2026-12-29 with `curl` from one client in India, 8 requests each, with a new connection every time:
+Measured on 2026-12-29 with `curl` from one client, 8 requests each, with a new connection every time:
 
 | Request | Median | Slowest |
 |---|---|---|
 | `GET /api/AppVersion/android` (no database) | 120 ms | 143 ms |
 | `GET /welcome` (the page from nginx) | 128 ms | 145 ms |
 
-About 60 ms of that is opening the connection, which a browser does once. **This is a small sample, not a target.** Requests that use the database haven't been measured, there is no load test, and nobody has agreed on a limit.
+About 60 ms of that is opening the connection, which a browser does once. **This is a small sample, not a target**, and it has no request that uses the database.
 
 What keeps it fast, so keep it that way:
 - **Few round trips.** The dashboard and the group overview each answer everything for their page at once.
@@ -103,13 +98,6 @@ What keeps it fast, so keep it that way:
 - **Short locks.** No email, push or other network call while a group is locked.
 
 To find a slow query in development, use MiniProfiler. Every request's log line has its duration.
-
-## Limits of the setup
-
-- **One machine room.** If the power or the internet at home fails, Splitzy is down. Users and the owner are told, see [Outage alerts](outage-alerts.md).
-- **One database**, with no replica. There is a backup job.
-- **Memory limits per pod:** API 768 MB, PostgreSQL 1 GB, RabbitMQ 1 GB.
-- **100 members per group.**
 
 ## Logs and health
 

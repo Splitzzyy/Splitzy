@@ -16,7 +16,7 @@ flowchart LR
   end
 ```
 
-- **No open port.** `cloudflared` opens the connection to Cloudflare from inside, so Splitzy needs no port opened on the router and no fixed address.
+- **No open port.** `cloudflared` opens the connection to Cloudflare from inside.
 - **HTTPS ends at Cloudflare**, which also redirects HTTP. The tunnel is encrypted; behind it, nginx and the API speak plain HTTP inside the cluster.
 - **One domain.** nginx serves the web app and forwards `/api/*`. So the web app calls its own origin, and the app, the site and the links in emails share one address.
 - **`/health` stays inside.** nginx answers it with the web app's page. Kubernetes and the watchdog ask the API directly.
@@ -29,7 +29,7 @@ flowchart LR
 | nginx | Replaces `X-Forwarded-For` with `CF-Connecting-IP` and passes `X-Forwarded-Proto` on. Compresses text. Refuses bodies over 1 MB (nginx's default) |
 | API | Believes those two headers only when the request comes from a private address (`10/8`, `172.16/12`, `192.168/16`, `fc00::/7`, loopback) |
 
-**Why the client's address matters:** rate limits are counted by it, and logs show it. If a hop loses it, everybody shares one limit, and five logins a minute is the limit for all users together. If a hop trusts what the client sent, anyone can get around the limit. So check it after every change to the proxies.
+**Why the client's address matters:** rate limits are counted by it, and logs show it. Check after every change to the proxies that the API still sees the real one.
 
 **nginx looks up the API's address again every 10 seconds** (`resolver ... valid=10s`) instead of once at startup. It starts while the API is down, and finds it again when its address changes.
 
@@ -42,7 +42,7 @@ The namespaces `splitzy`, `database` and `messaging` refuse incoming connections
 | To | Port | From |
 |---|---|---|
 | `splitzy-api` | 8080 | `splitzy-ui`, `splitzy-watchdog` |
-| PostgreSQL | 5432 | `splitzy-api`, `splitzy-watchdog`, the backup job |
+| PostgreSQL | 5432 | `splitzy-api`, `splitzy-watchdog` |
 | RabbitMQ | 5672 | `splitzy-api`, `splitzy-watchdog` |
 
 - **A new part that needs the API, the database or the queue needs a policy too.** Without one its connections just fail, which looks like the other side is down.

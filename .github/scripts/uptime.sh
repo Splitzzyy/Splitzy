@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # OPS-5: owner-only dead-man's switch, run by .github/workflows/uptime.yml from outside the cluster.
-# Covers what the in-cluster watchdog (OPS-4) can't see: the node, power or home network being down.
+# Covers what the in-cluster watchdog (OPS-4) can't see: the control plane or its network being down.
 # Down = every attempt fails. Alerts by opening a GitHub issue assigned to the owner; closes it when back up.
 # Needs GH_TOKEN/GH_REPO for gh, and UPTIME_OWNER. Test: bash .github/scripts/uptime.test.sh
 set -euo pipefail

@@ -96,7 +96,7 @@ Details: [Accounts and sessions](Arch/accounts-and-sessions.md). What is stored 
 
 ## Deployment
 
-A two-node k3s cluster on self-hosted hardware, reached through a Cloudflare Tunnel: Cloudflare → `cloudflared` → `splitzy-ui` (nginx) → `splitzy-api`. Each namespace denies ingress by default and admits only the callers it needs. Details: [Networking](Arch/networking.md).
+A self-hosted k3s cluster, reached through a Cloudflare Tunnel: Cloudflare → `cloudflared` → `splitzy-ui` (nginx) → `splitzy-api`. Each namespace denies ingress by default and admits only the callers it needs. Details: [Networking](Arch/networking.md).
 
 - `splitzy`: `splitzy-ui` (nginx serving the Angular app and forwarding `/api/*` to the API), `splitzy-api` (ASP.NET Core API), `cloudflared`
 - `database`: PostgreSQL (StatefulSet)
