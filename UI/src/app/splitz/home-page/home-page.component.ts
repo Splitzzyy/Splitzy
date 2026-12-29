@@ -1,5 +1,6 @@
 import { Component, OnInit } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { androidAppUrl } from '../../shared/android-app';
 import { IconComponent } from '../../shared/icon.component';
 import { TileComponent } from '../../shared/tile.component';
 import { SplitzService } from '../services/splitz.service';
@@ -11,6 +12,7 @@ import { ExpenseCategory } from '../splitz.model';
   templateUrl: './home-page.component.html'
 })
 export class HomePageComponent implements OnInit {
+  readonly androidAppUrl = androidAppUrl;
   readonly travel = ExpenseCategory.Travel;
 
   // The picture: 12,400 paid, minus a quarter of 19,800, is the 7,450 to get back

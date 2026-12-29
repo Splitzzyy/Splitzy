@@ -19,8 +19,7 @@
         <div class="flex flex-wrap gap-3">
           <a routerLink="/register" class="btn btn-main min-h-14 px-7 text-base">
             Create a free account<app-icon name="arrow-right" [size]="19" /></a>
-          <!-- Always the newest release. Not Google Play: com.splitzy.app there is another company's app -->
-          <a href="https://github.com/Splitzzyy/Splitzy/releases/latest/download/app-release.apk" class="btn btn-outline min-h-14 px-7 text-base">
+          <a [href]="androidAppUrl" class="btn btn-outline min-h-14 px-7 text-base">
             <app-icon name="download" [size]="19" />Download for Android</a>
         </div>
         <p class="max-w-[460px] text-sm text-pretty text-mute">

@@ -46,5 +46,10 @@
 }
 
 <ng-template #app>
-  @if (isAndroid) { <a [href]="appLink" class="btn btn-text self-center">Open in app</a> }
+  @if (isAndroid) {
+  <div class="flex flex-wrap justify-center gap-x-6">
+    <a [href]="appLink" class="btn btn-text">Open in app</a>
+    <a [href]="androidAppUrl" class="btn btn-text">Download the app</a>
+  </div>
+  }
 </ng-template>
