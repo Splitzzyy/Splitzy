@@ -1,6 +1,8 @@
 ﻿# Splitzy .NET Backend
 
-Splitzy is a group expense management API built with ASP.NET Core (.NET 10) and Entity Framework Core, using PostgreSQL as the database. It supports JWT and Google authentication, groups, expenses, settlements and email notifications.
+Splitzy is a group expense management API built with ASP.NET Core (.NET 10) and Entity Framework Core, using PostgreSQL as the database. It supports JWT and Google authentication, groups, expenses, settlements, and email and push notifications.
+
+This file is the reference: setup, settings, rules and endpoints. How it works and why: [`Arch/`](../../Arch/README.md).
 
 ---
 
@@ -8,9 +10,9 @@ Splitzy is a group expense management API built with ASP.NET Core (.NET 10) and 
 
 - **Authentication**: Email/password signup with email verification, Google sign-in, JWT access tokens with refresh tokens.
 - **Group Management**: Create groups and add people by email, including people who have not signed up yet (see [Invited users](#invited-users-placeholder-accounts)).
-- **Expense Tracking**: Add, update and delete expenses split by exact amounts between group members.
-- **Settlement**: Record payments between members; balances are kept per group.
-- **Email Notifications**: Sent asynchronously through RabbitMQ (`EmailConsumer`).
+- **Expense Tracking**: Add, update, delete and restore expenses split by exact amounts between group members, with one or several payers, a date and a note. Every change is kept in the expense's history.
+- **Settlement**: Record payments between members and take them back; balances are kept per group.
+- **Notifications**: Emails and Android push notifications, sent asynchronously through RabbitMQ (`EmailConsumer`, `PushConsumer`).
 - **Swagger API Documentation**: Interactive API testing with JWT support.
 
 ---
@@ -19,7 +21,7 @@ Splitzy is a group expense management API built with ASP.NET Core (.NET 10) and 
 
 - ASP.NET Core (.NET 10)
 - Entity Framework Core 10 + Npgsql (PostgreSQL)
-- RabbitMQ (email queue)
+- RabbitMQ (email and push queues)
 - JWT Authentication
 - Swagger (OpenAPI)
 - NUnit + Moq (tests)
@@ -32,7 +34,7 @@ Splitzy is a group expense management API built with ASP.NET Core (.NET 10) and 
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download) (pinned in `global.json`)
 - [PostgreSQL](https://www.postgresql.org/download/)
-- [RabbitMQ](https://www.rabbitmq.com/) for email delivery
+- [RabbitMQ](https://www.rabbitmq.com/) for emails and push notifications
 
 ### Setup
 
@@ -103,9 +105,9 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
   - Only successful (2xx) responses are stored; a rejected or failed request releases its key, so it can be retried.
   - Requests without the header behave as before. Clients opt in by sending a key and reusing it when they resend the same request.
 - **Push notifications** (when `Push:Enabled`): after the change is saved, the API queues an event on RabbitMQ (the email queues of `MessagingService` with a `.push` suffix, same retries and dead-letter queue as emails), and a consumer on every replica sends it through FCM. RabbitMQ hands each event to one replica, so it is sent once; a retry goes only to the devices whose delivery failed.
-  - Events: an expense added or changed (to everyone on it, before or after the change), a settle-up (to both parties), being added to a group (to added users with an account) and a payment reminder (to the person who owes). Never to the person who did it.
+  - Events: an expense added, changed, deleted or restored (to everyone on it, before or after the change), a settle-up (to both parties), being added to a group (to added users with an account) and a payment reminder (to the person who owes). Never to the person who did it.
   - Recipients' settings and group mutes are checked when the event is sent; former members of the group get nothing.
-  - Messages are FCM data messages with `eventId`, `type`, `userId`, `title`, `body` and, where they apply, `groupId` and `expenseId`. `eventId` is the same on every delivery, so the app can collapse a notification delivered twice.
+  - Messages are FCM data messages with `eventId`, `type`, `userId`, `title`, `body` and, where they apply, `groupId` and `expenseId`. A deleted or restored expense has the type `ExpenseUpdated`; a deleted one has `deletedExpenseId` instead of `expenseId`. `eventId` is the same on every delivery, so the app can collapse a notification delivered twice.
   - A password reset or a detected refresh-token reuse deletes the user's devices and records when (`users.sessions_revoked_at`). Every endpoint answers `401` to an access token issued before that, at once on the replica that ended the session and within a minute on others (the time is cached); registering a device is refused at once, so an ended session can't start receiving notifications again. Access tokens carry `iat` for this.
   - What the app must do: register on sign-in and whenever the token changes, call `DELETE` before signing out, show a notification only if its `userId` is the signed-in user (a phone can stay registered when it signed out offline), and collapse notifications with the same `eventId`.
   - Registering a token takes it over from any account that had it (one row per token, for account switches on a shared phone). FCM tokens are never returned by the API.
@@ -196,13 +198,24 @@ An expense that includes someone who left can't be changed or deleted until they
    ]
  }
  ```
-  Split amounts must add up to `amount`.
-- **PUT** `/api/Expense/UpdateExpense` – same body plus `expenseId`; `groupId` must be the expense's group.
+  Split amounts must add up to `amount`. Optional:
+  - `payments`: `[{ "userId", "amount" }]`, for several payers. They must add up to exactly `amount`, and `paidByUserId` must be one of them. Without it, `paidByUserId` paid everything.
+  - `expenseDate`: the day it was paid, `"2026-12-24"`. From 2000 on, not in the future. Without it, the day it is entered, in India.
+  - `note`: at most 500 characters. Everyone in the group can read it.
+- **PUT** `/api/Expense/UpdateExpense` – same body plus `expenseId`; `groupId` must be the expense's group. Without `expenseDate` or `note` they stay as they are; an empty `note` removes it. `409` without `payments` when the expense has several payers.
 - **DELETE** `/api/Expense/DeleteExpense/{expenseId}`
+- **POST** `/api/Expense/{expenseId}/restore` – brings a deleted expense back under its id, for any member: `{ message, expenseId, restored }`. `restored: false` when it is there already. `404` when it was deleted before the history existed (#281), `400` while someone in it isn't in the group.
+- **GET** `/api/Expense/{expenseId}` – one expense with payers, shares, date, note and who added it. `404` for a deleted one.
+- **GET** `/api/Expense/{expenseId}/deleted` – a deleted expense as it was, plus `deletedAt` and `deletedBy`.
+- **GET** `/api/Expense/{expenseId}/history` – `{ events, more }`, 20 at a time, newest first; send the id of the last one as `before` for older ones. `type` is `added`, `updated`, `deleted` or `restored`. `details` and `changes` are null for events from before their values were stored.
+- **GET** `/api/Expense/capabilities` – `{ "multiplePayers": true, "expenseDateAndNote": true }`. Ask it before sending `payments`, `expenseDate` or `note`: an older API ignores them.
 - **POST** `/api/Settleup/settle-up` – `{ "groupId": 1, "paidByUserId": 1, "paidToUserId": 2, "amount": 600 }` → `{ success, message, amount, settlementId }`
 - **DELETE** `/api/Settleup/{settlementId}` – takes a payment back: both balances are as if it was never recorded. Any member can; `404` once it is gone, `400` while the payer or receiver isn't in the group.
 
-### Activity
+### Dashboard and activity
+
+- **GET** `/api/Dashboard/dashboard` – the caller's balances: in total, per person across groups (`oweTo`, `owedFrom`, each with the part of every group) and per group.
+- **POST** `/api/Dashboard/reminder` – `{ "owedUserId": 2, "owedToUserId": 1, "amount": 600 }`. The caller must be `owedToUserId`. The API works out the amount itself; the one sent only has to be above 0. `400` when nothing is owed, or within 24 hours of the last reminder to this person.
 
 - **GET** `/api/Dashboard/recent?limit=10` – newest first, `limit` 1 to 50 (default 10). Payments (`action: "settleup"`) carry `settlementId` and `paidToName`; rows with an expense carry `expenseId`, `category` and `yourShare`. When there are older entries, the last row carries `next`: send it back unchanged as `before` (`?limit=10&before=<next>`) to get them. It is opaque text whose format can change; any other `before` is a `400`. Entries without a time come last.
 
@@ -234,7 +247,8 @@ Bearer <your_token>
 - `Models/` - Entity models and `SplitzyContext`
 - `DTO/` - Data transfer objects
 - `Migrations/` - EF Core migrations (applied at startup)
-- `Services/` - JWT, hashing, expense simplification, RabbitMQ producer/consumer
+- `Services/` - JWT, sessions, hashing, expense simplification, RabbitMQ producer/consumers, push, outage watchdog
+- `Extensions/` - Balance and split maths, locks, idempotency, Android version gate, settings
 - `Templates/` - Email templates
 - `Application/Startup.cs` - Service and middleware configuration
 - `Program.cs` - Entry point
