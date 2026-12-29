@@ -35,6 +35,10 @@ Splitzy is a modern expense sharing platform that simplifies splitting bills and
 | **Containerization** | Docker, k3s | Deployment & Orchestration |
 | **CI/CD** | GitHub Actions | Automated Pipelines |
 
+## Getting Started
+
+Use it at [splitzy.aarshiv.in](https://splitzy.aarshiv.in). To run it on your computer, follow [Contributing](CONTRIBUTING.md#run-it-on-your-computer): a database and a queue in Docker, the API and the web app.
+
 ## Architecture
 
 ```mermaid
@@ -82,6 +86,7 @@ feature/fix branch ──PR──▶ beta ──PR (promotion)──▶ main ─
 | **PR Build** (`pr-build.yml`) | Pull requests to `main` and `beta` | Branch policy (only `beta` → `main`), build and tests of backend and UI, end-to-end tests |
 | **Build and Deploy** (`build_and_deploy.yml`) | Push to `main`, manual | Builds changed images on a self-hosted runner in the cluster, pushes them to Docker Hub and rolls them out with `kubectl set image` (rolled back if the rollout fails) |
 | **Uptime** (`uptime.yml`) | Every 5 minutes, manual | Owner-only outage alert from GitHub (see [outage alerts](deploy/k8s/README.md)) |
+| **Dependabot Manual Trigger** (`dependabot-manual.yml`) | Manual | Asks Dependabot to rebase or recreate its open pull requests |
 
 ## Security
 
@@ -133,13 +138,17 @@ Self-hosted GitHub Actions runners in the cluster build the images and roll them
 
 ## Support & Contribution
 
+**Contributing**: [CONTRIBUTING.md](CONTRIBUTING.md)
+
+**Security problems**: in private, see [SECURITY.md](SECURITY.md)
+
 **Issues & Bugs**: [GitHub Issues](https://github.com/Splitzzyy/Splitzy/issues)
 
 **Documentation**: [architecture](Arch/README.md), [API](backend/splitzy-dotnet/Readme.md), [web app](UI/README.md), [outage watchdog](deploy/k8s/README.md)
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENSE) file for details.
 
 ## Acknowledgments
 

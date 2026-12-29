@@ -26,6 +26,7 @@ New here? Read the [system overview](system-overview.md) and the [tech choices](
 
 ## Reference and runbooks
 
+- Setup on your computer, and how to get a change merged: [`CONTRIBUTING.md`](../CONTRIBUTING.md)
 - API setup, settings and endpoints: [`backend/splitzy-dotnet/Readme.md`](../backend/splitzy-dotnet/Readme.md)
 - Web app commands, tests and layout: [`UI/README.md`](../UI/README.md)
 - Web components, colors and their usage: [`UI/docs/ui-parts.md`](../UI/docs/ui-parts.md)

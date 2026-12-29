@@ -8,10 +8,12 @@ How the app is designed and why: [`Arch/web-app.md`](../Arch/web-app.md).
 
 ```bash
 npm install
-npm start                                              # dev server on http://localhost:4200 (all interfaces)
+npm start                                              # dev server on http://localhost:4200 (all interfaces), with the LIVE API
 npm run build                                          # production build into dist/splitz1
 npx ng test --watch=false --browsers=ChromeHeadless    # unit tests (Karma + Jasmine)
 ```
+
+**`npm start` uses the live API** (`apiBaseUrl` in `environment.ts`), so what you add or delete there is real. To use an API on your computer, see [Contributing](../CONTRIBUTING.md#run-it-on-your-computer).
 
 ## End-to-end tests
 

@@ -38,6 +38,8 @@ This file is the reference: setup, settings, rules and endpoints. How it works a
 
 ### Setup
 
+The quickest way, with a ready settings file: [Contributing](../../CONTRIBUTING.md#run-it-on-your-computer). In detail:
+
 1. **Clone the repository**
 ```
 git clone https://github.com/Splitzzyy/Splitzy.git
@@ -50,7 +52,9 @@ cd Splitzy/backend/splitzy-dotnet
    - `OtpJwt:Key` (outside Development both keys must be different and at least 32 bytes, or the API does not start)
    - `InviteLinks:Key` (optional): the secret group invite links are made with, e.g. from `openssl rand -base64 48`. Outside Development it must be at least 32 bytes and differ from the two keys above, or the API does not start. Without it the links are made with `Jwt:Key` and the API logs a warning. Changing the key in use replaces a group's link the next time a member opens it.
    - `MessagingService:*` (RabbitMQ host, port, credentials and queue names)
-   - `Email:*` (SMTP sender) and `Google:ClientId`
+   - `Email:Address`, `Email:Token` (SMTP sender), `Email:Host`, `Email:Port` (default Gmail, 587), and `Google:ClientId`
+   - `OtpJwt:ExpiryMinutes`: how long a password reset link works
+   - `LOG_FILE` (optional): also write the log to this file, a new one each day. Development does it by itself, in `logs/`
    - `Push:*` (optional, push notifications to the Android app through Firebase Cloud Messaging): `Push:Enabled` (default `false`), `Push:ProjectId` (Firebase project id) and `Push:CredentialsFile` (path of the Firebase service account key; a secret, mount it). When enabled, startup fails unless the project id is set and the key file exists.
    - `Google:AndroidClientId` (optional): also accept Google sign-in tokens issued to the Android app
    - `MW:ApiKey`, `MW:TargetUrl`, `MW:ServiceName` (optional): middleware.io telemetry and log export. Before you switch it on, the privacy page (`UI/src/app/splitz/legal/privacy.component.html`) has to name middleware.io: the logs have the user id, IP address, browser and path of each request.
@@ -61,8 +65,10 @@ cd Splitzy/backend/splitzy-dotnet
 
 3. **Run the application**
 ```
-dotnet run
+ASPNETCORE_ENVIRONMENT=Development dotnet run
 ```
+   Without `ASPNETCORE_ENVIRONMENT` it runs as Production: no Swagger, and `appsettings.Development.json` isn't read.
+
    Pending EF Core migrations are applied automatically at startup. To apply them manually:
 ```
 dotnet tool restore
@@ -70,7 +76,7 @@ dotnet ef database update
 ```
 
 4. **Access Swagger UI**
-- Navigate to `/swagger` in your browser for interactive API documentation.
+- Navigate to `/swagger` in your browser for interactive API documentation, everywhere except in production.
 
 5. **Run the tests**
 ```
@@ -129,6 +135,12 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
  }
  ```
   Mobile clients send `X-Platform: mobile` to receive the refresh token in the body, and must send it in the body of `/api/Auth/refresh`; web clients get it as an HTTP-only cookie.
+- **POST** `/api/Auth/google-login` – `{ "idToken": "..." }`, the ID token from Google → the same answer as login. Creates the account if there is none.
+- **POST** `/api/Auth/refresh` – a new access token and refresh token. Each refresh token works once, see [Accounts and sessions](../../Arch/accounts-and-sessions.md#refresh-and-reuse).
+- **POST** `/api/Auth/logout` – ends this session. Mobile clients send `{ "refreshToken": "..." }`.
+- **POST** `/api/Auth/forget-password` – `{ "email": "..." }` → always the same answer. Sends a link if there is an account.
+- **POST** `/api/Auth/verify` – `{ "token": "...", "newPassword": "..." }`, with the token from that link. Password: 8 to 128 characters. Ends every session.
+- **GET** `/api/AppVersion/android` – `{ "minimumVersionCode": 0 }`, the oldest Android version the API accepts. No login needed.
 
 ### Profile
 
@@ -169,6 +181,13 @@ Refusals are `{ "success": false, "message": "..." }`, also for an invalid body.
 - **GET** `/api/Group/GetGroupOverview/{groupId}` – expenses, balances, settlements and members. `debts` lists the transfers that settle the group (`fromUserId` pays `toUserId`), the same as on the dashboard and independent of paging; an expense's `yourShare` is the caller's split, 0 when they aren't part of it.
 - **DELETE** `/api/Group/DeleteGroup/{groupId}` – only when all balances are settled.
 
+Older reads, not used by the web app:
+
+- **GET** `/api/Group/GetAllGroupByUser` – id, name and join date of the caller's groups.
+- **GET** `/api/Group/GetGroupSummary/{groupId}` – names, expenses and payments of a group.
+- **GET** `/api/User/summary` – the caller's groups and what they paid in total.
+- **GET** `/api/User/GetAllUsers` – the people the caller shares a group with.
+
 Invite links, joining and leaving (#236). Refusals are `{ "success": false, "code", "message" }`; a token that isn't 22 base64url characters gets a plain validation 400.
 
 - **POST** `/api/Group/{groupId}/invite-link` – any member: `{ enabled, url, token, expiresAt, canManage }`. A link works for 7 days (`expiresAt`, UTC). Creates the first link and replaces an expired one; asking again doesn't extend it. `enabled: false` after a disable, with `url`, `token` and `expiresAt` null.
@@ -198,7 +217,7 @@ An expense that includes someone who left can't be changed or deleted until they
    ]
  }
  ```
-  Split amounts must add up to `amount`. Optional:
+  Split amounts must add up to `amount`. `category`: 0 none, 1 food, 2 travel, 3 utilities, 4 entertainment, 5 housing, 6 healthcare, 7 shopping, 8 transportation, 9 education, 10 personal, 11 other. Optional:
   - `payments`: `[{ "userId", "amount" }]`, for several payers. They must add up to exactly `amount`, and `paidByUserId` must be one of them. Without it, `paidByUserId` paid everything.
   - `expenseDate`: the day it was paid, `"2026-12-24"`. From 2000 on, not in the future. Without it, the day it is entered, in India.
   - `note`: at most 500 characters. Everyone in the group can read it.
