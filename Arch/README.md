@@ -31,6 +31,7 @@ New here? Read the [system overview](system-overview.md) and the [tech choices](
 - Web app commands, tests and layout: [`UI/README.md`](../UI/README.md)
 - Web components, colors and their usage: [`UI/docs/ui-parts.md`](../UI/docs/ui-parts.md)
 - Watchdog runbook: [`deploy/k8s/README.md`](../deploy/k8s/README.md)
+- Getting the Android app into the Play Store: [Going live on Google Play](play-store-go-live.md)
 
 ## Keeping this up to date
 
