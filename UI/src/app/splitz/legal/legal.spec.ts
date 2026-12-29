@@ -31,6 +31,11 @@ describe('Legal pages', () => {
     });
   }
 
+  it('says that the Android app itself comes from GitHub, not only its updates', async () => {
+    await open('/privacy');
+    expect(page.textContent).toContain('the Android app and its updates are downloaded from there');
+  });
+
   describe('Back', () => {
     const location = () => TestBed.inject(Location);
     const press = async () => {

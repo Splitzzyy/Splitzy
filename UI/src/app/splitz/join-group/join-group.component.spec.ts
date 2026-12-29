@@ -153,10 +153,16 @@ describe('JoinGroupComponent', () => {
     expect(pendingInviteToken()).toBeNull();
   });
 
-  it('links to the app on Android only', () => {
+  it('links to the app and its download on Android only', () => {
+    const download = () => fixture.nativeElement.querySelector('a[href="https://github.com/Splitzzyy/Splitzy/releases/latest/download/app-release.apk"]')?.textContent;
+    open(TOKEN, false);
+    text();
+    expect(download()).toBeUndefined();
+    TestBed.resetTestingModule();
     spyOnProperty(navigator, 'userAgent').and.returnValue('Mozilla/5.0 (Linux; Android 15)');
     open(TOKEN, false);
     text();
     expect(fixture.nativeElement.querySelector(`a[href="splitzy-native://join/${TOKEN}"]`)?.textContent).toContain('Open in app');
+    expect(download()).toContain('Download the app');
   });
 });

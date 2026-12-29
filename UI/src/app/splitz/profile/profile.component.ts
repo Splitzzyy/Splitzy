@@ -3,6 +3,7 @@ import { ChangeDetectorRef, Component, DestroyRef, Injector, OnInit, afterNextRe
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Observable, finalize, takeUntil } from 'rxjs';
+import { androidAppUrl } from '../../shared/android-app';
 import { AvatarComponent } from '../../shared/avatar.component';
 import { DialogComponent } from '../../shared/dialog.component';
 import { IconComponent } from '../../shared/icon.component';
@@ -34,6 +35,7 @@ export class ProfileComponent implements OnInit {
   readonly storedName = localStorage.getItem('userName');
   readonly abs = Math.abs;
   readonly theme = inject(ThemeService);
+  readonly androidAppUrl = androidAppUrl;
   readonly themes = [{ id: 'device', name: 'Device' }, { id: 'light', name: 'Light' }, { id: 'dark', name: 'Dark' }] as const;
 
   profile: Profile | null = null;

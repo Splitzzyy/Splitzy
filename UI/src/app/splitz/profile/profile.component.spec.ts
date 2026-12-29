@@ -104,9 +104,10 @@ describe('profile page', () => {
     expect(page.textContent).toContain('Member since 15 Jan 2026');
   });
 
-  it('leads to the terms and the privacy page', async () => {
+  it('leads to the Android app, the terms and the privacy page', async () => {
     await open();
-    expect([...page.querySelectorAll('nav[aria-label="About Splitzy"] a')].map(a => a.getAttribute('href'))).toEqual(['/terms', '/privacy']);
+    expect([...page.querySelectorAll('nav[aria-label="About Splitzy"] a')].map(a => a.getAttribute('href'))).toEqual([
+      'https://github.com/Splitzzyy/Splitzy/releases/latest/download/app-release.apk', '/terms', '/privacy']);
   });
 
   it('is reachable from the sidebar and from the bottom bar', async () => {
