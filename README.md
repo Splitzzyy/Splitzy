@@ -128,7 +128,7 @@ Self-hosted GitHub Actions runners in the cluster build the images and roll them
 
 ## Roadmap
 
-- [ ] Android app: in preview, not released yet
+- [x] Android app: [download the newest release](https://github.com/Splitzzyy/Splitzy/releases/latest)
 - [ ] Percentage and share-based splits
 - [ ] Advanced analytics dashboard
 - [ ] Multi-currency support

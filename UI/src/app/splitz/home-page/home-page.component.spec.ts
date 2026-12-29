@@ -45,6 +45,12 @@ describe('HomePageComponent', () => {
     expect(page.querySelectorAll('button').length).toBe(0);
   });
 
+  it('offers our Android app, not the other Splitzy on Google Play', () => {
+    open();
+    expect(links('Download for Android')).toEqual(['https://github.com/Splitzzyy/Splitzy/releases/latest/download/app-release.apk']);
+    expect(page.innerHTML).not.toContain('play.google.com');
+  });
+
   it('has one h1, and headings in order', () => {
     open();
     const levels = [...page.querySelectorAll('h1, h2, h3, h4, h5, h6')].map(h => +h.tagName[1]);
