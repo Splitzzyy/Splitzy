@@ -107,7 +107,7 @@ describe('profile page', () => {
   it('leads to the Android app, the terms and the privacy page', async () => {
     await open();
     expect([...page.querySelectorAll('nav[aria-label="About Splitzy"] a')].map(a => a.getAttribute('href'))).toEqual([
-      'https://github.com/Splitzzyy/Splitzy/releases/latest/download/app-release.apk', '/terms', '/privacy']);
+      'https://github.com/Splitzzyy/Splitzy/releases/latest', '/terms', '/privacy']);
   });
 
   it('is reachable from the sidebar and from the bottom bar', async () => {
