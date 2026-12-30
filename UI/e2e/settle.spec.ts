@@ -1,5 +1,5 @@
 import { Route } from '@playwright/test';
-import { createGroup, expectBalances, newExpense, openGroup, openPayment, rupees, save } from './app';
+import { createGroup, expectBalances, newExpense, openGroup, openPayment, rupees, save, section } from './app';
 import { expect, expectAccessible, test } from './fixtures';
 
 test('two people record the same payment at once: one is refused', async ({ person }) => {
@@ -84,5 +84,11 @@ test('part of a debt is paid from Home or the group page and taken back with Und
     await others.getByRole('button', { name: 'Record payment' }).click();
     await expect(cara.page.getByText('Payment recorded')).toBeVisible();
     await expectBalances('Goa trip', [[anna, 900.50], [ben, 0], [cara, -900.50]]);
+
+    await openGroup(cara.page, 'Goa trip');
+    const expenses = await section(cara.page, 'Expenses');
+    await expenses.getByLabel('Search expenses').fill('ben 900.50');
+    await expect(expenses.getByRole('listitem')).toHaveCount(1);
+    await expect(expenses.getByRole('listitem')).toContainText('Ben paid Anna');
   });
 });

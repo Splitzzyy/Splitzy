@@ -1,8 +1,8 @@
 import { Location, NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, Component, computed, DestroyRef, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { auditTime, catchError, EMPTY, filter, finalize, map, merge, of, startWith, Subject, switchMap, takeUntil } from 'rxjs';
+import { auditTime, catchError, debounceTime, EMPTY, filter, finalize, map, merge, of, startWith, Subject, switchMap, takeUntil } from 'rxjs';
 import { DialogComponent } from '../../../shared/dialog.component';
 import { IconComponent } from '../../../shared/icon.component';
 import { MessagePageComponent } from '../../../shared/message-page.component';
@@ -19,7 +19,7 @@ import { MembersDialogComponent } from '../members-dialog/members-dialog.compone
 import { SettleupComponent } from '../settleup/settleup.component';
 import { BalancesComponent } from './balances.component';
 import { GroupDebt, GroupOverview } from './group-overview';
-import { GroupRow, groupRows } from './group-rows';
+import { GroupRow, groupRows, searchable } from './group-rows';
 import { SpendingComponent } from './spending.component';
 
 const ROWS_AT_FIRST = 30;
@@ -60,14 +60,37 @@ export class GroupsComponent {
     map((query): Tab => TABS.find(tab => tab.id === query.get('tab'))?.id ?? 'expenses')), { requireSync: true });
 
   readonly rows = computed(() => groupRows(this.overview()!, this.me));
+  readonly query = signal('');
+  /** The rows that have every word of the search */
+  readonly found = computed(() => {
+    const words = searchable(this.query()).split(/\s+/).filter(Boolean);
+    return words.length ? this.rows().filter(row => words.every(word => row.search.includes(word))) : this.rows();
+  });
+  readonly result = computed(() => {
+    if (!this.query().trim()) return '';
+    const count = this.found().length;
+    return !count ? 'Nothing matches' : count === 1 ? '1 result' : `${count} results`;
+  });
+  /** The same for screen readers, once the typing pauses */
+  readonly announced = toSignal(toObservable(this.result).pipe(debounceTime(300)), { initialValue: '' });
   /** The rest is behind "Show earlier expenses" */
   readonly limit = signal(ROWS_AT_FIRST);
   /** So many rows are in the page, up to the limit: all of them at once would block a slow phone */
   private readonly drawn = signal(0);
+  /** The names of the days shown so far, new after each answer. Making one is too slow to do it again for every key of a search. */
+  private readonly dayNames = computed(() => (this.rows(), new Map<string, string>()));
   readonly days = computed(() => {
     const days = new Map<string, GroupRow[]>();
-    for (const row of this.rows().slice(0, Math.min(this.drawn(), this.limit()))) days.set(row.day, [...days.get(row.day) ?? [], row]);
-    return [...days.values()].map(rows => ({ label: plainDayLabel(rows[0].day), rows }));
+    for (const row of this.found().slice(0, Math.min(this.drawn(), this.limit()))) {
+      const rows = days.get(row.day);
+      if (rows) rows.push(row);
+      else days.set(row.day, [row]);
+    }
+    const names = this.dayNames();
+    return [...days].map(([day, rows]) => {
+      if (!names.has(day)) names.set(day, plainDayLabel(day));
+      return { label: names.get(day)!, rows };
+    });
   });
   readonly balance = computed(() => this.overview()!.userSummaries.find(person => person.userId === this.me)?.balance ?? 0);
   readonly balanceLabel = computed(() => this.balance() > 0 ? "You're owed" : this.balance() < 0 ? 'You owe'
@@ -131,6 +154,14 @@ export class GroupsComponent {
     if (scrollY > top) scrollTo(0, top);
   }
 
+  search(query: string): void {
+    this.query.set(query);
+    // Clearing it, or "Show earlier expenses" after that, must not draw all rows of before at once
+    this.limit.set(ROWS_AT_FIRST);
+    this.drawn.update(rows => Math.min(rows, ROWS_AT_FIRST));
+    this.drawMore(); // it stops when a search has few results
+  }
+
   showEarlier(): void {
     const first = this.limit();
     this.limit.set(first * 2);
@@ -142,7 +173,7 @@ export class GroupsComponent {
 
   private drawMore(): void {
     clearTimeout(this.drawing);
-    if (this.drawn() >= Math.min(this.limit(), this.rows().length)) return;
+    if (this.drawn() >= Math.min(this.limit(), this.found().length)) return;
     this.drawn.update(rows => rows + AT_ONCE);
     this.drawing = setTimeout(() => this.drawMore());
   }
@@ -185,6 +216,7 @@ export class GroupsComponent {
     this.splitzService.onSaveExpense(expense).pipe(finalize(() => this.saving.set(false))).subscribe({
       next: () => {
         this.adding.set(false);
+        this.search(''); // otherwise the new one may be hidden
         this.splitzService.show('Expense added', 'success');
       },
       error: error => {

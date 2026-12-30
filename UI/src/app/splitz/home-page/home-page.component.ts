@@ -23,16 +23,30 @@ export class HomePageComponent implements OnInit {
     { name: 'Fuel', paidBy: 'Dev', amount: '₹1,140.00' }
   ];
 
-  readonly coloredCards = [
-    { title: 'Several people paid', text: 'Record who put in what, then split it equally or by exact amounts.', icon: 'users', colors: 'bg-travel-bg text-travel' },
-    { title: 'See where it goes', text: 'Spending by month and category for every group, with your share worked out.', icon: 'receipt-text', colors: 'bg-tint text-on-tint' },
-    { title: 'Fewer payments', text: 'Debts inside a group are simplified, so everyone settles up with fewer transfers.', icon: 'arrow-left-right', colors: 'bg-get-bg text-get' }
-  ] as const;
+  // What other apps keep for their paid plan. Only what Splitzy has today
+  readonly found = [
+    { name: 'Dinner at the shack', paidBy: 'Meera paid ₹3,860.00', category: ExpenseCategory.Food },
+    { name: 'Farewell dinner', paidBy: 'You paid ₹2,150.00', category: ExpenseCategory.Food }
+  ];
+  readonly months = [
+    { name: 'Jul', height: 38 }, { name: 'Aug', height: 56 }, { name: 'Sep', height: 30 },
+    { name: 'Oct', height: 70 }, { name: 'Nov', height: 48 }, { name: 'Dec', height: 92 }
+  ];
 
-  readonly cards = [
+  // The spec checks them against categorizeExpense. Not called here: its library would be in the first download
+  readonly typed = [
+    { text: 'Pizza night', name: 'Food', category: ExpenseCategory.Food },
+    { text: 'Petrol', name: 'Transportation', category: ExpenseCategory.Transportation },
+    { text: 'Electricity bill', name: 'Utilities', category: ExpenseCategory.Utilities }
+  ];
+
+  readonly basics = [
+    { title: 'Split it your way', text: 'Equally or by exact amounts, also when several people paid.', icon: 'users' },
+    { title: 'Exact to the paisa', text: 'Every split adds up, so nobody is left owing ₹0.01.', icon: 'circle-check' },
+    { title: 'Nothing gets lost', text: 'See who changed what, and bring back a deleted expense.', icon: 'refresh-cw' },
+    { title: 'Everyone is in', text: 'Share a link in your group chat, or add friends by email before they sign up.', icon: 'link' },
     { title: 'Polite reminders', text: 'Send a reminder by email, with the exact amount owed.', icon: 'bell' },
-    { title: 'One link to join', text: 'Drop the invite link in your group chat. No typing in emails.', icon: 'link' },
-    { title: 'Take it with you', text: 'Export a group to a CSV file that opens in Excel.', icon: 'download' }
+    { title: 'Built-in calculator', text: 'In the Android app: add up the bill right where you enter the amount.', icon: 'plus' }
   ] as const;
 
   constructor(private router: Router, private splitzService: SplitzService) { }

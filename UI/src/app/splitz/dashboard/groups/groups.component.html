@@ -48,6 +48,18 @@
   <div #sections class="grid grid-cols-1 items-start gap-x-5 gap-y-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] min-[81.25rem]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.15fr)] min-[100rem]:gap-x-8">
     <section aria-labelledby="expenses-title" class="lg:row-span-2" [class.max-lg:hidden]="tab() !== 'expenses'">
       <h2 id="expenses-title" class="mb-3.5 text-xl font-bold tracking-[-.03em] max-lg:sr-only">Expenses</h2>
+      <div class="relative mb-3.5 text-mute">
+        <app-icon name="search" class="pointer-events-none absolute top-[15px] left-4" />
+        <input #searchBox type="search" aria-label="Search expenses" placeholder="Search expenses or people" autocomplete="off"
+          [value]="query()" (input)="search(searchBox.value)"
+          class="h-[50px] w-full rounded-full border border-field-edge bg-soft pr-12 pl-[46px] text-ink placeholder:text-mute [&::-webkit-search-cancel-button]:hidden">
+        @if (query() && found().length) { <!-- Firefox has none of its own -->
+        <button type="button" aria-label="Clear search" (click)="search(''); searchBox.focus()"
+          class="absolute top-[3px] right-[3px] flex size-11 cursor-pointer items-center justify-center rounded-full focus-visible:outline-3 focus-visible:outline-brand"><app-icon name="x" [size]="18" /></button>
+        }
+      </div>
+      @if (result() && found().length) {<p aria-hidden="true" class="mb-2 px-0.5 text-sm text-mute">{{ result() }}</p>}
+      <p role="status" class="sr-only">{{ announced() }}</p>
       <div class="flex flex-col gap-3.5">
         @for (day of days(); track day.rows[0].day) {
         <div>
@@ -59,8 +71,16 @@
           </ul>
         </div>
         }
-        @if (rows().length > limit()) {
+        @if (found().length > limit()) {
         <button type="button" class="btn btn-outline" (click)="showEarlier()">Show earlier expenses</button>
+        }
+        @if (!found().length) {
+        <div class="flex flex-col items-center gap-3 rounded-card border border-line bg-card px-6 py-7 text-center">
+          <span class="flex h-[52px] w-[52px] items-center justify-center rounded-field bg-tint text-on-tint"><app-icon name="search-x" [size]="26" /></span>
+          <h3 class="text-lg font-bold tracking-[-.03em]">Nothing matches</h3>
+          <p class="text-mute">Try another name, person or amount.</p>
+          <button type="button" class="btn btn-soft btn-sm" (click)="search(''); searchBox.focus()">Clear search</button>
+        </div>
         }
       </div>
     </section>

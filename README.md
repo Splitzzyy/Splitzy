@@ -5,12 +5,29 @@
 
 Splitzy is a modern expense sharing platform that simplifies splitting bills and managing shared expenses with friends, roommates, and groups. Whether you're sharing dinner costs, splitting rent, or managing group travel expenses, Splitzy makes it easy to track who owes what and settle up seamlessly.
 
+## Free here, paid elsewhere
+
+Splitzy has no premium plan. These are often part of a paid one in other apps:
+
+| Feature | Web | Android |
+|---|---|---|
+| As many expenses a day as you like | ✅ | ✅ |
+| No ads | ✅ | ✅ |
+| Search a group's expenses by name or person | ✅ (also by amount) | ✅ |
+| Spending graph | ✅ | ✅ |
+| Receipt scan: the text is read on the phone, the picture isn't sent to our server | – | ✅ |
+
+Not there yet: currency conversion (rupees only), splitting a receipt item by item, and a default split per group.
+
 ## Features
 
 - **👥 Group Management**: Create and manage expense groups with multiple participants
 - **✉️ Invite by Email**: Add friends who haven't signed up yet; they can be part of expenses right away and keep everything when they join
 - **🔗 Invite by Link**: Share a link to a group; anyone who has it can join after signing in, for 7 days. Members can leave once they are settled up
 - **💸 Easy Expense Tracking**: Add expenses with a category, a date and a note, split equally or by amount, paid by one or several people
+- **🏷️ Smart Categorisation**: Type "dinner" and the expense is filed under Food; you can always change it
+- **🔀 Smart Simplify**: Debts inside a group become fewer payments, by default
+- **🧮 In the Android app**: A calculator in the expense form, and splits by percentage
 - **📊 Smart Calculations**: Automatic calculation of who owes whom and how much, exact to the paisa
 - **🕘 History and Restore**: See who changed what in an expense, and bring back a deleted one
 - **💳 Settlement Tracking**: Record payments, in full or in part, and undo a mistake
@@ -129,7 +146,7 @@ Self-hosted GitHub Actions runners in the cluster build the images and roll them
 ## Roadmap
 
 - [x] Android app: [download the newest release](https://github.com/Splitzzyy/Splitzy/releases/latest)
-- [ ] Percentage and share-based splits
+- [ ] Percentage and share-based splits on the web (the Android app has percentages)
 - [ ] Advanced analytics dashboard
 - [ ] Multi-currency support
 - [ ] Integration with payment systems

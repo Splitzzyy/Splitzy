@@ -19,6 +19,13 @@ describe('groupRows', () => {
     expect(row({ paidBy: 'Ananya', payerCount: 1 }).groupName).toBe('You paid ₹3,860.00');
   });
 
+  it('can be searched by the name behind "You", and a payment by its amount', () => {
+    expect(row({ paidBy: 'Ananya' }).search).toBe('dinner you paid ₹3860.00 ananya');
+    const [paid] = rows([], [payment(8, 7, '2026-12-14T10:00:00')]);
+    expect(paid.text).toBe('Dev paid you');
+    expect(paid.search).toBe('dev paid you payment dev ananya ₹1500.00');
+  });
+
   it('does not say "You" when two people have the same name', () => {
     expect(row({ paidBy: 'Ananya' }, [...members, { memberId: 10, memberName: 'Ananya', memberEmail: '' }]).groupName).toBe('Ananya paid ₹3,860.00');
   });
