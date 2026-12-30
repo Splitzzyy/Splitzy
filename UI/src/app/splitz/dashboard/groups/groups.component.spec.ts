@@ -326,6 +326,7 @@ describe('GroupsComponent', () => {
     const box = () => page().querySelector('input[type=search]') as HTMLInputElement;
     const search = (words: string) => { box().value = words; box().dispatchEvent(new Event('input')); refresh(); };
     const names = () => [...page().querySelectorAll('li[data-row] .font-semibold.wrap-anywhere')].map(name => name.textContent);
+    const announced = () => text('#expenses-title ~ [role=status]');
     const payment = { settlementId: 1, paidByUserId: 8, paidByName: 'Bob', paidToUserId: 7, paidToName: 'Me', amount: 40, createdAt: '2025-06-01T09:00:00' };
     const trip = () => group({
       expenses: [expense(1, { name: 'Dinner at the shack', amount: 12400 }), expense(2, { name: 'Fuel', paidBy: 'Kabir' })], settlements: [payment]
@@ -333,6 +334,7 @@ describe('GroupsComponent', () => {
 
     for (const [words, found] of [
       ['DINNER', ['Dinner at the shack']], [' fuel ', ['Fuel']], ['kabir', ['Fuel']], ['12400', ['Dinner at the shack']], ['12,400', ['Dinner at the shack']],
+      ['₹40', ['Bob paid you']], ['bob ₹40', ['Bob paid you']], ['₹12,400', ['Dinner at the shack']], ['(', []], ['.*', []],
       ['bob 12400', ['Dinner at the shack']], ['shack dinner', ['Dinner at the shack']], ['kabir dinner', []],
       ['bob', ['Dinner at the shack', 'Bob paid you']], ['  ', ['Dinner at the shack', 'Fuel', 'Bob paid you']]
     ] as const) {
@@ -340,7 +342,9 @@ describe('GroupsComponent', () => {
         await open(trip());
         search(words);
         expect(names()).toEqual([...found]);
-        expect(text('#expenses-title ~ [role=status]')).toBe(!words.trim() ? '' : !found.length ? 'Nothing matches' : found.length === 1 ? '1 result' : `${found.length} results`);
+        const result = !words.trim() ? '' : !found.length ? 'Nothing matches' : found.length === 1 ? '1 result' : `${found.length} results`;
+        expect(text('#expenses-title ~ p[aria-hidden]') ?? '').toBe(found.length ? result : '');
+        await until(() => announced() === result);
         expect(text('dl')).withContext('the spending stays that of the group').toContain('₹12,500.00');
       });
     }
@@ -349,7 +353,8 @@ describe('GroupsComponent', () => {
       await open(trip());
       search('hotel');
       expect(names()).toEqual([]);
-      expect(text('#expenses-title ~ [role=status]')).toBe('Nothing matches');
+      expect(text('h3')).toBe('Nothing matches');
+      expect(buttons('Clear search').length).toBe(1);
       press('Clear search');
       expect(names().length).toBe(3);
       expect(box().value).toBe('');
@@ -363,6 +368,50 @@ describe('GroupsComponent', () => {
       expect(buttons('Show earlier expenses')).toEqual([]);
       search('');
       expect(names().length).toBeLessThanOrEqual(30);
+    });
+
+    it('can be cleared with a button in the box, in every browser', async () => {
+      await open(trip());
+      expect(buttons('Clear search')).toEqual([]);
+      search('fuel');
+      press('Clear search');
+      expect(names().length).toBe(3);
+      expect(document.activeElement).toBe(box());
+    });
+
+    it('tells screen readers the result once, after the typing', async () => {
+      await open(trip());
+      const heard = new Set<string | undefined>();
+      for (const words of ['d', 'di', 'zz', 'fuel']) { search(words); heard.add(announced()); }
+      await until(() => (heard.add(announced()), announced() !== ''));
+      expect([...heard]).toEqual(['', '1 result']);
+    });
+
+    it('does not work out the names of the days again for every key', async () => {
+      await open(trip());
+      const format = spyOn(Intl.DateTimeFormat.prototype, 'formatToParts').and.callThrough();
+      search('d');
+      search('dinner');
+      expect(format).not.toHaveBeenCalled();
+    });
+
+    it('draws a few rows at a time after it is cleared', async () => {
+      const all = () => page().querySelectorAll('li[data-row]').length;
+      const drawn = (count: number) => until(() => (refresh(), all() === count));
+      await open(group({ expenses: Array.from({ length: 100 }, (_, i) => expense(i + 1)) }));
+      search('expense 98'); // while the first ones are still being drawn
+      await soon();
+      search('');
+      expect(all()).toBeLessThan(30);
+      await drawn(30);
+      press('Show earlier expenses');
+      await drawn(60);
+      search('expense 98');
+      search('');
+      expect(all()).toBe(30);
+      press('Show earlier expenses');
+      expect(all()).withContext('not 60 at once').toBe(36);
+      await drawn(60);
     });
 
     it('stays when the group is loaded again', async () => {
@@ -399,6 +448,7 @@ describe('GroupsComponent', () => {
       http.expectOne(SAVE).flush({});
       refresh();
       expect(form()).toBeUndefined();
+      expect((page().querySelector('input[type=search]') as HTMLInputElement).value).toBe('');
       expect(show.calls.allArgs()).toEqual([['Expense added', 'success']]);
       http.expectOne(api(environment.endpoints.DASHBOARD)).flush({});
       await reloaded(group({ expenses: [expense(1), expense(2)], debts: [debt(7, 8, 150)] }));

@@ -97,6 +97,12 @@ describe('HomePageComponent', () => {
     for (const width of [320, 360, 412, 1024]) {
       const copy = renderAtWidth(page, width);
       expect(copy.documentElement.scrollWidth).withContext(`${width}px`).toBeLessThanOrEqual(width);
+      // The page cuts off what is too wide, so scrollWidth doesn't show it
+      for (const card of copy.querySelectorAll('h2 ~ .grid > *, div:has(> h2) ~ .grid > *')) {
+        const edge = card.getBoundingClientRect().right;
+        expect(edge).withContext(`${width}px: ${card.querySelector('h3')!.textContent}`).toBeLessThanOrEqual(width - 20);
+        for (const part of card.querySelectorAll('*')) expect(part.getBoundingClientRect().right).withContext(`${width}px: ${part.textContent}`).toBeLessThanOrEqual(edge - 16);
+      }
       copy.defaultView!.frameElement!.remove();
     }
   });

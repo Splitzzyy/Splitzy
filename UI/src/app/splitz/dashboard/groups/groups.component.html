@@ -52,9 +52,14 @@
         <app-icon name="search" class="pointer-events-none absolute top-[15px] left-4" />
         <input #searchBox type="search" aria-label="Search expenses" placeholder="Search expenses or people" autocomplete="off"
           [value]="query()" (input)="search(searchBox.value)"
-          class="h-[50px] w-full rounded-full border border-field-edge bg-soft pr-4 pl-[46px] text-ink placeholder:text-mute">
+          class="h-[50px] w-full rounded-full border border-field-edge bg-soft pr-12 pl-[46px] text-ink placeholder:text-mute [&::-webkit-search-cancel-button]:hidden">
+        @if (query() && found().length) { <!-- Firefox has none of its own -->
+        <button type="button" aria-label="Clear search" (click)="search(''); searchBox.focus()"
+          class="absolute top-[3px] right-[3px] flex size-11 cursor-pointer items-center justify-center rounded-full focus-visible:outline-3 focus-visible:outline-brand"><app-icon name="x" [size]="18" /></button>
+        }
       </div>
-      <p role="status" [class]="query().trim() && found().length ? 'mb-2 px-0.5 text-sm text-mute' : 'sr-only'">{{ !query().trim() ? '' : found().length ? found().length + (found().length === 1 ? ' result' : ' results') : 'Nothing matches' }}</p>
+      @if (result() && found().length) {<p aria-hidden="true" class="mb-2 px-0.5 text-sm text-mute">{{ result() }}</p>}
+      <p role="status" class="sr-only">{{ announced() }}</p>
       <div class="flex flex-col gap-3.5">
         @for (day of days(); track day.rows[0].day) {
         <div>

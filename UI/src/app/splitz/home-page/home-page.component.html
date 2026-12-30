@@ -66,7 +66,7 @@
         <p class="max-w-[560px] text-lg leading-[1.6] text-pretty text-mute">No premium plan, no trial. Everyone in the group gets everything.</p>
       </div>
       <!-- The pictures repeat what the text next to them says: hidden from screen readers -->
-      <div class="grid gap-5 lg:grid-cols-6">
+      <div class="grid grid-cols-1 gap-5 lg:grid-cols-6">
         <div class="flex flex-col justify-between gap-6 rounded-[26px_26px_64px_26px] bg-hero p-[27px] text-on-hero lg:col-span-2">
           <p aria-hidden="true" class="flex items-end gap-3 leading-none font-bold tracking-[-.06em]"><span class="text-[88px]">0</span><span class="pb-2 text-[21px] leading-[1.15] tracking-[-.03em]">daily limits<br>ads</span></p>
           <div class="flex flex-col gap-2">
@@ -107,14 +107,14 @@
         </div>
 
         <div class="flex flex-col justify-between gap-6 rounded-[26px_26px_64px_26px] bg-travel-bg p-[27px] text-travel lg:col-span-3">
-          <div aria-hidden="true" class="flex h-[150px] items-center justify-center gap-4">
-            <span class="flex h-[136px] w-[104px] -rotate-6 flex-col gap-2 rounded-xl border border-line bg-card p-3 text-ink">
+          <div aria-hidden="true" class="flex h-[150px] items-center justify-center gap-2 lg:gap-4">
+            <span class="flex h-[136px] w-[104px] flex-none -rotate-6 max-[379px]:w-[88px] flex-col gap-2 rounded-xl border border-line bg-card p-3 text-ink max-[379px]:p-2.5">
               <span class="text-xs font-bold">Beach Café</span>
               <span class="h-1.5 w-full rounded-full bg-track"></span><span class="h-1.5 w-4/5 rounded-full bg-track"></span><span class="h-1.5 w-full rounded-full bg-track"></span>
               <span class="mt-auto flex flex-col border-t border-dashed border-edge pt-1.5 text-xs">Total<b class="text-sm tabular-nums">₹1,284.00</b></span>
             </span>
             <app-icon name="arrow-right" [size]="26" />
-            <span class="flex flex-col rounded-[18px] border border-line bg-card px-4 py-3 text-ink"><span class="text-sm text-mute">Amount</span><b class="text-xl tracking-[-.03em] tabular-nums">₹1,284.00</b></span>
+            <span class="flex flex-col rounded-[18px] border border-line bg-card px-4 py-3 text-ink max-[379px]:px-3"><span class="text-sm text-mute">Amount</span><b class="text-xl tracking-[-.03em] tabular-nums max-[379px]:text-base">₹1,284.00</b></span>
           </div>
           <div class="flex flex-col gap-2">
             <h3 class="text-[27px] leading-[1.2] font-extrabold tracking-[-.04em]">Scan a receipt</h3>
@@ -126,7 +126,7 @@
 
     <section class="flex flex-col gap-7">
       <h2 class="max-w-[900px] text-[clamp(38px,4.4vw,56px)] leading-[1.06] font-extrabold tracking-[-.05em] text-balance">Smart, <span class="text-brand">by default.</span></h2>
-      <div class="grid gap-5 lg:grid-cols-2">
+      <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <div class="flex flex-col justify-between gap-6 rounded-[26px_26px_64px_26px] bg-get-bg p-[27px] text-get">
           <div aria-hidden="true" class="flex min-h-[176px] flex-col justify-center gap-3 font-semibold">
             <span class="text-sm">Dev owes Kabir, Kabir owes Meera</span>

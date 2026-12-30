@@ -28,9 +28,10 @@ describe('index.html', () => {
   });
 
   it('says that scanning is in the Android app', () => {
-    const about = [...page.querySelectorAll('meta[content]')].map(meta => meta.getAttribute('content')!).filter(text => /scan|receipt/i.test(text));
+    const about = [...page.querySelectorAll('meta[content]')].map(meta => meta.getAttribute('content')!)
+      .concat(structuredData(page).description).filter(text => /scan|receipt/i.test(text));
     expect(about.length).toBe(3);
-    about.forEach(text => expect(text).toMatch(/scan[^.]*Android/));
+    about.forEach(text => expect(text).toMatch(/scan[^.]*Android/i));
   });
 
   it('fills in the address of the site', () => {

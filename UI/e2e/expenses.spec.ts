@@ -37,6 +37,7 @@ test('expenses split equally, by amount and with several payers', async ({ perso
 
   await test.step('several payers: 900.00, Anna paid 100 and Ben 800', async () => {
     await openGroup(page, 'Goa trip');
+    await (await section(page, 'Expenses')).getByLabel('Search expenses').fill('dinner');
     const form = await newExpense(page, 'Fuel', '900');
     await form.getByRole('button', { name: 'Several people' }).click();
     await form.getByLabel('You paid').fill('100');
@@ -45,6 +46,9 @@ test('expenses split equally, by amount and with several payers', async ({ perso
     await expect(form.getByText('You owe ₹200.00')).toBeVisible();
     await expectAccessible(page);
     await save(page, form);
+    const expenses = await section(page, 'Expenses');
+    await expect(expenses.getByLabel('Search expenses')).toHaveValue('');
+    await expect(expenses).toContainText('Fuel');
   });
   // 300 each. Anna -333.20 + 100 - 300, Ben 1166.60 + 800 - 300, Cara -833.40 - 300
   await expectBalances('Goa trip', [[anna, -533.20], [ben, 1666.60], [cara, -1133.40]]);
