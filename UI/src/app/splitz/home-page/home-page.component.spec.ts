@@ -3,6 +3,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router, provideRouter } from '@angular/router';
 import { renderAtWidth } from '../../testing/render-at-width';
+import { categorizeExpense } from '../utils/expense-categorizer.util';
+import { ExpenseCategory } from '../splitz.model';
 import { HomePageComponent } from './home-page.component';
 
 describe('HomePageComponent', () => {
@@ -29,9 +31,30 @@ describe('HomePageComponent', () => {
 
   it('claims nothing that is not true', () => {
     open();
-    expect(page.textContent).not.toMatch(/100\+|10k\+|1k\+|thousands of users|happy users|scan/i);
+    expect(page.textContent).not.toMatch(/100\+|10k\+|1k\+|thousands of users|happy users/i);
+    // Not built: other apps have these in their paid plan
+    expect(page.textContent).not.toMatch(/currenc|convert|itemi[sz]e|default split|percent|import/i);
     // Few, but not always the fewest: see ExpenseSimplifier
     expect(page.textContent).not.toMatch(/fewest|as few/i);
+  });
+
+  it('shows what others charge for, and that scanning is only in the Android app', () => {
+    open();
+    const cards = [...page.querySelectorAll('h3')].map(h => [h.textContent!.trim(), h.nextElementSibling!.textContent!.trim()]);
+    expect(cards.map(([title]) => title)).toEqual([
+      'Add as many as you like', 'Find any expense in a group', 'See where the money goes', 'Scan a receipt',
+      'Smart simplify', 'Smart categorisation',
+      'Split it your way', 'Exact to the paisa', 'Nothing gets lost', 'Everyone is in', 'Polite reminders', 'Built-in calculator'
+    ]);
+    expect(cards.filter(([, text]) => /^In the Android app:/.test(text)).map(([title]) => title)).toEqual(['Scan a receipt', 'Built-in calculator']);
+  });
+
+  it('shows the categories that the expense form would pick', () => {
+    open();
+    for (const { text, name, category } of fixture.componentInstance.typed) {
+      expect(categorizeExpense(text)).withContext(text).toBe(category);
+      expect(ExpenseCategory[category]).toBe(name);
+    }
   });
 
   it('leads to log in and sign up with real links', () => {

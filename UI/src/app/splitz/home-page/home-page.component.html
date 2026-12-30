@@ -15,7 +15,7 @@
         <h1 class="text-[clamp(42px,4.9vw,64px)] max-[379px]:text-[39px] leading-[1.06] font-bold tracking-[-.06em]">
           More memories.<br>Less <span class="text-brand">money math.</span></h1>
         <p class="max-w-[460px] text-lg leading-[1.6] text-pretty text-mute">
-          Add what each person paid. Splitzy works out who owes whom, so you settle up in fewer payments.</p>
+          Add what each person paid. Splitzy works out who owes whom. Free, with no daily limit and no ads.</p>
         <div class="flex flex-wrap gap-3">
           <a routerLink="/register" class="btn btn-main min-h-14 px-7 text-base">
             Create a free account<app-icon name="arrow-right" [size]="19" /></a>
@@ -61,24 +61,118 @@
     </section>
 
     <section class="flex flex-col gap-7">
-      <h2 class="max-w-[560px] text-[34px] leading-[1.1] font-bold tracking-[-.03em] text-balance">Built for how groups really pay</h2>
-      <div class="grid grid-cols-[repeat(auto-fit,minmax(min(290px,100%),1fr))] gap-5">
-        @for (card of coloredCards; track card.title) {
-        <div class="flex flex-col gap-3 rounded-[26px_26px_64px_26px] p-[27px]" [class]="card.colors">
-          <span class="flex size-12 items-center justify-center rounded-[17px] border border-current">
-            <app-icon [name]="card.icon" [size]="24" /></span>
-          <h3 class="text-[21px] leading-[1.4] font-bold tracking-[-.03em]">{{ card.title }}</h3>
-          <p class="text-pretty">{{ card.text }}</p>
-        </div>
-        }
-        @for (card of cards; track card.title) {
-        <div class="flex flex-col gap-3 rounded-card border border-line bg-card p-[26px]">
-          <app-tile [icon]="card.icon" [size]="48" />
-          <h3 class="text-[21px] leading-[1.4] font-bold tracking-[-.03em]">{{ card.title }}</h3>
-          <p class="text-pretty text-mute">{{ card.text }}</p>
-        </div>
-        }
+      <div class="flex flex-col gap-3">
+        <h2 class="max-w-[900px] text-[clamp(38px,4.4vw,56px)] leading-[1.06] font-extrabold tracking-[-.05em] text-balance">Paid in other apps. <span class="text-brand">Free in Splitzy.</span></h2>
+        <p class="max-w-[560px] text-lg leading-[1.6] text-pretty text-mute">No premium plan, no trial. Everyone in the group gets everything.</p>
       </div>
+      <!-- The pictures repeat what the text next to them says: hidden from screen readers -->
+      <div class="grid gap-5 lg:grid-cols-6">
+        <div class="flex flex-col justify-between gap-6 rounded-[26px_26px_64px_26px] bg-hero p-[27px] text-on-hero lg:col-span-2">
+          <p aria-hidden="true" class="flex items-end gap-3 leading-none font-bold tracking-[-.06em]"><span class="text-[88px]">0</span><span class="pb-2 text-[21px] leading-[1.15] tracking-[-.03em]">daily limits<br>ads</span></p>
+          <div class="flex flex-col gap-2">
+            <h3 class="text-[27px] leading-[1.2] font-extrabold tracking-[-.04em]">Add as many as you like</h3>
+            <p class="text-pretty">A weekend trip has more than a handful of expenses a day. Add them all, without waiting and without ads.</p>
+          </div>
+        </div>
+
+        <div class="flex flex-col justify-between gap-6 rounded-card border border-line bg-card p-[26px] lg:col-span-4">
+          <div aria-hidden="true" class="flex flex-col gap-3">
+            <span class="flex h-[50px] items-center gap-2.5 rounded-full border border-field-edge bg-soft px-4"><app-icon name="search" class="text-mute" />dinner</span>
+            <div class="rounded-[18px] border border-line">
+              @for (expense of found; track expense.name) {
+              <div class="flex items-center gap-3 border-b border-line px-4 py-2.5 last:border-b-0">
+                <app-tile [category]="expense.category" [size]="40" />
+                <span class="flex min-w-0 flex-col"><span class="font-semibold">{{ expense.name }}</span><span class="text-sm text-mute tabular-nums">{{ expense.paidBy }}</span></span>
+              </div>
+              }
+            </div>
+          </div>
+          <div class="flex flex-col gap-2">
+            <h3 class="text-[27px] leading-[1.2] font-extrabold tracking-[-.04em]">Find any expense in a group</h3>
+            <p class="text-pretty text-mute">Search by what it was, who paid or how much. Results show while you type.</p>
+          </div>
+        </div>
+
+        <div class="flex flex-col justify-between gap-6 rounded-card border border-line bg-card p-[26px] lg:col-span-3">
+          <div aria-hidden="true" class="grid h-[150px] grid-cols-6 items-end gap-2 text-center text-xs text-mute">
+            @for (month of months; track month.name) {
+            <span class="flex h-full flex-col items-center justify-end gap-1.5">
+              <span class="w-full max-w-10 rounded-t-lg" [class]="$last ? 'bg-brand' : 'bg-bar'" [style.height.%]="month.height * .85"></span>{{ month.name }}</span>
+            }
+          </div>
+          <div class="flex flex-col gap-2">
+            <h3 class="text-[27px] leading-[1.2] font-extrabold tracking-[-.04em]">See where the money goes</h3>
+            <p class="text-pretty text-mute">A graph of every month, the categories behind it, and your own share.</p>
+          </div>
+        </div>
+
+        <div class="flex flex-col justify-between gap-6 rounded-[26px_26px_64px_26px] bg-travel-bg p-[27px] text-travel lg:col-span-3">
+          <div aria-hidden="true" class="flex h-[150px] items-center justify-center gap-4">
+            <span class="flex h-[136px] w-[104px] -rotate-6 flex-col gap-2 rounded-xl border border-line bg-card p-3 text-ink">
+              <span class="text-xs font-bold">Beach Café</span>
+              <span class="h-1.5 w-full rounded-full bg-track"></span><span class="h-1.5 w-4/5 rounded-full bg-track"></span><span class="h-1.5 w-full rounded-full bg-track"></span>
+              <span class="mt-auto flex flex-col border-t border-dashed border-edge pt-1.5 text-xs">Total<b class="text-sm tabular-nums">₹1,284.00</b></span>
+            </span>
+            <app-icon name="arrow-right" [size]="26" />
+            <span class="flex flex-col rounded-[18px] border border-line bg-card px-4 py-3 text-ink"><span class="text-sm text-mute">Amount</span><b class="text-xl tracking-[-.03em] tabular-nums">₹1,284.00</b></span>
+          </div>
+          <div class="flex flex-col gap-2">
+            <h3 class="text-[27px] leading-[1.2] font-extrabold tracking-[-.04em]">Scan a receipt</h3>
+            <p class="text-pretty">In the Android app: take a picture, check the amount, done. The text is read on your phone, and the picture isn't sent to our server.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-7">
+      <h2 class="max-w-[900px] text-[clamp(38px,4.4vw,56px)] leading-[1.06] font-extrabold tracking-[-.05em] text-balance">Smart, <span class="text-brand">by default.</span></h2>
+      <div class="grid gap-5 lg:grid-cols-2">
+        <div class="flex flex-col justify-between gap-6 rounded-[26px_26px_64px_26px] bg-get-bg p-[27px] text-get">
+          <div aria-hidden="true" class="flex min-h-[176px] flex-col justify-center gap-3 font-semibold">
+            <span class="text-sm">Dev owes Kabir, Kabir owes Meera</span>
+            <div class="flex flex-col gap-2 font-normal">
+              <span class="flex items-center gap-2 line-through">Dev<app-icon name="arrow-right" [size]="16" />Kabir<span class="ml-auto tabular-nums">₹500.00</span></span>
+              <span class="flex items-center gap-2 line-through">Kabir<app-icon name="arrow-right" [size]="16" />Meera<span class="ml-auto tabular-nums">₹500.00</span></span>
+            </div>
+            <span class="flex items-center gap-2.5 rounded-[18px] border border-line bg-card px-4 py-3 text-lg font-bold text-ink">Dev<app-icon name="arrow-right" [size]="18" class="text-brand" />Meera<span class="ml-auto tabular-nums">₹500.00</span></span>
+          </div>
+          <div class="flex flex-col gap-2">
+            <h3 class="text-[27px] leading-[1.2] font-extrabold tracking-[-.04em]">Smart simplify</h3>
+            <p class="text-pretty">Two debts become one payment. Every group is simplified from the start, with nothing to turn on.</p>
+          </div>
+        </div>
+
+        <div class="flex flex-col justify-between gap-6 rounded-card border border-line bg-card p-[26px]">
+          <ul aria-hidden="true" class="flex min-h-[176px] flex-col justify-center gap-2.5">
+            @for (item of typed; track item.text) {
+            <li class="flex items-center gap-3 rounded-[18px] bg-soft py-2 pr-4 pl-2">
+              <app-tile [category]="item.category" [size]="40" />
+              <span class="min-w-0 flex-1 font-semibold">{{ item.text }}</span>
+              <span class="text-sm font-semibold text-mute">{{ item.name }}</span>
+            </li>
+            }
+          </ul>
+          <div class="flex flex-col gap-2">
+            <h3 class="text-[27px] leading-[1.2] font-extrabold tracking-[-.04em]">Smart categorisation</h3>
+            <p class="text-pretty text-mute">Type what it was for, and Splitzy picks the category. You can always change it.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="flex flex-col gap-7">
+      <h2 class="max-w-[900px] text-[clamp(38px,4.4vw,56px)] leading-[1.06] font-extrabold tracking-[-.05em] text-balance">And the basics, done right</h2>
+      <ul class="grid gap-5 grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))]">
+        @for (item of basics; track item.title) {
+        <li class="flex gap-4 rounded-card border border-line bg-card p-[22px]">
+          <app-tile [icon]="item.icon" [size]="48" />
+          <div class="flex min-w-0 flex-col gap-1">
+            <h3 class="text-xl leading-[1.3] font-extrabold tracking-[-.03em]">{{ item.title }}</h3>
+            <p class="text-pretty text-mute">{{ item.text }}</p>
+          </div>
+        </li>
+        }
+      </ul>
     </section>
 
     <section class="flex flex-col items-start gap-5 rounded-[32px_32px_88px_32px] bg-hero px-10 py-11 text-on-hero lg:flex-row lg:items-center lg:justify-between">

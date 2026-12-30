@@ -2,6 +2,7 @@ import { Locator } from '@playwright/test';
 import { expect, expectAccessible, test } from './fixtures';
 
 for (const [path, heading] of [
+  ['/welcome', /^More memories/],
   ['/forgot-password', /password/i],
   ['/setup-password?token=e2e', /password/i],
   ['/verify-email', 'Verify your email'],

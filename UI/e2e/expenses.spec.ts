@@ -49,6 +49,25 @@ test('expenses split equally, by amount and with several payers', async ({ perso
   // 300 each. Anna -333.20 + 100 - 300, Ben 1166.60 + 800 - 300, Cara -833.40 - 300
   await expectBalances('Goa trip', [[anna, -533.20], [ben, 1666.60], [cara, -1133.40]]);
 
+  await test.step('search in the group: by name, person and amount', async () => {
+    await openGroup(page, 'Goa trip');
+    const expenses = await section(page, 'Expenses');
+    const rows = expenses.getByRole('listitem');
+    const search = expenses.getByLabel('Search expenses');
+    await expect(rows).toHaveCount(3);
+    for (const [words, found] of [['dinn', 'Dinner'], ['ben paid 2500', 'Hotel'], ['900', 'Fuel']]) {
+      await search.fill(words);
+      await expect(rows).toHaveCount(1);
+      await expect(rows).toContainText(found);
+    }
+    await search.fill('nothing like this');
+    await expect(rows).toHaveCount(0);
+    await expectAccessible(page);
+    await expenses.getByRole('button', { name: 'Clear search' }).click();
+    await expect(rows).toHaveCount(3);
+    await expect(search).toBeFocused();
+  });
+
   await test.step('spending by month, with the keyboard', async () => {
     // Dinner goes to another month of this year, whatever today is
     const now = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Kolkata', year: 'numeric', month: 'numeric' }).formatToParts();

@@ -60,13 +60,20 @@ export class GroupsComponent {
     map((query): Tab => TABS.find(tab => tab.id === query.get('tab'))?.id ?? 'expenses')), { requireSync: true });
 
   readonly rows = computed(() => groupRows(this.overview()!, this.me));
+  readonly query = signal('');
+  /** The rows that have every word of the search: name, who paid, amount. Commas don't matter, so 12400 finds ₹12,400.00 */
+  readonly found = computed(() => {
+    const plain = (text: string) => text.toLowerCase().replaceAll(',', '');
+    const words = plain(this.query()).split(/\s+/);
+    return this.rows().filter(row => words.every(word => plain(`${row.text} ${row.groupName}`).includes(word)));
+  });
   /** The rest is behind "Show earlier expenses" */
   readonly limit = signal(ROWS_AT_FIRST);
   /** So many rows are in the page, up to the limit: all of them at once would block a slow phone */
   private readonly drawn = signal(0);
   readonly days = computed(() => {
     const days = new Map<string, GroupRow[]>();
-    for (const row of this.rows().slice(0, Math.min(this.drawn(), this.limit()))) days.set(row.day, [...days.get(row.day) ?? [], row]);
+    for (const row of this.found().slice(0, Math.min(this.drawn(), this.limit()))) days.set(row.day, [...days.get(row.day) ?? [], row]);
     return [...days.values()].map(rows => ({ label: plainDayLabel(rows[0].day), rows }));
   });
   readonly balance = computed(() => this.overview()!.userSummaries.find(person => person.userId === this.me)?.balance ?? 0);
@@ -131,6 +138,11 @@ export class GroupsComponent {
     if (scrollY > top) scrollTo(0, top);
   }
 
+  search(query: string): void {
+    this.query.set(query);
+    this.limit.set(ROWS_AT_FIRST); // clearing it must not draw hundreds of rows at once
+  }
+
   showEarlier(): void {
     const first = this.limit();
     this.limit.set(first * 2);
@@ -185,6 +197,7 @@ export class GroupsComponent {
     this.splitzService.onSaveExpense(expense).pipe(finalize(() => this.saving.set(false))).subscribe({
       next: () => {
         this.adding.set(false);
+        this.search(''); // otherwise the new one may be hidden
         this.splitzService.show('Expense added', 'success');
       },
       error: error => {
