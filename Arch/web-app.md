@@ -30,7 +30,7 @@ flowchart TD
 |---|---|
 | Home | What do I owe or get in total, with whom, what happened last? Settle up and remind from here |
 | Groups | Where do I stand in each group? With search and a filter |
-| Group | What was spent, who pays whom, what does the group spend per month and category? |
+| Group | What was spent, who pays whom, what does the group spend per month and category? The search looks through the expenses and payments of this group, in the browser: the page has all of them. Its limits: [Paging](tech-choices.md#paging) |
 | Activity | What happened in all my groups? Expenses open from here, also deleted ones, to restore them |
 | Account | Name, password, theme, deleting the account |
 
