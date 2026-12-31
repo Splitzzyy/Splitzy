@@ -101,7 +101,7 @@ feature/fix branch ──PR──▶ beta ──PR (promotion)──▶ main ─
 | Pipeline | Trigger | Purpose |
 |----------|---------|---------|
 | **PR Build** (`pr-build.yml`) | Pull requests to `main` and `beta` | Branch policy (only `beta` → `main`), build and tests of backend and UI, end-to-end tests |
-| **Build and Deploy** (`build_and_deploy.yml`) | Push to `main`, manual | Builds changed images on a self-hosted runner in the cluster, pushes them to Docker Hub and rolls them out with `kubectl set image` (rolled back if the rollout fails) |
+| **Build and Deploy** (`build_and_deploy.yml`) | Push to `main` (production) or `beta` ([beta environment](deploy/k8s/beta.md)), manual | Builds changed images on a self-hosted runner in the cluster, pushes them to Docker Hub and rolls them out with `kubectl set image` (rolled back if the rollout fails) |
 | **Uptime** (`uptime.yml`) | Every 5 minutes, manual | Owner-only outage alert from GitHub (see [outage alerts](deploy/k8s/README.md)) |
 | **Dependabot Manual Trigger** (`dependabot-manual.yml`) | Manual | Asks Dependabot to rebase or recreate its open pull requests |
 
@@ -123,13 +123,14 @@ A self-hosted k3s cluster, reached through a Cloudflare Tunnel: Cloudflare → `
 - `splitzy`: `splitzy-ui` (nginx serving the Angular app and forwarding `/api/*` to the API), `splitzy-api` (ASP.NET Core API), `cloudflared`
 - `database`: PostgreSQL (StatefulSet)
 - `messaging`: RabbitMQ (StatefulSet)
+- `splitzy-beta`: the [beta environment](deploy/k8s/beta.md), with its own UI, API, database and queues
 
 Self-hosted GitHub Actions runners in the cluster build the images and roll them out (see CI/CD above).
 
 **Outage alerts:** a watchdog CronJob emails verified users when Splitzy has been down for 5 minutes and again when it is back, and a GitHub workflow alerts the owner if the whole setup is unreachable. The watchdog can also tell the owner when RabbitMQ is down or an email failed for good. Details, apply steps and the test procedure: [`deploy/k8s/README.md`](deploy/k8s/README.md).
 
 ### Beta
-- `beta` is the integration and test branch that every PR targets; there is no deployed beta site
+- `beta` is the integration and test branch that every PR targets. Merging into it deploys to the [beta environment](deploy/k8s/beta.md)
 - Promotion is a `beta` → `main` PR; merging it deploys to production
 - Back up the production database before a promotion with migrations: the API applies them at startup
 - To go back to an older release, roll back the code and leave the database as it is. Never run a migration's `Down` on production: it can delete the expense history for good. See [Rolling back](Arch/system-overview.md#rolling-back)

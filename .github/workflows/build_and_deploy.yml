@@ -1,11 +1,15 @@
-name: Build and Deploy (production)
+name: Build and Deploy
 
+# Branch main goes to production (namespace splitzy), branch beta to the beta environment (splitzy-beta,
+# deploy/k8s/beta.md).
+#
 # Builds images on the self-hosted runner "splitzy-build" (Docker-in-Docker on the k3s cluster),
 # pushes them to Docker Hub and rolls them out with the runner "splitzy-deploy", whose Kubernetes
-# access is limited to updating splitzy-api / splitzy-ui in namespace splitzy, plus get/patch on
+# access is limited to updating splitzy-api / splitzy-ui in namespaces splitzy and splitzy-beta, plus get/patch on
 # cronjob/splitzy-watchdog to keep the outage watchdog's image in step (deploy/k8s/README.md).
 #
-# The runner group of splitzy-deploy only accepts this file on refs/heads/main.
+# The runner group of splitzy-deploy only accepts this file on refs/heads/main and refs/heads/beta. The runner can
+# change production from either branch: both need a reviewed pull request, which only repository admins can bypass.
 # Never add pull_request / pull_request_target triggers: these jobs run on the cluster,
 # and the build runner is privileged.
 
@@ -13,6 +17,7 @@ on:
   push:
     branches:
       - main
+      - beta
   workflow_dispatch:
     inputs:
       target:
@@ -22,7 +27,7 @@ on:
         default: all
 
 concurrency:
-  group: deploy-production
+  group: deploy-${{ github.ref_name == 'main' && 'production' || 'beta' }}
   cancel-in-progress: false
 
 permissions:
@@ -30,6 +35,7 @@ permissions:
 
 env:
   REGISTRY: docker.io/rghvgrv
+  NAMESPACE: ${{ github.ref_name == 'main' && 'splitzy' || 'splitzy-beta' }}
 
 jobs:
   changes:
@@ -109,7 +115,7 @@ jobs:
       always() && !failure() && !cancelled() &&
       (needs.changes.outputs.api == 'true' || needs.changes.outputs.ui == 'true')
     runs-on: splitzy-deploy
-    environment: production
+    environment: ${{ github.ref_name == 'main' && 'production' || 'beta' }}
     env:
       DEPLOY_API: ${{ needs.changes.outputs.api }}
       DEPLOY_UI: ${{ needs.changes.outputs.ui }}
@@ -129,19 +135,19 @@ jobs:
           # The API applies database migrations before it reports healthy. The UI goes out only after that,
           # so a new web app never runs against an older API that would ignore fields it sends.
           if [ "$DEPLOY_API" = "true" ]; then
-            ~/kubectl -n splitzy set image deploy/splitzy-api api="$REGISTRY/splitzy-api:$tag"
-            ~/kubectl -n splitzy rollout status deploy/splitzy-api --timeout=5m
+            ~/kubectl -n "$NAMESPACE" set image deploy/splitzy-api api="$REGISTRY/splitzy-api:$tag"
+            ~/kubectl -n "$NAMESPACE" rollout status deploy/splitzy-api --timeout=5m
           fi
           if [ "$DEPLOY_UI" = "true" ]; then
-            ~/kubectl -n splitzy set image deploy/splitzy-ui nginx="$REGISTRY/splitzy-ui:$tag"
+            ~/kubectl -n "$NAMESPACE" set image deploy/splitzy-ui nginx="$REGISTRY/splitzy-ui:$tag"
             echo "UI_ROLLED_OUT=true" >> "$GITHUB_ENV"
-            ~/kubectl -n splitzy rollout status deploy/splitzy-ui --timeout=2m
+            ~/kubectl -n "$NAMESPACE" rollout status deploy/splitzy-ui --timeout=2m
           fi
 
       # OPS-4: the outage watchdog runs the API image, so it follows each API deploy. Until deploy/k8s/watchdog.yaml
       # and the Role change are applied this step only warns; it never fails (or rolls back) the deploy.
       - name: Update watchdog image
-        if: env.DEPLOY_API == 'true'
+        if: env.DEPLOY_API == 'true' && github.ref_name == 'main'
         continue-on-error: true
         run: |
           if ~/kubectl -n splitzy get cronjob/splitzy-watchdog >/dev/null 2>&1; then
@@ -153,6 +159,6 @@ jobs:
       - name: Roll back on failure
         if: failure()
         run: |
-          if [ "$DEPLOY_API" = "true" ]; then ~/kubectl -n splitzy rollout undo deploy/splitzy-api; fi
+          if [ "$DEPLOY_API" = "true" ]; then ~/kubectl -n "$NAMESPACE" rollout undo deploy/splitzy-api; fi
           # Only if its image was changed: the UI is not touched when the API rollout fails
-          if [ "${UI_ROLLED_OUT:-}" = "true" ]; then ~/kubectl -n splitzy rollout undo deploy/splitzy-ui; fi
+          if [ "${UI_ROLLED_OUT:-}" = "true" ]; then ~/kubectl -n "$NAMESPACE" rollout undo deploy/splitzy-ui; fi

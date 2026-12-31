@@ -7,7 +7,7 @@ How it works and why it's built this way: [`Arch/outage-alerts.md`](../../Arch/o
 - **In `database`:** NetworkPolicy `postgres-from-watchdog`.
 - **In `messaging`:** NetworkPolicy `rabbitmq-from-watchdog`.
 
-Role `deployer` needs `get`/`patch` on `cronjobs/splitzy-watchdog` (apiGroup `batch`), so that "Build and Deploy (production)" can keep the image in step with the API.
+Role `deployer` needs `get`/`patch` on `cronjobs/splitzy-watchdog` (apiGroup `batch`), so that "Build and Deploy" can keep the image in step with the API.
 
 ## Least-privilege settings
 
