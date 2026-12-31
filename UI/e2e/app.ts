@@ -41,7 +41,7 @@ export async function save(page: Page, form: Locator): Promise<void> {
 
 /** On the group page */
 export async function openMembers(page: Page, group: string): Promise<Locator> {
-  await page.getByRole('main').getByRole('button', { name: /^\d+ members?$/ }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Group details' }).click();
   return page.getByRole('dialog', { name: group });
 }
 

@@ -5,12 +5,15 @@
 </app-message-page>
 } @else {
 <div class="flex flex-col gap-3.5 px-5 pt-3.5 pb-28 text-[15px] text-ink lg:gap-7 lg:px-[clamp(20px,2.4vw,48px)] lg:pt-8 lg:pb-7 max-lg:[&_button]:scroll-my-24">
-  <div class="flex min-h-11 items-center gap-2 lg:min-h-[50px] lg:gap-4">
+  <div class="flex min-h-[50px] items-center gap-2 lg:min-h-[58px] lg:gap-4">
     <button type="button" aria-label="Back" (click)="goBack()" class="btn btn-text btn-sm -ml-3 w-11 flex-none text-ink lg:hidden"><app-icon name="chevron-left" [size]="24" [stroke]="2.2" /></button>
     @if (overview(); as group) {
-    <h1 tabindex="-1" class="min-w-0 flex-1 text-2xl leading-tight font-bold tracking-[-.03em] outline-none wrap-anywhere max-lg:line-clamp-3 lg:text-[30px]">{{ group.name }}</h1>
-    <button type="button" class="btn btn-outline flex-none max-lg:min-h-11 max-lg:px-3.5" (click)="showMembers.set(true)">
-      <app-icon name="users" [size]="18" />{{ group.membersCount }} {{ group.membersCount === 1 ? 'member' : 'members' }}</button>
+    <div class="min-w-0 flex-1">
+      <h1 tabindex="-1" class="text-2xl leading-tight font-bold tracking-[-.03em] outline-none wrap-anywhere max-lg:line-clamp-3 lg:text-[30px]">{{ group.name }}</h1>
+      <p class="text-sm text-mute">{{ group.membersCount }} {{ group.membersCount === 1 ? 'member' : 'members' }}</p>
+    </div>
+    <button type="button" aria-label="Group details" class="btn btn-outline flex-none max-lg:-mr-3 max-lg:min-h-11 max-lg:w-11 max-lg:border-0 max-lg:bg-transparent max-lg:px-0" (click)="showMembers.set(true)">
+      <app-icon name="info" /><span class="max-lg:hidden">Group details</span></button>
     @if (rows().length) {
     <button type="button" class="btn btn-main flex-none max-lg:hidden" (click)="addExpense()"><app-icon name="plus" [size]="18" [stroke]="2.4" />Add expense</button>
     }
@@ -52,7 +55,7 @@
         <app-icon name="search" class="pointer-events-none absolute top-[15px] left-4" />
         <input #searchBox type="search" aria-label="Search expenses" placeholder="Search expenses or people" autocomplete="off"
           [value]="query()" (input)="search(searchBox.value)"
-          class="h-[50px] w-full rounded-full border border-field-edge bg-soft pr-12 pl-[46px] text-ink placeholder:text-mute [&::-webkit-search-cancel-button]:hidden">
+          class="h-[50px] w-full rounded-full border border-field-edge bg-soft pr-12 pl-[46px] text-ink placeholder:text-mute placeholder-shown:pr-4 [&::-webkit-search-cancel-button]:hidden">
         @if (query() && found().length) { <!-- Firefox has none of its own -->
         <button type="button" aria-label="Clear search" (click)="search(''); searchBox.focus()"
           class="absolute top-[3px] right-[3px] flex size-11 cursor-pointer items-center justify-center rounded-full focus-visible:outline-3 focus-visible:outline-brand"><app-icon name="x" [size]="18" /></button>

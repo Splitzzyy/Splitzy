@@ -95,6 +95,7 @@ describe('GroupsComponent', () => {
   it('shows the balance, the expenses, who pays whom and the spending', async () => {
     await open();
     expect(text('h1')).toBe('Trip');
+    expect(text('h1 + p')).toBe('2 members');
     expect(text()).toContain('You owe₹100.00');
     expect(text('ul')).toContain('Expense 1');
     expect(text('app-group-balances')).toContain('You pay P8₹100.00');
@@ -182,6 +183,20 @@ describe('GroupsComponent', () => {
   });
 
   describe('loading', () => {
+    it('does not move the page when the name arrives', async () => {
+      await open(null);
+      const heights = () => [360, 1024].map(width => {
+        const copy = renderAtWidth(page(), width);
+        const height = copy.querySelector('app-groups > div > div')!.getBoundingClientRect().height;
+        copy.defaultView!.frameElement!.remove();
+        return height;
+      });
+      const before = heights();
+      http.expectOne(OVERVIEW).flush(group());
+      refresh();
+      expect(heights()).toEqual(before);
+    });
+
     it('asks once, without a limit', async () => {
       await open(null);
       const request = http.expectOne(r => r.url === OVERVIEW);
@@ -372,8 +387,11 @@ describe('GroupsComponent', () => {
 
     it('can be cleared with a button in the box, in every browser', async () => {
       await open(trip());
+      const room = () => getComputedStyle(box()).paddingRight;
       expect(buttons('Clear search')).toEqual([]);
+      expect(room()).withContext('for the hint').toBe('16px');
       search('fuel');
+      expect(room()).withContext('for the button').toBe('48px');
       press('Clear search');
       expect(names().length).toBe(3);
       expect(document.activeElement).toBe(box());
@@ -641,7 +659,7 @@ describe('GroupsComponent', () => {
   describe('the members dialog', () => {
     beforeEach(async () => {
       await open();
-      press('2 members');
+      press('Group details');
       await opened(MembersDialogComponent);
       http.match(r => r.url.includes('invite-link'));
     });
@@ -656,7 +674,7 @@ describe('GroupsComponent', () => {
       http.expectOne(r => r.url.includes(environment.endpoints.ADDUSERTOGROUP)).flush({});
       await reloaded(group({ membersCount: 3, members: [...group().members, { memberId: 9, memberName: 'Cara', memberEmail: '' }] }));
       expect(text('app-members-dialog')).toContain('Cara');
-      expect(buttons('3 members').length).toBe(1);
+      expect(text('h1 + p')).toBe('3 members');
     });
 
     it('does not ask for a group that was just left, while the next page is loaded', async () => {
@@ -676,7 +694,7 @@ describe('GroupsComponent', () => {
     });
   });
 
-  for (const width of [360, 412, 1023, 1024, 1299, 1300, 1920]) {
+  for (const width of [320, 360, 412, 1023, 1024, 1299, 1300, 1920]) {
     it(`fits ${width}px, with long names and large amounts`, async () => {
       const long = 'Venkatanarasimharajuvaripeta'.repeat(2);
       await open(group({
@@ -687,6 +705,10 @@ describe('GroupsComponent', () => {
       try {
         const box = (selector: string) => copy.querySelector(selector)!.getBoundingClientRect();
         expect(copy.documentElement.scrollWidth).withContext('no sideways scrolling').toBeLessThanOrEqual(width);
+        const [title, details] = [box('h1'), box('[aria-label="Group details"]')];
+        expect(title.width).withContext('room for the name').toBeGreaterThanOrEqual(width / 2);
+        expect(details.left).toBeGreaterThanOrEqual(title.right);
+        expect(Math.min(details.width, details.height)).toBeGreaterThanOrEqual(44);
         const [expenses, balances, spending] = ['expenses', 'balances', 'spending'].map(id => box(`[aria-labelledby=${id}-title]`));
         if (width < 1024) expect([balances.width, spending.width]).toEqual([0, 0]);
         else {
