@@ -6,6 +6,32 @@ Today Splitzy only records a payment that people made elsewhere, see [Settling u
 
 **Splitzy never touches the money.** The payment runs between the two UPI apps and banks.
 
+## Recommendation
+
+**Build the small version: the UPI ID with a Copy button, and a QR code.** Add the button that opens the UPI app only if the [test](#test-before-building) passes. It is a good feature, but not the next one to build.
+
+For it:
+
+- Splitzy only has rupees, and settling up is where people leave it to pay. This makes that step shorter.
+- No fees, and Splitzy never touches the money.
+- If UPI apps refuse links, Copy still works.
+
+Against the full version now:
+
+- A "Pay" button that UPI apps refuse looks as if Splitzy is broken.
+- The gain is modest. Friends often have each other's number and can already pay with it; this saves asking and typing, not the payment.
+- The UPI ID is sensitive and has to be protected for as long as it is stored.
+
+Order:
+
+1. Do the ₹1 test on phones. It costs almost nothing and answers the biggest unknown.
+2. Ask 5 to 10 users: "Would you save your UPI ID in Splitzy?" It only helps when the person who is paid has added theirs.
+3. Build [one payment across groups (#305)](https://github.com/Splitzzyy/Splitzy/issues/305) first. Home shows one net amount per person, and UPI should pay that in one go.
+4. Build the small version, with the identity check before a change and the updated privacy page.
+5. Add the button, if the test passed.
+
+**Drop it** if most users don't want to share their UPI ID, or if we don't want to hold that data. Splitzy works without it.
+
 ## How it would work
 
 ```mermaid
