@@ -581,12 +581,13 @@ describe('DashboardComponent', () => {
     };
     const box = (element: Element) => element.getBoundingClientRect();
 
-    it('the large cards stay in the page on a small phone', () => {
-      for (const amount of [99999.99, 9999999.99, 999999999.99]) {
+    it('the green card stays in the page on a small phone', async () => {
+      for (const amount of [100000, 9999999.99, 999999999.99]) {
         answer({ ...NORMAL, totalBalance: amount, youAreOwed: amount });
         TestBed.inject(SplitzService).onDeleteExpense(5).subscribe(); // loads the balances again, for the next one
         http.expectOne(r => r.method === 'DELETE').flush({});
         const doc = renderAtWidth(page, 320);
+        expect((await doc.fonts.load('700 40px Inter')).length).withContext('another font can be narrower').toBeGreaterThan(0);
         for (const e of doc.querySelectorAll('app-dashboard .bg-hero, app-dashboard .bg-hero *')) expect(box(e).right).withContext(`${amount}`).toBeLessThanOrEqual(300);
         doc.defaultView!.frameElement!.remove();
       }
