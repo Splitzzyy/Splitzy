@@ -33,6 +33,9 @@ export interface GroupPayment {
   paidByName: string;
   paidToUserId: number;
   paidToName: string;
+  /** Null for older payments */
+  recordedByUserId?: number | null;
+  recordedByName?: string | null;
   amount: number;
   createdAt: string;
 }

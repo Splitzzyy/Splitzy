@@ -361,7 +361,9 @@ namespace splitzy_dotnet.Controllers
                         s.CreatedAt,
                         GroupName = s.Group.Name,
                         PaidByName = s.PaidByNavigation.Name,
-                        PaidToName = s.PaidToNavigation.Name
+                        PaidToName = s.PaidToNavigation.Name,
+                        s.RecordedBy,
+                        RecordedByName = s.RecordedByNavigation!.Name
                     })
                     .ToListAsync();
 
@@ -376,7 +378,8 @@ namespace splitzy_dotnet.Controllers
                     Impact = new ActivityImpact { Type = "info", Amount = p.Amount },
                     GroupId = p.GroupId,
                     SettlementId = p.Id,
-                    PaidToName = p.PaidTo == userId ? "You" : p.PaidToName
+                    PaidToName = p.PaidTo == userId ? "You" : p.PaidToName,
+                    RecordedByName = p.RecordedBy == userId ? "You" : p.RecordedByName
                 }));
 
                 var sortedActivities = activities

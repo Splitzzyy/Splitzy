@@ -1,7 +1,7 @@
 import { MoneyPipe } from '../../../shared/money.pipe';
 import { ActivityRow } from '../../recentactivity/activity-rows';
 import { GroupExpense, GroupOverview } from './group-overview';
-import { dayInIndia, expenseDay, serverTime } from '../../utils/day-label.util';
+import { dayInIndia, expenseDay, fullDay, serverTime } from '../../utils/day-label.util';
 
 const money = (amount: number) => new MoneyPipe().transform(amount);
 
@@ -21,6 +21,8 @@ export function groupRows({ expenses, settlements, members }: GroupOverview, me:
   // The API sends only the payer's name. With two people of that name it can't be "You".
   const mine = members.filter(member => member.memberName === myName).length === 1 ? myName : undefined;
 
+  const nameOf = (id: number, name: string) => id === me ? 'You' : name;
+
   const rows = [
     ...expenses.map((expense): GroupRow => ({
       key: `expense ${expense.expenseId}`, kind: 'expense', day: expenseDay(expense), createdAt: expense.createdAt, expenseId: expense.expenseId,
@@ -31,6 +33,11 @@ export function groupRows({ expenses, settlements, members }: GroupOverview, me:
     ...settlements.map((payment): GroupRow => ({
       key: `payment ${payment.settlementId}`, kind: 'payment', day: dayInIndia(serverTime(payment.createdAt)), createdAt: payment.createdAt, category: 'payment',
       text: `${payment.paidByUserId === me ? 'You' : payment.paidByName} paid ${payment.paidToUserId === me ? 'you' : payment.paidToName}`,
+      payment: {
+        settlementId: payment.settlementId, day: fullDay(payment.createdAt),
+        from: nameOf(payment.paidByUserId, payment.paidByName), to: nameOf(payment.paidToUserId, payment.paidToName),
+        recordedBy: payment.recordedByUserId && payment.recordedByName ? nameOf(payment.recordedByUserId, payment.recordedByName) : undefined
+      },
       groupName: 'Payment', amount: payment.amount, color: 'text-mute', search: `${payment.paidByName} ${payment.paidToName} ${money(payment.amount)}`
     }))
   ];

@@ -15,6 +15,7 @@ import { FILLS_PAGE } from '../../services/api-availability.service';
 import { DashboardStore } from '../../services/dashboard.store';
 import { SplitzService } from '../../services/splitz.service';
 import { ExpenseDetailsComponent } from '../../expense-details/expense-details.component';
+import { PaymentDetailsComponent } from '../../payment-details/payment-details.component';
 import { ExpenseModalComponent } from '../expense-modal/expense-modal.component';
 import { MembersDialogComponent } from '../members-dialog/members-dialog.component';
 import { SettleupComponent } from '../settleup/settleup.component';
@@ -578,10 +579,24 @@ describe('GroupsComponent', () => {
       });
     }
 
-    it('a payment is not a button', async () => {
-      await open(group({ settlements: [{ settlementId: 1, paidByUserId: 8, paidByName: 'Bob', paidToUserId: 7, paidToName: 'Me', amount: 5, createdAt: '2026-01-01T00:00:00' }] }));
-      const row = [...page().querySelectorAll('li[data-row]')].find(li => li.textContent!.includes('Bob paid you'))!;
-      expect(row.querySelector('button')).toBeNull();
+    it('a payment opens too, and undoing it reloads the group once and goes to the next row', async () => {
+      const payment = { settlementId: 4, paidByUserId: 8, paidByName: 'Bob', paidToUserId: 7, paidToName: 'Me', amount: 5, createdAt: '2099-01-01T00:00:00', recordedByUserId: 7, recordedByName: 'Me' };
+      await open(group({ expenses: [expense(1)], settlements: [payment] }));
+      page().querySelector<HTMLElement>('[data-payment="4"]')!.click();
+      await opened(PaymentDetailsComponent);
+      expect(text('app-payment-details dl')).toMatch(/Group\s*Trip.*Recorded by\s*You/);
+      press('Close');
+      expect((await focused(), document.activeElement as HTMLElement).dataset['payment']).toBe('4');
+
+      page().querySelector<HTMLElement>('[data-payment="4"]')!.click();
+      await opened(PaymentDetailsComponent);
+      press('Undo');
+      press('Undo payment');
+      http.expectOne(request => request.method === 'DELETE' && request.url.endsWith('/api/Settleup/4')).flush({});
+      refresh();
+      expect(dialog(PaymentDetailsComponent)).toBeUndefined();
+      await reloaded(group({ expenses: [expense(1)] }));
+      expect(await focused()).toBe('1');
     });
   });
 

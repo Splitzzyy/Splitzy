@@ -89,7 +89,27 @@ test('part of a debt is paid from Home or the group page and taken back with Und
     const expenses = await section(cara.page, 'Expenses');
     await expenses.getByLabel('Search expenses').fill('ben 900.50');
     await expect(expenses.getByRole('listitem')).toHaveCount(1);
-    await expect(expenses.getByRole('listitem')).toContainText('Ben paid Anna');
+    await expenses.getByRole('listitem').getByRole('button', { name: /Ben paid Anna/ }).click();
+    const details = cara.page.getByRole('dialog', { name: 'Payment' });
+    await expect(details).toContainText(/Recorded by\s*You/);
+    await expectAccessible(cara.page);
+  });
+
+  await test.step('Ben sees in Activity who recorded it, and undoes it there', async () => {
+    const main = ben.page.getByRole('main');
+    await ben.page.goto('/recent-activity');
+    await main.getByRole('button', { name: /You paid Anna/ }).click();
+    await expect(ben.page).toHaveURL(/\?payment=\d+$/);
+    await expect(ben.page.getByText(/^Recorded by$/)).toBeVisible();
+    await expect(ben.page.getByRole('definition').filter({ hasText: 'Cara' })).toBeVisible();
+    await expectAccessible(ben.page);
+    await ben.page.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(ben.page.getByText('Undo this payment?')).toBeVisible();
+    await expectAccessible(ben.page);
+    await ben.page.getByRole('button', { name: 'Undo payment' }).click();
+    await expect(main.getByRole('listitem').filter({ hasText: 'You removed a payment of ₹900.50' })).toBeVisible();
+    await expect(main.getByRole('button', { name: /You paid Anna/ })).toHaveCount(0);
+    await expectBalances('Goa trip', before);
   });
 });
 

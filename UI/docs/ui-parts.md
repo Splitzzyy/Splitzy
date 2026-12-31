@@ -164,6 +164,10 @@ providers: [ExpenseDetailsStore],  // of the page: keeps what was opened until s
 
 It loads, edits and deletes by itself. Reload your own data on `changed$` as usual, there is no output for an edit. `group` is only needed with an older API; with its `members` Edit opens without a request. On the page of the group itself add `[onGroupPage]="true"`, so that the group's name closes the details instead of leading there.
 
+A row with `row.payment` opens a payment instead: `<app-payment-details [row]="row" [group]="row" (close)="..." (undone)="..." />`, with the same `[panel]` and `[onGroupPage]`. It shows what the row has and loads nothing. `target(row)` says what a row opens, "expense=23" or "payment=5".
+
+Both look like a receipt to tear off, `app-receipt`: `<app-receipt title="Dinner" day="Thu 31 Dec 2026" [amount]="400" [category]="1">`. The category gives it its icon and colors, "payment" those of a payment. Plain `<dl>`, `<section>` and `<ul>` in it get the look of its lines; they need no classes.
+
 In a list without days as headings, `showDay` on the row shows the day before the group; Home does that, with `getRecentActivity(false, 4)`.
 
 `dayLabel(serverTime)` from `utils/day-label.util.ts` gives "Today", "Yesterday", "Sat 12 Dec" or "Sat 13 Dec 2025", in India's calendar. Don't use `new Date(...)` on a server time: it has no `Z`.

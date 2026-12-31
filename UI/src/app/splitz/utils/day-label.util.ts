@@ -26,6 +26,9 @@ export const expenseDay = ({ expenseDate, createdAt }: { expenseDate?: string | 
 /** dayLabel of a day like "2026-12-12": noon in UTC is the same day in India. */
 export const plainDayLabel = (day: string, now?: number) => dayLabel(`${day}T12:00`, now);
 
+/** "Thu 31 Dec 2026", with the year and never "Today". Nothing for a missing time. */
+export const fullDay = (value: string | null | undefined) => dayLabel(value, 0);
+
 /**
  * "Today", "Yesterday", "Sat 12 Dec", or "Sat 13 Dec 2025" when it isn't this year: calendar days in India, wherever
  * the browser is. Nothing for a missing time.

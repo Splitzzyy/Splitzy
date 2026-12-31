@@ -5,14 +5,14 @@ import { MoneyPipe } from '../../shared/money.pipe';
 import { TileComponent } from '../../shared/tile.component';
 import { ActivityRow } from './activity-rows';
 
-/** One of `activityRows(...)` for an <li> of any list: a button if it has an expense to open, otherwise only text. */
+/** One of `activityRows(...)` for an <li> of any list: a button if it has an expense or a payment to open, otherwise only text. */
 @Component({
   selector: 'app-activity-row',
   changeDetection: ChangeDetectionStrategy.OnPush, // a page has many of them
   imports: [IconComponent, MoneyPipe, NgTemplateOutlet, TileComponent],
   template: `
-    @if (row.expenseId; as id) {
-    <button #button type="button" [attr.data-expense]="id" [attr.aria-current]="current || null" (click)="open.emit(button)"
+    @if (row.expenseId || row.payment) {
+    <button #button type="button" [attr.data-expense]="row.expenseId" [attr.data-payment]="row.payment?.settlementId" [attr.aria-current]="current || null" (click)="open.emit(button)"
       class="row cursor-pointer hover:bg-soft focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-brand aria-[current=true]:bg-track">
       <ng-container [ngTemplateOutlet]="content" />
       <app-icon name="chevron-right" [size]="18" class="-mx-1.5 text-mute" />
@@ -43,10 +43,10 @@ import { ActivityRow } from './activity-rows';
 })
 export class ActivityRowComponent {
   @Input({ required: true }) row!: ActivityRow;
-  /** Its expense is shown next to the list */
+  /** What it opens is shown next to the list */
   @Input() current = false;
   /** For a list without days as headings: the day instead of who paid */
   @Input({ transform: booleanAttribute }) showDay = false;
-  /** The person wants to see row.expenseId; sends the button, to give the focus back later */
+  /** The person wants to see row.expenseId or row.payment; sends the button, to give the focus back later */
   @Output() open = new EventEmitter<HTMLElement>();
 }

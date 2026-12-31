@@ -375,7 +375,7 @@ describe('DashboardComponent', () => {
       fixture.detectChanges();
       expect(activity()).toEqual(['Electricity bill Today, Flat 302 Your share ₹880.50', 'Dev paid Riya Today, Flat 302 ₹2,180.50',
         'Kabir joined Flat 302 via link Yesterday', 'Groceries Mon 21 Dec, Flat 302 Your share ₹1,300.00']);
-      expect(all('app-activity-row button').length).withContext('only expenses open something').toBe(2);
+      expect(all('app-activity-row button').length).withContext('expenses and payments open').toBe(3);
       expect(all('a', section('Latest activity'))[0].getAttribute('href')).toBe('/recent-activity');
     });
 
@@ -431,6 +431,24 @@ describe('DashboardComponent', () => {
       await closed();
       await fixture.whenStable();
       expect(focused()).toBe(bill());
+      http.expectNone(FEED_URL);
+    });
+
+    it('opens a payment, and takes it out once it is undone', async () => {
+      answer();
+      feed();
+      const press = (label: string) => { all('button', page.querySelector('app-payment-details')!).find(b => text(b) === label)!.click(); fixture.detectChanges(); };
+      all('app-activity-row button').find(b => text(b).includes('Dev paid Riya'))!.click();
+      fixture.detectChanges();
+      expect(text(page.querySelector('app-payment-details h3'))).toBe('Dev paid Riya');
+      press('Undo');
+      press('Undo payment');
+      http.expectOne(request => request.method === 'DELETE' && request.url.includes('/api/Settleup/')).flush({});
+      fixture.detectChanges();
+      expect(page.querySelector('app-payment-details')).toBeNull();
+      expect(activity().length).toBe(3);
+      answer();
+      feed([BILL, JOINED, GROCERIES]);
       http.expectNone(FEED_URL);
     });
 

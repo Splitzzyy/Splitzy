@@ -119,6 +119,7 @@ export interface ActivityItem {
   yourShare?: number | null;
   settlementId?: number | null;
   paidToName?: string | null; // "You" or a name
+  recordedByName?: string | null; // "You" or a name; null for older payments
   logId?: number | null; // of rows that are neither an expense nor a payment
   logType?: string | null; // tells apart what `action` calls the same
   /** Of the "added" row of an expense edited since: what it was then. Only name and amount for older ones */

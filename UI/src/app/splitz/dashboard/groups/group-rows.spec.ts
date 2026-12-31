@@ -26,6 +26,14 @@ describe('groupRows', () => {
     expect(paid.search).toBe('dev paid you payment dev ananya ₹1500.00');
   });
 
+  it('has the details of a payment, with who recorded it if that is known', () => {
+    const details = (more: Partial<GroupPayment>) => rows([], [{ ...payment(8, 7, '2026-12-14T10:00:00'), ...more }])[0].payment!;
+    expect(details({ recordedByUserId: 9, recordedByName: 'Meera' }))
+      .toEqual(jasmine.objectContaining({ settlementId: 8, from: 'Dev', to: 'You', recordedBy: 'Meera', day: 'Mon 14 Dec 2026' }));
+    expect(details({ recordedByUserId: 7, recordedByName: 'Ananya' }).recordedBy).toBe('You');
+    expect([details({ recordedByUserId: null, recordedByName: null }).recordedBy, details({}).recordedBy]).toEqual([undefined, undefined]);
+  });
+
   it('does not say "You" when two people have the same name', () => {
     expect(row({ paidBy: 'Ananya' }, [...members, { memberId: 10, memberName: 'Ananya', memberEmail: '' }]).groupName).toBe('Ananya paid ₹3,860.00');
   });

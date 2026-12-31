@@ -86,6 +86,7 @@ describe('RecentactivityComponent', () => {
     await refresh();
   };
   const rowOf = (id: number) => page.querySelector<HTMLButtonElement>(`button[data-expense="${id}"]`)!;
+  const paymentRow = (id: number) => page.querySelector<HTMLButtonElement>(`button[data-payment="${id}"]`)!;
   const pick = async (id: number) => {
     rowOf(id).focus();
     rowOf(id).click();
@@ -118,7 +119,7 @@ describe('RecentactivityComponent', () => {
       expect([...page.querySelectorAll('app-recentactivity section')].map(day => text(day.querySelector('h2')))).toEqual(['Today', 'Yesterday', 'Mon 21 Dec', 'Sat 12 Dec']);
       expect(rows()).toEqual(['Electricity bill Riya paid, Flat 302 Your share ₹880.50', 'Kabir paid you Flat 302 ₹1,500.00',
         'Groceries Riya paid, Flat 302 Your share ₹1,300.00', 'Fuel You paid, Flat 302 You lent ₹855.00']);
-      expect(page.querySelectorAll('app-activity-row button').length).withContext('payments open nothing').toBe(3);
+      expect(page.querySelectorAll('app-activity-row button').length).withContext('expenses and payments open').toBe(4);
     });
 
     it('shows both names of a renamed group in full, as text', async () => {
@@ -486,16 +487,67 @@ describe('RecentactivityComponent', () => {
       await refresh();
       expect(rowOf(23)).toBeNull();
       expect(address()).toBe('/recent-activity');
-      expect(document.activeElement).toBe(rowOf(22));
+      expect(document.activeElement).withContext('the payment after it').toBe(paymentRow(5));
       await feed([GROCERIES]);
       expect(rows().length).toBe(1);
+    });
+
+    it('opens a payment in a dialog, also from the address, and Back closes it', async () => {
+      await open('/recent-activity');
+      await feed();
+      paymentRow(5).click();
+      await refresh();
+      expect(address()).toBe('/recent-activity?payment=5');
+      expect(text(dialog())).toContain('Kabir paid you');
+      await back();
+      expect(address()).toBe('/recent-activity');
+      expect(dialog()).toBeNull();
+    });
+
+    it('opens nothing for a payment that is not in the list', async () => {
+      await open('/recent-activity?payment=99');
+      expect(dialog()).toBeNull();
+      await feed();
+      expect(dialog()).toBeNull();
+      expect(rows().length).toBe(4);
+    });
+
+    it('loads the list again after an undo, without the payment', async () => {
+      await open('/recent-activity?payment=5');
+      await feed();
+      await click('Undo');
+      await click('Undo payment');
+      http.expectOne(request => request.method === 'DELETE' && request.url.endsWith('/api/Settleup/5')).flush({});
+      await until(() => (fixture.detectChanges(), !dialog()));
+      await refresh();
+      expect(address()).toBe('/recent-activity');
+      expect(paymentRow(5)).toBeNull();
+      expect(document.activeElement).withContext('the one after it').toBe(rowOf(22));
+      await feed([row({ actor: 'You', action: 'removed', logType: 'UndoSettleUp', expenseName: 'a payment of ₹1,500.00', logId: 9 }), BILL]);
+      expect(rows()[0]).toBe('You removed a payment of ₹1,500.00 Flat 302');
     });
   });
 
   describe('from 1280px', () => {
-    it('starts with the first expense in the panel, without a step in the history', async () => {
+    it('starts with a payment when it is the first, and shows the next one once it is undone', async () => {
       await open('/recent-activity', true);
-      await feed([{ ...PAYMENT, settlementId: 6 }, ...FEED]);
+      await feed([PAYMENT, BILL]);
+      const payment = () => page.querySelector('app-payment-details > section');
+      expect(text(payment())).toContain('Kabir paid you');
+      expect(paymentRow(5).getAttribute('aria-current')).toBe('true');
+      await click('Undo');
+      await click('Undo payment');
+      http.expectOne(request => request.method === 'DELETE').flush({});
+      await refresh();
+      expect(payment()).toBeNull();
+      await feed([BILL]);
+      await answer(23, 'Electricity bill');
+      expect(text(panel())).toContain('Electricity bill');
+    });
+
+    it('starts with the first one in the panel, without a step in the history', async () => {
+      await open('/recent-activity', true);
+      await feed();
       await answer(23, 'Electricity bill');
       expect(text(panel())).toContain('Electricity bill');
       expect(dialog()).toBeNull();

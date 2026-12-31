@@ -1,0 +1,54 @@
+@if (panel) {
+<section aria-labelledby="payment-title" (keydown.escape)="close.emit()"
+  class="sticky top-8 flex h-[min(770px,calc(100dvh-128px))] min-w-0 flex-col overflow-hidden rounded-card border border-line bg-bg text-[15px] text-ink">
+  <header class="flex flex-none gap-2 px-5 pt-4 pb-2">
+    <button type="button" aria-label="Close" (click)="close.emit()" class="btn btn-text btn-sm -ml-3 w-11 flex-none text-ink">
+      <app-icon name="x" [stroke]="2.2" /></button>
+    <h2 #title id="payment-title" tabindex="-1" class="py-2 text-xl font-bold tracking-[-.03em] outline-none">Payment</h2>
+  </header>
+  <div class="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-5"><ng-container [ngTemplateOutlet]="body" /></div>
+  <footer class="flex-none border-t border-line bg-card px-5 pt-3.5 pb-[18px]"><ng-container [ngTemplateOutlet]="actions" /></footer>
+</section>
+} @else {
+<app-dialog title="Payment" [busy]="undoing" [steady]="asking()" (closed)="close.emit()">
+  <ng-container [ngTemplateOutlet]="body" />
+  <div footer><ng-container [ngTemplateOutlet]="actions" /></div>
+</app-dialog>
+}
+
+<ng-template #body>
+  <app-receipt class="mx-auto max-w-[420px]" [title]="row.text" [day]="payment.day" [amount]="row.amount!" category="payment">
+    <dl>
+      <div><dt>Group</dt><dd>
+        @if (onGroupPage) {
+        <button type="button" (click)="close.emit()" class="-my-3 min-h-11 cursor-pointer text-right font-semibold text-brand hover:underline">{{ group.groupName }}</button>
+        } @else {
+        <a [routerLink]="['/group', me, group.groupId]" class="-my-3 inline-flex min-h-11 items-center text-brand hover:underline">{{ group.groupName }}</a>
+        }
+      </dd></div>
+      @if (payment.recordedBy) { <div><dt>Recorded by</dt><dd>{{ payment.recordedBy }}</dd></div> }
+    </dl>
+    <section>
+      <dl>
+        <div><dt>Paid by</dt><dd>{{ payment.from }}</dd></div>
+        <div><dt>Paid to</dt><dd>{{ payment.to }}</dd></div>
+      </dl>
+    </section>
+  </app-receipt>
+</ng-template>
+
+<ng-template #actions>
+  <div class="flex flex-col gap-3">
+    @if (problem()) { <p role="alert" class="font-medium text-err wrap-anywhere">{{ problem() }}</p> }
+    @if (asking()) {
+    <p role="alert"><b>Undo this payment?</b> The debt will be open again.</p>
+    <div class="grid grid-cols-2 gap-2.5">
+      <button #keepButton type="button" class="btn btn-outline" [disabled]="undoing" (click)="ask(false)">Keep it</button>
+      <button #confirmButton type="button" class="btn btn-danger" [disabled]="undoing" [attr.aria-busy]="undoing" (click)="undo()">
+        {{ undoing ? 'Undoing payment' : 'Undo payment' }}</button>
+    </div>
+    } @else {
+    <button #undoButton type="button" class="btn btn-outline text-err" (click)="ask(true)">Undo</button>
+    }
+  </div>
+</ng-template>

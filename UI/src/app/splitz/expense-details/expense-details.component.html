@@ -12,7 +12,7 @@
   }
 </section>
 } @else {
-<app-dialog title="Expense" maxWidth="880px" [busy]="deleting" [steady]="asking()" (closed)="close.emit()">
+<app-dialog title="Expense" [busy]="deleting" [steady]="asking()" (closed)="close.emit()">
   <ng-container [ngTemplateOutlet]="body" />
   @if (expense()) {
   <div footer><ng-container [ngTemplateOutlet]="actions" /></div>
@@ -22,61 +22,46 @@
 
 <ng-template #body>
   @if (expense(); as expense) {
-  <div class="grid items-start gap-x-9 gap-y-[22px]" [class]="panel ? '' : 'lg:grid-cols-2'">
-    <div class="flex min-w-0 flex-col gap-[18px]">
-      <div class="flex items-center gap-3.5">
-        <app-tile [category]="expense.category" [size]="52" />
-        <div class="min-w-0">
-          <h3 class="text-xl font-bold tracking-[-.03em] wrap-anywhere">{{ expense.name }}</h3>
-          <p class="leading-tight font-bold tracking-[-.04em] tabular-nums wrap-anywhere"
-            [class]="expense.amount < 1e6 ? 'text-[34px]' : 'text-[28px]'">{{ expense.amount | money }}</p>
-        </div>
-      </div>
-      @if (expense.deletedBy; as person) {
-      <p class="rounded-[20px] bg-err-bg px-[18px] py-3.5 text-[17px] font-semibold text-err wrap-anywhere">Deleted by {{ person.userId === me ? 'you' : nameOf(person) }}{{ deletedDay() && ', ' + deletedDay() }}</p>
-      } @else {
-      <p class="rounded-[20px] px-[18px] py-3.5 text-[17px] font-semibold tabular-nums" [class]="mine().lent ? 'bg-get-bg text-get' : 'bg-tint text-on-tint'">
-        {{ mine().text }} {{ mine().amount | money }}</p>
-      }
-      <dl class="*:flex *:min-h-11 *:py-1 *:items-center *:justify-between *:gap-3 *:border-b *:border-line [&_dd]:min-w-0 [&_dd]:text-right [&_dd]:font-semibold [&_dd]:wrap-anywhere [&_dt]:flex-none [&_dt]:text-mute">
+  <div class="mx-auto flex max-w-[420px] flex-col gap-[18px]">
+    @if (expense.deletedBy; as person) {
+    <p class="rounded-[20px] bg-err-bg px-[18px] py-3.5 text-[17px] font-semibold text-err wrap-anywhere">Deleted by {{ person.userId === me ? 'you' : nameOf(person) }}{{ deletedDay() && ', ' + deletedDay() }}</p>
+    }
+    <app-receipt [title]="expense.name" [day]="day()" [amount]="expense.amount" [category]="expense.category">
+      <dl>
         @if (groupName) {
         <div><dt>Group</dt><dd>
           @if (onGroupPage) {
-          <button type="button" (click)="close.emit()" class="-my-1 min-h-11 cursor-pointer text-right font-semibold text-brand hover:underline">{{ groupName }}</button>
+          <button type="button" (click)="close.emit()" class="-my-3 min-h-11 cursor-pointer text-right font-semibold text-brand hover:underline">{{ groupName }}</button>
           } @else if (groupId) {
-          <a [routerLink]="['/group', me, groupId]" class="-my-1 inline-flex min-h-11 items-center text-brand hover:underline">{{ groupName }}</a>
+          <a [routerLink]="['/group', me, groupId]" class="-my-3 inline-flex min-h-11 items-center text-brand hover:underline">{{ groupName }}</a>
           } @else { {{ groupName }} }
         </dd></div>
         }
-        @if (day()) { <div><dt>Date</dt><dd>{{ day() }}</dd></div> }
         @if (category()) { <div><dt>Category</dt><dd>{{ category() }}</dd></div> }
         @if (expense.addedBy; as person) { <div><dt>Added by</dt><dd>{{ nameOf(person) }}</dd></div> }
       </dl>
-      @if (expense.note) {
-      <section>
-        <h3 class="pb-2 text-lg font-bold tracking-[-.03em]">Note</h3>
-        <p class="rounded-card border border-line bg-card px-[18px] py-3.5 whitespace-pre-wrap wrap-anywhere">{{ expense.note }}</p>
-      </section>
-      }
-    </div>
-    <div class="flex min-w-0 flex-col gap-[18px]">
       @for (list of [{ title: 'Paid by', people: payers() }, { title: splitTitle(), people: expense.splits }]; track $index) {
       <section>
-        <h3 class="pb-2 text-lg font-bold tracking-[-.03em]">{{ list.title }}</h3>
-        <ul class="rounded-card border border-line bg-card px-[18px] py-1">
+        <h3>{{ list.title }}</h3>
+        <ul>
           @for (person of list.people; track person.userId) {
-          <li class="flex min-h-[54px] items-center gap-3 border-b border-line py-2 last:border-b-0">
-            <app-avatar [name]="person.userName" [userId]="person.userId" [size]="34" />
-            <span class="min-w-0 flex-1 font-medium wrap-anywhere">{{ nameOf(person) }}</span>
-            <span class="flex-none font-semibold tabular-nums">{{ person.amount | money }}</span>
-          </li>
+          <li><app-avatar [name]="person.userName" [userId]="person.userId" [size]="28" class="text-xs" /><span class="flex-1">{{ nameOf(person) }}</span><span>{{ person.amount | money }}</span></li>
           }
         </ul>
       </section>
       }
-    </div>
+      @if (expense.note) {
+      <section>
+        <h3>Note</h3>
+        <p class="py-1 whitespace-pre-wrap wrap-anywhere">{{ expense.note }}</p>
+      </section>
+      }
+      @if (!expense.deletedBy) {
+      <p class="mt-3 flex justify-between gap-4 rounded-xl px-4 py-3 text-base font-bold tabular-nums" [class]="mine().lent ? 'bg-get-bg text-get' : 'bg-tint text-on-tint'"><span>{{ mine().text }}</span><span>{{ mine().amount | money }}</span></p>
+      }
+    </app-receipt>
+    <app-expense-history [expense]="expense" [me]="me" />
   </div>
-  <app-expense-history class="mt-[18px]" [expense]="expense" [me]="me" />
   } @else if (failure() === 'gone') {
   <p role="alert">This expense was deleted, or you're not in its group.</p>
   } @else if (failure()) {

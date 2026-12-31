@@ -11,7 +11,9 @@ import { SplitzService } from '../../services/splitz.service';
 import { Debt } from '../../splitz.model';
 import { ExpenseDetailsComponent } from '../../expense-details/expense-details.component';
 import { ExpenseDetailsStore } from '../../expense-details/expense-details.store';
+import { PaymentDetailsComponent } from '../../payment-details/payment-details.component';
 import { ActivityRowComponent } from '../../recentactivity/activity-row.component';
+import { target, targetSelector } from '../../recentactivity/activity-rows';
 import { apiErrorMessage } from '../../utils/api-error.util';
 import { plainDayLabel } from '../../utils/day-label.util';
 import { ExpenseModalComponent } from '../expense-modal/expense-modal.component';
@@ -31,7 +33,7 @@ type Tab = typeof TABS[number]['id'];
 @Component({
   selector: 'app-groups',
   // The details and the three forms are only used in @defer, so they are loaded when first opened
-  imports: [ActivityRowComponent, BalancesComponent, DialogComponent, ExpenseDetailsComponent, ExpenseModalComponent, IconComponent, MembersDialogComponent, MessagePageComponent, MoneyPipe, NgTemplateOutlet, RouterLink, SettleupComponent, SpendingComponent],
+  imports: [ActivityRowComponent, BalancesComponent, DialogComponent, ExpenseDetailsComponent, ExpenseModalComponent, IconComponent, MembersDialogComponent, MessagePageComponent, MoneyPipe, NgTemplateOutlet, PaymentDetailsComponent, RouterLink, SettleupComponent, SpendingComponent],
   providers: [ExpenseDetailsStore],
   templateUrl: './groups.component.html'
 })
@@ -103,7 +105,8 @@ export class GroupsComponent {
   });
 
   /** The id of the expense whose details are open */
-  readonly openExpense = signal<number | null>(null);
+  /** Its expense or payment is open */
+  readonly openRow = signal<GroupRow | null>(null);
   readonly adding = signal(false);
   readonly saving = signal(false);
   readonly saveError = signal('');
@@ -192,15 +195,15 @@ export class GroupsComponent {
     } : 'any');
   }
 
-  /** The focus goes back to its row. A deleted expense is in the list until the reload answers: then to the next one. */
-  closeExpense(deleted = false): void {
-    const id = this.openExpense();
-    this.openExpense.set(null);
+  /** The focus goes back to its row. What is deleted or taken back is in the list until the reload answers: then to the next one. */
+  closeRow(gone = false): void {
+    const selector = targetSelector(target(this.openRow()!)!);
+    this.openRow.set(null);
     afterNextRender(() => {
       const page = this.page.nativeElement;
-      const rows = [...page.querySelectorAll<HTMLElement>('[data-expense]')];
-      const at = rows.findIndex(row => row.dataset['expense'] === `${id}`);
-      (rows[deleted ? at + 1 : at] ?? rows[at - 1] ?? page.querySelector<HTMLElement>('h1'))?.focus();
+      const rows = [...page.querySelectorAll<HTMLElement>('[data-row] button')];
+      const at = rows.findIndex(row => row.matches(selector));
+      (rows[gone ? at + 1 : at] ?? rows[at - 1] ?? page.querySelector<HTMLElement>('h1'))?.focus();
     }, { injector: this.injector });
   }
 
@@ -227,7 +230,7 @@ export class GroupsComponent {
   }
 
   closeAll(): void {
-    this.openExpense.set(null);
+    this.openRow.set(null);
     this.adding.set(false);
     this.settling.set(null);
     this.showMembers.set(false);

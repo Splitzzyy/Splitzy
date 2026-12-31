@@ -88,7 +88,7 @@ namespace splitzy_dotnet.Controllers
             if (amount > maxAllowed)
                 return BadRequest($"Maximum allowed settlement is {maxAllowed}");
 
-            var settlement = Record(payer, receiver, amount);
+            var settlement = Record(payer, receiver, amount, callerId);
 
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
@@ -164,7 +164,7 @@ namespace splitzy_dotnet.Controllers
             {
                 var (mine, theirs) = (balances[(d.GroupId, callerId)], balances[(d.GroupId, personId)]);
                 _context.AttachRange(mine, theirs);
-                return d.Amount < 0 ? Record(mine, theirs, -d.Amount) : Record(theirs, mine, d.Amount);
+                return d.Amount < 0 ? Record(mine, theirs, -d.Amount, callerId) : Record(theirs, mine, d.Amount, callerId);
             }).ToList();
 
             await _context.SaveChangesAsync();
@@ -199,7 +199,7 @@ namespace splitzy_dotnet.Controllers
         });
 
         /// <summary>Moves both balances and adds the payment and its log. Nothing is saved yet.</summary>
-        private Settlement Record(GroupBalance payer, GroupBalance receiver, decimal amount)
+        private Settlement Record(GroupBalance payer, GroupBalance receiver, decimal amount, int recordedBy)
         {
             payer.NetBalance = Helper.Normalize(payer.NetBalance + amount);
             receiver.NetBalance = Helper.Normalize(receiver.NetBalance - amount);
@@ -211,7 +211,8 @@ namespace splitzy_dotnet.Controllers
                 PaidBy = payer.UserId,
                 PaidTo = receiver.UserId,
                 Amount = amount,
-                CreatedAt = now
+                CreatedAt = now,
+                RecordedBy = recordedBy
             };
             _context.Settlements.Add(settlement);
 

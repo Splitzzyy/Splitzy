@@ -13,8 +13,9 @@ import { StartWithGroupComponent } from '../../shared/start-with-group.component
 import { TileComponent } from '../../shared/tile.component';
 import { ExpenseDetailsComponent } from '../expense-details/expense-details.component';
 import { ExpenseDetailsStore } from '../expense-details/expense-details.store';
+import { PaymentDetailsComponent } from '../payment-details/payment-details.component';
 import { ActivityRowComponent } from '../recentactivity/activity-row.component';
-import { ActivityRow, activityRows } from '../recentactivity/activity-rows';
+import { ActivityRow, activityRows, target } from '../recentactivity/activity-rows';
 import { DashboardStore } from '../services/dashboard.store';
 import { SplitzService } from '../services/splitz.service';
 import { Debt, PersonAmount } from '../splitz.model';
@@ -32,7 +33,7 @@ const where = (groups: PersonAmount['groups']) => !groups?.length ? '' : groups.
 /** Home: what the signed-in person owes and is owed, with whom, what happened last, and on a phone the groups. */
 @Component({
   selector: 'app-dashboard',
-  imports: [ActivityRowComponent, AvatarComponent, ExpenseDetailsComponent, IconComponent, MoneyPipe, RouterLink, SettleupComponent, StartWithGroupComponent, TileComponent],
+  imports: [ActivityRowComponent, AvatarComponent, ExpenseDetailsComponent, IconComponent, MoneyPipe, PaymentDetailsComponent, RouterLink, SettleupComponent, StartWithGroupComponent, TileComponent],
   providers: [ExpenseDetailsStore],
   templateUrl: './dashboard.component.html'
 })
@@ -75,7 +76,7 @@ export class DashboardComponent implements OnInit {
   readonly latest = signal<ActivityRow[] | null>(null);
   readonly latestFailed = signal(false);
   private latestRequest?: Subscription;
-  /** The row whose expense is open */
+  /** The row whose expense or payment is open */
   readonly opened = signal<ActivityRow | null>(null);
   private opener?: HTMLElement;
   @ViewChild('latestTitle') private latestTitle?: ElementRef<HTMLElement>;
@@ -117,9 +118,9 @@ export class DashboardComponent implements OnInit {
     this.opened.set(row);
   }
 
-  /** `gone`: this expense was deleted. Its rows go at once, the new list is on its way. */
-  closeExpense(gone?: number): void {
-    if (gone) this.latest.update(rows => rows!.filter(row => row.expenseId !== gone));
+  /** `gone`: deleted, or taken back. Its rows go at once, the new list is on its way. */
+  closeRow(gone?: ActivityRow): void {
+    if (gone) this.latest.update(rows => rows!.filter(row => target(row) !== target(gone)));
     this.opened.set(null);
     afterNextRender(() => (this.opener?.isConnected ? this.opener : this.latestTitle?.nativeElement)?.focus(), { injector: this.injector });
   }
