@@ -175,7 +175,7 @@ describe('SettleupComponent', () => {
     expect(page.open).toBeFalse();
     expect(page.reloads).toBe(1);
     expect(undone).toEqual([]);
-    expect(text('.toast')).toContain('Payment recorded');
+    expect(text('.toast')).toContain('You paid Riya ₹2,180.50');
   });
 
   it('is saved once', () => {
@@ -236,7 +236,7 @@ describe('SettleupComponent', () => {
 
     it('is missing with an API that cannot take payments back', () => {
       record(undefined);
-      expect(text('.toast')).toBe('Payment recorded');
+      expect(text('.toast')).toBe('You paid Riya ₹50.00');
       expect(button('Undo')).toBeUndefined();
     });
 
@@ -397,7 +397,7 @@ describe('SettleupComponent', () => {
       http.expectNone(allUrl);
       request.flush({ success: true, amount: 300, settlementIds: [55, 56] });
       refresh();
-      expect([page.open, page.reloads, text('.toast')]).toEqual([false, 1, 'Payment recordedUndo']);
+      expect([page.open, page.reloads, text('.toast')]).toEqual([false, 1, 'You paid Riya ₹300.00Undo']);
     });
 
     it('is a payment to you when they owe more', () => {

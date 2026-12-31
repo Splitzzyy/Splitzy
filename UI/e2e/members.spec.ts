@@ -115,7 +115,7 @@ test('remove, leave and delete are refused with open balances and work after set
     await expect(form.getByLabel('Amount')).toHaveValue('100.00');
     await expectAccessible(page);
     await form.getByRole('button', { name: 'Record payment' }).click();
-    await expect(page.getByText('Payment recorded')).toBeVisible();
+    await expect(page.getByText('You paid Anna ₹100.00')).toBeVisible();
   }
   await expectBalances('Kerala', [[anna, 0], [ben, 0], [cara, 0]]);
 

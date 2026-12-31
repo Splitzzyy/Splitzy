@@ -24,7 +24,7 @@ const FLAT = { groupId: 2, groupName: 'Flat 302', netBalance: -2180.5 };
 const LUNCH = { groupId: 3, groupName: 'Office lunches', netBalance: 0 };
 const ME = { id: 7, name: 'Ananya Nair' };
 const RIYA = { id: 8, name: 'Riya', amount: 2180.5, groups: [{ groupId: 2, groupName: 'Flat 302', amount: -2180.5 }] };
-const DEV = { id: 9, name: 'Dev', amount: 3810 };
+const DEV = { id: 9, name: 'Dev', amount: 3810, groups: [{ groupId: 1, groupName: 'Goa trip', amount: 4000 }, { groupId: 2, groupName: 'Flat 302', amount: -190 }] };
 const MEERA = { id: 10, name: 'Meera', amount: 1090 };
 const KABIR = { id: 11, name: 'Kabir', amount: 1050 };
 const NORMAL = {
@@ -100,8 +100,8 @@ describe('DashboardComponent', () => {
       answer();
       expect(text(home().querySelector('h1'))).toBe('Hi, Ananya');
       expect(cards()).toEqual(["Overall, you're owed ₹3,769.50 Across all your groups", 'You owe ₹2,180.50 to 1 person', "You're owed ₹5,950.00 by 3 people"]);
-      expect(rows('People')).toEqual(['R Riya You owe ₹2,180.50 Settle up', 'D Dev Owes you ₹3,810.00 Remind',
-        'M Meera Owes you ₹1,090.00 Remind', 'K Kabir Owes you ₹1,050.00 Remind']);
+      expect(rows('People')).toEqual(['R Riya You owe ₹2,180.50 in Flat 302 Settle up', 'D Dev Owes you ₹3,810.00 across 2 groups Remind Got paid',
+        'M Meera Owes you ₹1,090.00 Remind Got paid', 'K Kabir Owes you ₹1,050.00 Remind Got paid']);
       expect(rows('Groups')).toEqual(['Goa trip You get ₹5,950.00', 'Flat 302 You owe ₹2,180.50', 'Office lunches Settled']);
       expect(all('a', section('Groups')).map(a => a.getAttribute('href'))).toEqual(['/group/7/1', '/group/7/2', '/group/7/3']);
     });
@@ -114,16 +114,28 @@ describe('DashboardComponent', () => {
     it('both people when you owe one as much as the other owes you', () => {
       answer({ ...NORMAL, totalBalance: 0, youOwe: 1090, youAreOwed: 1090, oweTo: [{ ...RIYA, amount: 1090 }], owedFrom: [MEERA] });
       expect(cards()[0]).toBe("Overall, you're even ₹0.00 Across all your groups");
-      expect(rows('People')).toEqual(['R Riya You owe ₹1,090.00 Settle up', 'M Meera Owes you ₹1,090.00 Remind']);
+      expect(rows('People')).toEqual(['R Riya You owe ₹1,090.00 in Flat 302 Settle up', 'M Meera Owes you ₹1,090.00 Remind Got paid']);
       expect(text(home())).not.toContain('Nobody owes you');
     });
 
     it('that everything is settled, without People', () => {
       answer(SETTLED);
-      expect(cards()).toEqual(["You're all settled ₹0.00 Across all your groups", 'You owe ₹0.00 All settled', "You're owed ₹0.00 All settled"]);
+      expect(cards()).toEqual(["You're all settled ₹0.00 Across all your groups", 'You owe ₹0.00 to nobody', "You're owed ₹0.00 by nobody"]);
       expect(section('People')).toBeUndefined();
       expect(text(home())).toContain('Nobody owes you, and you owe nobody.');
       expect(rows('Groups')).toEqual(['Goa trip Settled', 'Flat 302 Settled', 'Office lunches Settled']);
+    });
+
+    it('red only when you owe something, and green only when you are owed something', () => {
+      const colors = () => ['.bg-owe-bg', '.bg-get-bg'].map(color => all(color).length);
+      answer();
+      expect(colors()).toEqual([1, 1]);
+      TestBed.inject(SplitzService).paymentChanged.next(2);
+      answer({ ...NORMAL, youOwe: 0, oweTo: [] });
+      expect(colors()).toEqual([0, 1]);
+      TestBed.inject(SplitzService).paymentChanged.next(2);
+      answer(SETTLED);
+      expect(colors()).toEqual([0, 0]);
     });
 
     it('not that everything is settled when debts with one person cancel out between two groups', () => {
@@ -155,7 +167,7 @@ describe('DashboardComponent', () => {
 
     it('what there is when the API leaves fields out', () => {
       answer({ userId: 7, userName: 'Ananya Nair', groupWiseSummary: [LUNCH] });
-      expect(cards()[1]).toBe('You owe ₹0.00 All settled');
+      expect(cards()[1]).toBe('You owe ₹0.00 to nobody');
       expect(text(home())).not.toMatch(/undefined|null|NaN/);
     });
 
@@ -219,6 +231,28 @@ describe('DashboardComponent', () => {
       all('app-settleup li button', page)[1].click();
       fixture.detectChanges();
       expect(text(page.querySelector('app-settleup'))).toContain('You pay Riya, in Office lunches');
+    });
+
+    it('is Got paid for someone who owes you, and records that they paid you', () => {
+      answer();
+      click('Got paid', row('Dev'));
+      expect(text(page.querySelector('app-settleup'))).toContain('Settle everything with Dev ₹3,810.00 Dev paid you, for 2 groups together Or settle only one group');
+      form()!.saveAll();
+      const sent = http.expectOne(environment.apiBaseUrl + '/api/Settleup/settle-person');
+      expect(sent.request.body).toEqual({ paidByUserId: 9, paidToUserId: 7, amount: 3810 });
+      sent.flush({ settlementIds: [5, 6] });
+      expect(show.calls.mostRecent().args[0]).toBe('Dev paid you ₹3,810.00');
+      answer({ ...NORMAL, owedFrom: [KABIR, MEERA] });
+      expect(row('Dev')).toBeUndefined();
+      http.expectNone(DASHBOARD);
+    });
+
+    it('with an older API without groups, Got paid opens the only group where you are owed something', async () => {
+      answer();
+      click('Got paid', row('Meera'));
+      await fixture.whenStable();
+      expect(form()).toBeUndefined();
+      expect(url()).toBe('/group/7/1');
     });
 
     for (const [where, groups, goes] of [
@@ -509,12 +543,12 @@ describe('DashboardComponent', () => {
     const LONG = 'Averyveryverylongname '.repeat(4).trim();
     const HUGE = {
       ...NORMAL, userName: LONG, totalBalance: -999999999.99, youOwe: 999999999.99, youAreOwed: 99999999.99,
-      oweTo: [{ ...RIYA, name: LONG, amount: 999999999.99 }], owedFrom: [{ ...DEV, name: LONG.replaceAll(' ', ''), amount: 99999999.99 }],
+      oweTo: [{ ...RIYA, name: LONG, amount: 999999999.99 }], owedFrom: [{ ...DEV, name: LONG.replaceAll(' ', ''), amount: 99999999.99 }, { ...MEERA, groups: [{ groupId: 1, groupName: LONG.replaceAll(' ', ''), amount: 1090 }] }],
       groupWiseSummary: [{ ...GOA, groupName: LONG, netBalance: 99999999.99 }, { ...FLAT, groupName: LONG.replaceAll(' ', ''), netBalance: -999999999.99 }]
     };
     const box = (element: Element) => element.getBoundingClientRect();
 
-    for (const width of [360, 412, 1023, 1024, 1366, 1911]) {
+    for (const width of [320, 360, 412, 1023, 1024, 1140, 1366, 1911]) {
       it(`at ${width} px: every action once, at least 44 px high, and nothing is cut off`, () => {
         for (const data of [NORMAL, HUGE]) {
           answer(data);
@@ -525,6 +559,7 @@ describe('DashboardComponent', () => {
           try {
             const visible = [...doc.querySelectorAll('app-dashboard :is(button, a)')].filter(e => e.getClientRects().length);
             expect(visible.filter(e => text(e) === 'Settle up').length).toBe(1);
+            for (const label of ['Remind', 'Got paid']) expect(visible.filter(e => text(e) === label).length).toBe(data.owedFrom.length);
             expect(visible.filter(e => text(e) === 'Add expense').length).withContext('the bottom bar has it on a phone').toBe(width < 1024 ? 0 : 1);
             expect(visible.filter(e => e.matches('a[href^="/group/"]')).length).withContext('the sidebar has them on a desktop').toBe(width < 1024 ? data.groupWiseSummary.length : 0);
             for (const target of visible) expect(box(target).height).withContext(text(target)).toBeGreaterThanOrEqual(44);

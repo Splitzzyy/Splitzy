@@ -34,15 +34,16 @@
       <h2 id="people-title" class="mb-2 text-lg font-bold tracking-[-.03em] lg:mb-2.5 lg:pt-2 lg:text-xl">People</h2>
       <ul class="rounded-card border border-line bg-card px-[18px] py-1">
         @for (person of people(); track person.id) {
-        <!-- The button goes to a second line next to an amount that needs the whole first one -->
+        <!-- The buttons go to a second line and fill it when they don't fit next to the text -->
         <li class="flex min-h-[60px] flex-wrap items-center gap-x-3 gap-y-2 border-b border-line py-2 last:border-b-0 lg:min-h-[66px]">
           <app-avatar [name]="person.name" [userId]="person.id" />
-          <div [id]="'person-' + person.id" class="min-w-min flex-1">
+          <div [id]="'person-' + person.id" class="min-w-min shrink grow-999 basis-26">
             <p class="font-semibold wrap-anywhere">{{ person.name }}</p>
-            <p class="text-sm tabular-nums" [class]="person.owe ? 'text-owe' : 'text-get'">
-              {{ person.owe ? 'You owe' : 'Owes you' }} <span class="whitespace-nowrap">{{ person.amount | money }}</span></p>
+            <p class="flex flex-wrap gap-x-1 text-sm tabular-nums"><span [class]="person.owe ? 'text-owe' : 'text-get'">
+              {{ person.owe ? 'You owe' : 'Owes you' }} <span class="whitespace-nowrap">{{ person.amount | money }}</span></span>
+              @if (person.where) {<span class="text-mute wrap-anywhere">{{ person.where }}</span>}</p>
           </div>
-          <div class="ml-auto w-[114px] flex-none *:w-full *:px-0">
+          <div class="ml-auto flex grow gap-2.5 *:flex-1 *:px-0" [class]="person.owe ? '*:min-w-[114px]' : '*:min-w-[104px] sm:*:min-w-[114px]'">
           @if (person.owe) {
           <button type="button" class="btn btn-main btn-sm" [attr.aria-describedby]="'person-' + person.id" (click)="settle(person)">
             <app-icon name="hand-coins" [size]="18" />Settle up</button>
@@ -51,6 +52,8 @@
           <button type="button" class="btn btn-soft btn-sm" [attr.aria-describedby]="'person-' + person.id"
             [disabled]="state === 'sent'" [attr.aria-busy]="state === 'sending'" (click)="remind(person)">
             @if (!state) {<app-icon name="bell" [size]="17" />}{{ state === 'sent' ? 'Reminded' : state ? 'Sending' : 'Remind' }}</button>
+          <button type="button" class="btn btn-outline btn-sm" [attr.aria-describedby]="'person-' + person.id" (click)="settle(person)">
+            <app-icon name="check" [size]="18" [stroke]="2.2" />Got paid</button>
           }
           </div>
         </li>
