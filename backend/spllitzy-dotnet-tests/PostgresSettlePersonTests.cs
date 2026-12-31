@@ -162,7 +162,7 @@ namespace spllitzy_dotnet_tests
 
             Assert.That(ids, Has.Count.EqualTo(count));
             Assert.That(paid.Commands, Has.Count.EqualTo(5), "shared groups, lock, names, balances, save");
-            Assert.That(undone.Commands, Has.Count.EqualTo(7), "groups, membership, lock, payments, members, balances, save");
+            Assert.That(undone.Commands, Has.Count.EqualTo(6), "groups, lock, payments, members, balances, save");
         }
 
         [Test]
@@ -214,6 +214,36 @@ namespace spllitzy_dotnet_tests
                 db => SettleAll(db, bob, ann, bob, 200));
 
             Assert.That(Json(result).GetProperty("groups").EnumerateArray().Select(g => g.GetProperty("groupId").GetInt32()), Is.EqualTo(new[] { first }));
+        }
+
+        [Test]
+        public async Task SettlingWithAPerson_WhenTheyComeToShareAnotherGroupMeanwhile_LeavesThatGroupOpen()
+        {
+            var (first, second, ann, bob) = await SeedTwoGroupsAsync();
+
+            var result = await WhileWaitingForTheGroup(second, $"""
+                WITH added AS (INSERT INTO groups (name) VALUES ('New {second}') RETURNING group_id),
+                     members AS (INSERT INTO group_members (group_id, user_id) SELECT group_id, unnest(ARRAY[{ann}, {bob}]) FROM added)
+                INSERT INTO group_balances (group_id, user_id, net_balance) SELECT group_id, unnest(ARRAY[{ann}, {bob}]), unnest(ARRAY[-70, 70]) FROM added
+                """, db => SettleAll(db, ann, ann, bob, 200));
+
+            Assert.That(Json(result).GetProperty("settlementIds").GetArrayLength(), Is.EqualTo(2), "what Ann saw and confirmed");
+            Assert.That((await BalanceAsync(first, ann), await BalanceAsync(second, ann)), Is.EqualTo((0m, 0m)));
+            await using var check = NewContext();
+            var added = await check.Groups.Where(g => g.Name == $"New {second}").Select(g => g.GroupId).SingleAsync();
+            Assert.That(await BalanceAsync(added, ann), Is.EqualTo(-70m), "still on Home");
+        }
+
+        [Test]
+        public async Task SettlingWithAStranger_LocksNothing()
+        {
+            var (_, _, ann, _) = await SeedTwoGroupsAsync();
+            var stranger = await AddUserAsync();
+            var commands = new List<string>();
+            await using var db = NewContext(commands);
+
+            Assert.That(await SettleAll(db, ann, ann, stranger, 10), Is.TypeOf<ConflictObjectResult>());
+            Assert.That(commands, Has.Count.EqualTo(1), "shared groups");
         }
 
         [Test]
@@ -282,7 +312,7 @@ namespace spllitzy_dotnet_tests
 
             foreach (var nothing in new object[] { new { }, new { settlementIds = (int[]?)null }, new { settlementIds = Array.Empty<int>() }, new { settlementIds = Enumerable.Range(1, 501) } })
                 Assert.That((await Send("settle-person/undo", ann, null, nothing)).Status, Is.EqualTo(400));
-            Assert.That((await Send("settle-person/undo", await AddUserAsync(), null, new { settlementIds = ids })).Status, Is.EqualTo(403));
+            Assert.That((await Send("settle-person/undo", await AddUserAsync(), null, new { settlementIds = ids })).Status, Is.EqualTo(404), "not a word about payments of others");
             var undo = await Send("settle-person/undo", bob, "undo", new { settlementIds = ids });
             Assert.That(undo, Is.EqualTo((200, """{"success":true,"message":"Payment taken back"}""")));
             Assert.That(await Send("settle-person/undo", bob, "undo", new { settlementIds = ids }), Is.EqualTo(undo), "a retry gets the same answer");

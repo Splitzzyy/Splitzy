@@ -260,7 +260,7 @@ export class SettleupComponent implements OnInit, OnDestroy {
         this.close.emit();
         if (signedInUser() !== user) return;
         const { settlementId: id, settlementIds: ids } = response ?? {}; // neither in an older API, which can't take it back
-        const undo = ids ? this.splitzService.onTakeBackSettlements(ids) : id ? this.splitzService.onTakeBackSettlement(id) : undefined;
+        const undo = ids ? this.splitzService.onTakeBackSettlements(this.idempotencyKeys.addTo({ settlementIds: ids })) : id ? this.splitzService.onTakeBackSettlement(id) : undefined;
         this.splitzService.show('Payment recorded', 'success', undefined,
           undo && { label: 'Undo', run: () => this.undo(undo, groupIds, user) });
       },
@@ -271,7 +271,8 @@ export class SettleupComponent implements OnInit, OnDestroy {
           return;
         }
         const message = apiErrorMessage(error, "The payment wasn't confirmed. Try again, it won't be recorded twice.");
-        if (error?.error?.code === 'BALANCE_CHANGED') this.showNewDebts(error.error.groups);
+        const { code, groups } = error?.error ?? {};
+        if (code === 'BALANCE_CHANGED' && groups) this.showNewDebts(groups);
         else if (error?.status === 400 && this.current) this.checkBalance(message);
         else this.fail(message);
       }

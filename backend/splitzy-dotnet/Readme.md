@@ -238,8 +238,8 @@ An expense that includes someone who left can't be changed or deleted until they
 - **POST** `/api/Settleup/settle-up` – `{ "groupId": 1, "paidByUserId": 1, "paidToUserId": 2, "amount": 600 }` → `{ success, message, amount, settlementId }`
 - **POST** `/api/Settleup/settle-person` – `{ "paidByUserId": 1, "paidToUserId": 2, "amount": 300 }` → `{ success, message, amount, settlementIds }`. Settles everything between the caller and one person, in all groups they share, or nothing. `amount` is the full net that the dashboard shows.
   - `409` when that isn't the net any more: `{ success, code: "BALANCE_CHANGED", message, balance, groups: [{ groupId, groupName, amount }] }` with the current debts, below 0 where the caller owes. `403` unless the caller is one of the two.
-- **POST** `/api/Settleup/settle-person/undo` – `{ "settlementIds": [7, 8] }`: takes back all of these payments or none, by the rules of the next one.
-- **DELETE** `/api/Settleup/{settlementId}` – takes a payment back: both balances are as if it was never recorded. Any member can; `404` once it is gone, `400` while the payer or receiver isn't in the group.
+- **POST** `/api/Settleup/settle-person/undo` – `{ "settlementIds": [7, 8] }`: takes back all of these payments or none, by the rules of the next one. `400` unless they are all between the same two people.
+- **DELETE** `/api/Settleup/{settlementId}` – takes a payment back: both balances are as if it was never recorded. Any member can; `404` once it is gone and for anyone who isn't in its group, so that nobody can find out which ids exist. `400` while the payer or receiver isn't in the group.
 
 ### Dashboard and activity
 

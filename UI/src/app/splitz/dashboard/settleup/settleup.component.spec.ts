@@ -472,6 +472,14 @@ describe('SettleupComponent', () => {
       await until(() => document.activeElement === button('Close'));
     });
 
+    it('shows the message, and claims nothing, when the answer lacks the new debts', () => {
+      show({ debts });
+      sentAll().flush({ code: 'BALANCE_CHANGED', message: 'The balance has changed. Nothing was recorded.' }, { status: 409, statusText: 'Conflict' });
+      refresh();
+      expect(alert()).toBe('The balance has changed. Nothing was recorded.');
+      expect(text('section')).toContain('₹300.00');
+    });
+
     it('takes all of it back with Undo, and every group page hears of it', () => {
       show({ debts });
       sentAll().flush({ success: true, amount: 300, settlementIds: [55, 56] });
@@ -479,6 +487,7 @@ describe('SettleupComponent', () => {
       click('Undo');
       const undo = http.expectOne(`${allUrl}/undo`);
       expect([undo.request.method, undo.request.body]).toEqual(['POST', { settlementIds: [55, 56] }]);
+      expect(undo.request.headers.get('Idempotency-Key')).toBeTruthy();
       undo.error(new ProgressEvent('error'));
       refresh();
       expect(text('.toast')).toBe("Undo wasn't confirmed. Check your groups.");

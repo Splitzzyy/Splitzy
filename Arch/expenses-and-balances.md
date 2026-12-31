@@ -64,8 +64,9 @@ You owe Riya 500 in *Flat*, and she owes you 200 in *Goa*. Home says that you ow
 - **All groups or none.** They are locked together, in the order of their ids, so two requests can't wait for each other.
 - **Only the full net.** For a part it wouldn't be clear which group it reduces. A part can still be paid in one group.
 - **The amount is what the person saw.** The debts are worked out again under the locks, with the same code as the dashboard (`ExpenseSimplifier.DebtsWithEachPerson`). If the net or its direction is another one now, nothing is recorded and the answer is `409` with `BALANCE_CHANGED` and the current debts. Clients show those and ask again; they never send the new amount by themselves.
+- **A group they come to share while the request is running** isn't part of it. The person hadn't seen it, and its debt stays on Home.
 - **Only the two people** can do it. The other one gets one push with the net. It has no group, so muting a group doesn't stop it.
-- **Undo** (`settle-person/undo`) takes the list of payments and takes back all of them or none.
+- **Undo** (`settle-person/undo`) takes the list of payments, which must be between the same two people, and takes back all of them or none. A payment in a group that the caller isn't in is answered like one that doesn't exist (`404`), as for a single payment.
 
 People whose debts cancel out to exactly 0 aren't listed on Home, so they settle group by group.
 

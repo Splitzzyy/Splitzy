@@ -219,8 +219,8 @@ export class SplitzService {
     return this.changing(this.sendOnce('POST', '/api/Settleup/settle-person', request));
   }
   /** Takes back all payments of onSettlePerson, or none */
-  onTakeBackSettlements(settlementIds: number[]) {
-    return this.changing(this.http.post<any>(`${this.BASE_URL}/api/Settleup/settle-person/undo`, { settlementIds }));
+  onTakeBackSettlements(request: Idempotent<{ settlementIds: number[] }>) {
+    return this.changing(this.sendOnce('POST', '/api/Settleup/settle-person/undo', request));
   }
   /** The group whose balances changed after the settle-up form was closed, e.g. by Undo: whoever shows them reloads. */
   readonly paymentChanged = new Subject<number>();

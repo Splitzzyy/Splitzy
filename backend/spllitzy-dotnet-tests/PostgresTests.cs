@@ -570,6 +570,8 @@ namespace spllitzy_dotnet_tests
                 ["delete expense"] = db => Expenses(db, cara).DeleteExpense(expense.ExpenseId),
                 ["settle up"] = db => As(new SettleupController(db), cara).SettleUp(Settlement(group, bob, ann, 50)),
                 ["undo settle up"] = db => Settle(db, cara).UndoSettleUp(payment.Id),
+                ["settle with a person"] = db => SettleAll(db, cara, bob, ann, 50),
+                ["undo settling with a person"] = db => Settle(db, cara).UndoSettlePerson(new UndoSettlePersonDTO { SettlementIds = [payment.Id] }),
                 ["delete group"] = db => Groups(db, cara).DeleteGroup(group)
             };
             foreach (var (name, call) in calls)
@@ -578,7 +580,8 @@ namespace spllitzy_dotnet_tests
                 db.Database.SetCommandTimeout(3); // a call that waits for the lock fails instead of hanging
                 IActionResult? result = null;
                 await Assert.ThatAsync(async () => result = await call(db), Throws.Nothing, name);
-                Assert.That(result is ForbidResult || Status(result!) == 403, Is.True, name);
+                // For a payment, not even that it exists
+                Assert.That(result is ForbidResult ? 403 : Status(result!), Is.EqualTo(name.StartsWith("undo") ? 404 : 403), name);
             }
         }
 

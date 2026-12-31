@@ -139,13 +139,18 @@ namespace splitzy_dotnet.Controllers
             var shared = _context.Groups.Where(g =>
                 g.GroupMembers.Any(gm => gm.UserId == callerId) && g.GroupMembers.Any(gm => gm.UserId == personId));
 
-            using var tx = await _context.Database.BeginTransactionAsync();
+            // A group they come to share after this isn't part of the payment: the person hadn't seen it
             var locked = await shared.Select(g => g.GroupId).ToListAsync();
+            if (locked.Count == 0)
+                return BalanceChanged(0, []);
+
+            using var tx = await _context.Database.BeginTransactionAsync();
             await _context.LockGroupsAsync(locked);
 
             // Everything is read under the locks: one of them may have left, or paid, while this waited
             var groupNames = await shared.Where(g => locked.Contains(g.GroupId)).ToDictionaryAsync(g => g.GroupId, g => g.Name);
             var balances = await _context.GroupBalances
+                .AsNoTracking() // of everyone in these groups, and only two of them change
                 .Where(b => groupNames.Keys.Contains(b.GroupId))
                 .ToDictionaryAsync(b => (b.GroupId, b.UserId));
 
@@ -153,18 +158,12 @@ namespace splitzy_dotnet.Controllers
             var debts = ExpenseSimplifier.DebtsWithEachPerson(callerId, balances.Values).Where(d => d.PersonId == personId).ToList();
             var net = debts.Sum(d => d.Amount);
             if (net != (callerId == dto.PaidByUserId ? -amount : amount))
-                return Conflict(new
-                {
-                    success = false,
-                    code = "BALANCE_CHANGED",
-                    message = "The balance has changed. Nothing was recorded.",
-                    balance = net,
-                    groups = debts.Select(d => new GroupAmount { GroupId = d.GroupId, GroupName = groupNames[d.GroupId], Amount = d.Amount }).ToList()
-                });
+                return BalanceChanged(net, [.. debts.Select(d => new GroupAmount { GroupId = d.GroupId, GroupName = groupNames[d.GroupId], Amount = d.Amount })]);
 
             var settlements = debts.Select(d =>
             {
                 var (mine, theirs) = (balances[(d.GroupId, callerId)], balances[(d.GroupId, personId)]);
+                _context.AttachRange(mine, theirs);
                 return d.Amount < 0 ? Record(mine, theirs, -d.Amount) : Record(theirs, mine, d.Amount);
             }).ToList();
 
@@ -189,6 +188,15 @@ namespace splitzy_dotnet.Controllers
                 settlementIds = settlements.Select(s => s.Id).ToList()
             });
         }
+
+        private ConflictObjectResult BalanceChanged(decimal balance, List<GroupAmount> groups) => Conflict(new
+        {
+            success = false,
+            code = "BALANCE_CHANGED",
+            message = "The balance has changed. Nothing was recorded.",
+            balance,
+            groups
+        });
 
         /// <summary>Moves both balances and adds the payment and its log. Nothing is saved yet.</summary>
         private Settlement Record(GroupBalance payer, GroupBalance receiver, decimal amount)
@@ -234,22 +242,23 @@ namespace splitzy_dotnet.Controllers
 
         private async Task<IActionResult> TakeBackAsync(List<int> settlementIds)
         {
-            var payments = _context.Settlements.Where(s => settlementIds.Contains(s.Id));
-
-            var groupIds = await payments.Select(s => s.GroupId).ToListAsync();
-            if (groupIds.Count != settlementIds.Count)
-                return NotFound("Payment not found");
-            groupIds = [.. groupIds.Distinct()];
+            // One in a group the caller isn't in is like one that doesn't exist, so that nobody can find out which ids do
+            var callerId = HttpContext.GetCurrentUserId();
+            var payments = _context.Settlements.Where(s =>
+                settlementIds.Contains(s.Id) && s.Group.GroupMembers.Any(gm => gm.UserId == callerId));
 
             // Before the lock, so outsiders can't hold up a group
-            var callerId = HttpContext.GetCurrentUserId();
-            if (await _context.GroupMembers.CountAsync(gm => groupIds.Contains(gm.GroupId) && gm.UserId == callerId) != groupIds.Count)
-                return Forbid();
+            var found = await payments.Select(s => new { s.GroupId, s.PaidBy, s.PaidTo }).ToListAsync();
+            if (found.Count != settlementIds.Count)
+                return NotFound("Payment not found");
+            if (found.DistinctBy(s => (Math.Min(s.PaidBy, s.PaidTo), Math.Max(s.PaidBy, s.PaidTo))).Count() > 1)
+                return BadRequest("These payments are not between the same two people");
+            var groupIds = found.Select(s => s.GroupId).Distinct().ToList();
 
             using var tx = await _context.Database.BeginTransactionAsync();
             await _context.LockGroupsAsync(groupIds);
 
-            // Read under the lock: of two undos at once, the second finds nothing
+            // Read under the lock: of two undos at once, the second finds nothing, and neither does someone removed meanwhile
             var settlements = await payments.OrderBy(s => s.Id).ToListAsync();
             if (settlements.Count != settlementIds.Count)
                 return NotFound("Payment not found");
@@ -261,11 +270,7 @@ namespace splitzy_dotnet.Controllers
 
             foreach (var group in settlements.GroupBy(s => s.GroupId))
             {
-                var memberIds = members[group.Key].ToHashSet();
-                if (!memberIds.Contains(callerId))
-                    return Forbid();
-
-                if (await _context.FormerMembersErrorAsync("payment", group.SelectMany(s => new[] { s.PaidBy, s.PaidTo }), memberIds) is { } formerError)
+                if (await _context.FormerMembersErrorAsync("payment", group.SelectMany(s => new[] { s.PaidBy, s.PaidTo }), members[group.Key].ToHashSet()) is { } formerError)
                     return BadRequest(formerError);
             }
 

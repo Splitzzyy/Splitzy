@@ -56,8 +56,11 @@ namespace spllitzy_dotnet_tests
             return controller;
         }
 
-        private Task<IActionResult> SettleAsync(int caller, int from, int to, decimal amount) =>
-            As(new SettleupController(_context, _push), caller).SettlePerson(new SettlePersonDTO { PaidByUserId = from, PaidToUserId = to, Amount = amount });
+        private Task<IActionResult> SettleAsync(int caller, int from, int to, decimal amount)
+        {
+            _context.ChangeTracker.Clear(); // like a request, which starts with nothing loaded
+            return As(new SettleupController(_context, _push), caller).SettlePerson(new SettlePersonDTO { PaidByUserId = from, PaidToUserId = to, Amount = amount });
+        }
 
         private Task<IActionResult> UndoAsync(int caller, params int[] payments) =>
             As(new SettleupController(_context, _push), caller).UndoSettlePerson(new UndoSettlePersonDTO { SettlementIds = [.. payments] });
@@ -179,6 +182,22 @@ namespace spllitzy_dotnet_tests
             await AssertNothingChangedAsync(before);
         }
 
+        [Test]
+        public async Task HugeAmounts_AreRefused_WithoutAnError()
+        {
+            var flat = await AddGroupAsync("Flat", -500, 500);
+            var before = await BalancesAsync();
+            foreach (var amount in new[] { decimal.MaxValue, 79228162514264337593543950.335m })
+            {
+                Assert.That(await SettleAsync(Ann, Ann, Bob, amount), Is.TypeOf<ConflictObjectResult>());
+                Assert.That(await As(new SettleupController(_context, _push), Ann).SettleUp(new SettleUpDTO
+                {
+                    GroupId = flat, PaidByUserId = Ann, PaidToUserId = Bob, Amount = amount
+                }), Is.TypeOf<BadRequestObjectResult>());
+            }
+            await AssertNothingChangedAsync(before);
+        }
+
         [TestCase(Cara)] // in none of Ann's groups: she must not learn that Cara and Bob share one
         [TestCase(999)] // nobody
         public async Task SomeoneWithoutASharedGroup_IsOwedNothing(int person)
@@ -220,6 +239,38 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task Undo_DoesNotTellAnOutsiderWhichPaymentsExist()
+        {
+            var (_, _, payments, _) = await SeedPaidAsync();
+            var paid = await BalancesAsync();
+            var controller = As(new SettleupController(_context), Cara); // only in the first group
+
+            object?[] answers = [.. new[] { await UndoAsync(Cara, payments[1]), await UndoAsync(Cara, 999), await UndoAsync(Cara, payments[0], payments[1]),
+                await UndoAsync(Cara, payments[0], 999), await controller.UndoSettleUp(payments[1]), await controller.UndoSettleUp(999) }
+                .Select(r => (r as NotFoundObjectResult)?.Value)];
+
+            Assert.That(answers, Is.All.EqualTo("Payment not found"));
+            await AssertNothingChangedAsync(paid, 2);
+        }
+
+        [Test]
+        public async Task Undo_RefusesPaymentsOfDifferentPeople()
+        {
+            await AddGroupAsync("Trip", -100, 60, 40);
+            await AddGroupAsync("Goa", 20, -20);
+            var bobs = Payments(await SettleAsync(Ann, Ann, Bob, 40));
+            var caras = Payments(await SettleAsync(Ann, Ann, Cara, 40));
+            var paid = await BalancesAsync();
+
+            var result = await UndoAsync(Ann, [.. bobs, .. caras]);
+
+            Assert.That((result as BadRequestObjectResult)?.Value, Is.EqualTo("These payments are not between the same two people"));
+            Assert.That(await BalancesAsync(), Is.EqualTo(paid));
+            Assert.That(await _context.Settlements.CountAsync(), Is.EqualTo(3));
+            Assert.That(await UndoAsync(Ann, bobs), Is.TypeOf<OkObjectResult>(), "Ann paid Bob in one group and got money in the other");
+        }
+
+        [Test]
         public async Task Undo_TakesBackAllOrNone()
         {
             var (_, goa, payments, _) = await SeedPaidAsync();
@@ -228,7 +279,7 @@ namespace spllitzy_dotnet_tests
             Assert.That(await UndoAsync(Ann, payments[0], 999), Is.TypeOf<NotFoundObjectResult>(), "one of them is gone");
             await AssertNothingChangedAsync(paid, 2);
 
-            Assert.That(await UndoAsync(Cara, payments), Is.TypeOf<ForbidResult>(), "Cara is only in the first group");
+            Assert.That((await UndoAsync(Cara, payments) as NotFoundObjectResult)?.Value, Is.EqualTo("Payment not found"), "Cara is only in the first group");
             await AssertNothingChangedAsync(paid, 2);
 
             // Past the limit in the second group, after the first one went well
