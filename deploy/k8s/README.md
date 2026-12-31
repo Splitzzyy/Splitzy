@@ -15,12 +15,13 @@ The messages hold people's email addresses and links from emails. Don't copy the
    ```
 3. **Fix the cause first**, for example the mail password. Otherwise the messages come straight back.
 4. **Send them again**, or delete them. Links in old emails may have expired, and people can ask for a new one.
-   - Send again: this moves all messages back to the main queue and then removes itself. It needs the plugin `rabbitmq_shovel` (`rabbitmq-plugins enable rabbitmq_shovel`).
+   - Send again: this moves all messages back to the main queue and then removes itself. It needs the plugin `rabbitmq_shovel`: run `rabbitmq-plugins enable rabbitmq_shovel` in the pod first, which lasts until the pod is replaced. `amqp://` means RabbitMQ itself, so it needs no user or password.
      ```sh
      kubectl -n messaging exec rabbitmq-0 -- rabbitmqctl set_parameter shovel retry-dead-letters \
        '{"src-protocol":"amqp091","src-uri":"amqp://","src-queue":"<dlq>","src-delete-after":"queue-length","dest-protocol":"amqp091","dest-uri":"amqp://","dest-queue":"<main>"}'
      ```
-   - Delete **all** messages of the queue, for good:
+     Each message is tried once more. One that is back in the dead-letter queue right away can't be fixed by sending it again, for example because it is unreadable: find the reason in the log, then delete it.
+   - Delete **all** messages of the queue, for good. Send the others again first:
      ```sh
      kubectl -n messaging exec rabbitmq-0 -- rabbitmqctl purge_queue <dlq>
      ```

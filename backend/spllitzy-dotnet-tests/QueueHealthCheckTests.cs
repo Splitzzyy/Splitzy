@@ -18,6 +18,16 @@ namespace spllitzy_dotnet_tests
             public TimeSpan Now;
             public override long TimestampFrequency => TimeSpan.TicksPerSecond;
             public override long GetTimestamp() => Now.Ticks;
+
+            /// <summary>Ends the wait of the timeout that is running.</summary>
+            public Action TimeOut = () => { };
+
+            public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+            {
+                if (dueTime == QueueHealthCheck.Timeout)
+                    TimeOut = () => callback(state);
+                return Mock.Of<ITimer>();
+            }
         }
 
         private readonly Clock _clock = new();
@@ -141,6 +151,75 @@ namespace spllitzy_dotnet_tests
 
             Assert.That((await check.CheckHealthAsync(new HealthCheckContext())).Status, Is.EqualTo(HealthStatus.Healthy));
             Connected(1);
+        }
+
+        /// <summary>A broker that stops answering at one of the calls: the check ends, and so does the call, instead of going on unseen.</summary>
+        [TestCase("connect")]
+        [TestCase("channel")]
+        [TestCase("count")]
+        public async Task BrokerThatHangs_EndsAfterTheTimeout_AndTheCallToo(string hangsAt)
+        {
+            TaskCompletionSource ended = new(), closed = new();
+            async Task<T> Answer<T>(string step, T answer, CancellationToken ct)
+            {
+                if (step == hangsAt)
+                {
+                    try { await Task.Delay(System.Threading.Timeout.Infinite, ct); }
+                    finally { ended.SetResult(); }
+                }
+                return answer;
+            }
+            var channel = new Mock<IChannel>();
+            channel.Setup(c => c.QueueDeclarePassiveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Returns((string queue, CancellationToken ct) => Answer("count", new QueueDeclareOk(queue, 0, 0), ct));
+            var connection = new Mock<IConnection>();
+            connection.Setup(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>()))
+                .Returns((CreateChannelOptions? _, CancellationToken ct) => Answer("channel", channel.Object, ct));
+            connection.Setup(c => c.DisposeAsync()).Returns(() => { closed.SetResult(); return ValueTask.CompletedTask; });
+            _factory.Setup(f => f.CreateConnectionAsync(It.IsAny<CancellationToken>()))
+                .Returns((CancellationToken ct) => Answer("connect", connection.Object, ct));
+
+            var check = Check().CheckHealthAsync(new HealthCheckContext());
+            Assert.That(check.IsCompleted, Is.False);
+            _clock.TimeOut();
+            var result = await check.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.That(result.Status, Is.EqualTo(HealthStatus.Unhealthy));
+            Assert.That(result.Description, Does.Contain("TimeoutException"));
+            await ended.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (hangsAt != "connect")
+                await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        [Test]
+        public async Task ConnectionThatClosesWhileCounting_CountsAsUnreachable_NotAsAProblemOfTheQueue()
+        {
+            var connection = Mock.Get(Broker(null, 0, Constants.ConnectionForced));
+            connection.Setup(c => c.IsOpen).Returns(false);
+            Answers(connection.Object);
+            var result = await Check().CheckHealthAsync(new HealthCheckContext());
+
+            Assert.That(result.Status, Is.EqualTo(HealthStatus.Unhealthy));
+            Assert.That(result.Description, Does.Contain("can't be reached (OperationInterruptedException)"));
+            Assert.That(_logger.Invocations, Is.Empty, "no warning about a queue");
+        }
+
+        [TestCase("")]
+        [TestCase(null)]
+        public async Task NoNameForTheDeadLetterQueue_IsUnhealthy(string? name)
+        {
+            // What RabbitMQ answers to a passive declare without a name on a new channel: 404
+            var channel = new Mock<IChannel>();
+            channel.Setup(c => c.QueueDeclarePassiveAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ThrowsAsync(new OperationInterruptedException(new ShutdownEventArgs(ShutdownInitiator.Peer, Constants.NotFound, "no previously declared queue")));
+            var connection = new Mock<IConnection>();
+            connection.Setup(c => c.IsOpen).Returns(true);
+            connection.Setup(c => c.CreateChannelAsync(It.IsAny<CreateChannelOptions?>(), It.IsAny<CancellationToken>())).ReturnsAsync(channel.Object);
+            Answers(connection.Object);
+            var config = Mock.Of<ISplitzyConfig>(c => c.Messaging == new MessagingSettings { HostName = "broker", DeadLetterQueue = name! } && c.Push == new PushSettings());
+
+            var result = await new QueueHealthCheck(config, _logger.Object, _factory.Object, _clock).CheckHealthAsync(new HealthCheckContext());
+            Assert.That(result.Status, Is.EqualTo(HealthStatus.Unhealthy));
         }
 
         [Test]

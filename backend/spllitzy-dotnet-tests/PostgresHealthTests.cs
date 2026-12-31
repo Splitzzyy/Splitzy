@@ -64,13 +64,18 @@ namespace spllitzy_dotnet_tests
             await using var factory = WithBroker(api, broker.Object);
             using var client = Client(factory);
 
-            for (var call = 0; call < 50; call++)
+            for (var call = 0; call < 15; call++)
                 await AssertHealth(client, "/api/health/queues", status); // two requests each
             broker.Verify(b => b.CreateConnectionAsync(It.IsAny<CancellationToken>()), Times.Once);
 
             foreach (var path in new[] { "/api/health", "/api/health/queues" })
                 Assert.That((await client.GetAsync(path)).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests), path);
             Assert.That((await client.GetAsync("/health")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "Kubernetes is never limited");
+
+            // The limit "global" of the auth endpoints is another one, in both directions
+            for (var call = 0; call < 100; call++)
+                Assert.That((await client.GetAsync("/api/AppVersion/android")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That((await client.GetAsync("/api/AppVersion/android")).StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests));
         }
     }
 }

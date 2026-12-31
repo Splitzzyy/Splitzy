@@ -111,6 +111,9 @@ namespace splitzy_dotnet.Application
             // Token refresh: every signed-in client calls it, so looser than login
             options.AddPolicy("refresh", context => PerClientIp(context, 30));
 
+            // Uptime monitors: apart from the auth endpoints, so neither uses up the other's quota
+            options.AddPolicy("health", context => PerClientIp(context, 30));
+
             // Per signed-in user (the access token's NameIdentifier; set only for a validated token), else per IP.
             // The prefixes keep a user id and an IP out of each other's bucket.
             options.AddPolicy("per-user", context =>
@@ -473,9 +476,9 @@ namespace splitzy_dotnet.Application
             // apart: the site works without them, and restarting the API wouldn't help. The answers are one word, never cached.
             var apiAndDatabase = new HealthCheckOptions { Predicate = check => check.Name != QueueHealthCheck.Name };
             app.MapHealthChecks("/health", apiAndDatabase).DisableRateLimiting();
-            app.MapHealthChecks("/api/health", apiAndDatabase).RequireRateLimiting("global");
+            app.MapHealthChecks("/api/health", apiAndDatabase).RequireRateLimiting("health");
             app.MapHealthChecks("/api/health/queues", new HealthCheckOptions { Predicate = check => check.Name == QueueHealthCheck.Name })
-                .RequireRateLimiting("global");
+                .RequireRateLimiting("health");
             app.MapControllers();
 
             if (string.IsNullOrWhiteSpace(_config["InviteLinks:Key"]))

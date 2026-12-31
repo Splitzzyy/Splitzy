@@ -15,6 +15,7 @@ namespace splitzy_dotnet.Services
     {
         public const string Name = "queues";
         public static readonly TimeSpan KeepFor = TimeSpan.FromMinutes(1);
+        public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(12);
 
         private readonly SemaphoreSlim _lock = new(1, 1);
         private HealthCheckResult? _last;
@@ -57,20 +58,23 @@ namespace splitzy_dotnet.Services
         /// <summary>Connects and asks how many messages wait in the email and push dead-letter queues. Reads and changes nothing.</summary>
         private async Task<HealthCheckResult> CheckBrokerAsync()
         {
+            using var timeout = new CancellationTokenSource(Timeout, time);
             try
             {
-                return await CountAsync().WaitAsync(TimeSpan.FromSeconds(12));
+                // The token ends the calls to a broker that hangs. WaitAsync: closing the connection waits for the broker too, the caller doesn't
+                return await CountAsync(timeout.Token).WaitAsync(timeout.Token);
             }
             catch (Exception ex)
             {
                 // Type only: the text can name the user
-                return HealthCheckResult.Unhealthy($"RabbitMQ can't be reached ({ex.GetBaseException().GetType().Name})");
+                var error = timeout.IsCancellationRequested ? nameof(TimeoutException) : ex.GetBaseException().GetType().Name;
+                return HealthCheckResult.Unhealthy($"RabbitMQ can't be reached ({error})");
             }
         }
 
-        private async Task<HealthCheckResult> CountAsync()
+        private async Task<HealthCheckResult> CountAsync(CancellationToken ct)
         {
-            await using var connection = await factory.CreateConnectionAsync();
+            await using var connection = await factory.CreateConnectionAsync(ct);
 
             var pushQueue = PushQueues.For(config.Messaging).DeadLetterQueue;
             long total = 0;
@@ -79,8 +83,8 @@ namespace splitzy_dotnet.Services
             {
                 try
                 {
-                    await using var channel = await connection.CreateChannelAsync(); // an error closes it
-                    total += (await channel.QueueDeclarePassiveAsync(queue)).MessageCount;
+                    await using var channel = await connection.CreateChannelAsync(cancellationToken: ct); // an error closes it
+                    total += (await channel.QueueDeclarePassiveAsync(queue, ct)).MessageCount;
                 }
                 catch (OperationInterruptedException ex) when (connection.IsOpen)
                 {

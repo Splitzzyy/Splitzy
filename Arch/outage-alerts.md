@@ -8,6 +8,8 @@ UptimeRobot watches Splitzy from outside and emails the owner. Users get no emai
 | `/api/health/queues` | emails or push notifications are stuck, or RabbitMQ is down. The site works. What to do: [runbook](../deploy/k8s/README.md) |
 | the start page | the web app can't be opened |
 
+The answer about the queues is kept for a minute, also a bad one. So let that monitor alert only after a second bad check or a few minutes, not after a single `503`.
+
 What the two addresses check: [Logs and health](tech-choices.md#logs-and-health).
 
 ## Why there is no watchdog any more
