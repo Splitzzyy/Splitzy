@@ -49,7 +49,7 @@ The namespaces `splitzy`, `database` and `messaging` refuse incoming connections
 
 - **A new part that needs the API, the database or the queue needs a policy too.** Without one its connections just fail, which looks like the other side is down.
 - Policies go by pod label, so keep the labels when you rename or copy something.
-- Only the policies of the watchdog ([`watchdog.yaml`](../deploy/k8s/watchdog.yaml)) and of the [beta environment](../deploy/k8s/beta.md) ([`beta.yaml`](../deploy/k8s/beta.yaml)) are in this repository. The others are managed on the cluster.
+- Only the watchdog's policies are in this repository ([`watchdog.yaml`](../deploy/k8s/watchdog.yaml)). The others are managed on the cluster.
 - The watchdog is also limited in what it can reach. Test a change to that first, as a blocked probe emails every user: [Test the egress policy](../deploy/k8s/README.md#test-the-egress-policy).
 
 ## Outgoing

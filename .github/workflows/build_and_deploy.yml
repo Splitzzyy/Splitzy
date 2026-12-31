@@ -1,15 +1,13 @@
 name: Build and Deploy
 
-# Branch main goes to production (namespace splitzy), branch beta to the beta environment (splitzy-beta,
-# deploy/k8s/beta.md).
+# Branch main goes to production (namespace splitzy), branch beta to the beta environment (splitzy-beta).
 #
 # Builds images on the self-hosted runner "splitzy-build" (Docker-in-Docker on the k3s cluster),
 # pushes them to Docker Hub and rolls them out with the runner "splitzy-deploy", whose Kubernetes
 # access is limited to updating splitzy-api / splitzy-ui in namespaces splitzy and splitzy-beta, plus get/patch on
 # cronjob/splitzy-watchdog to keep the outage watchdog's image in step (deploy/k8s/README.md).
 #
-# The runner group of splitzy-deploy only accepts this file on refs/heads/main and refs/heads/beta. The runner can
-# change production from either branch: both need a reviewed pull request, which only repository admins can bypass.
+# The runner group of splitzy-deploy only accepts this file on refs/heads/main and refs/heads/beta.
 # Never add pull_request / pull_request_target triggers: these jobs run on the cluster,
 # and the build runner is privileged.
 
