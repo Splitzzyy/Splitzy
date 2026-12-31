@@ -22,7 +22,7 @@ New here? Read the [system overview](system-overview.md) and the [tech choices](
 
 ## Planned
 
-- [Paying by UPI](upi-payments.md): not built. How it would work, cost, personal data, security and what to test first.
+- [Paying by UPI](upi-payments.md): not built. How it would work, cost, personal data, risks and what to test first.
 
 ## Past work
 
