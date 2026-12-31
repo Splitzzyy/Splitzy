@@ -247,6 +247,21 @@ describe('DashboardComponent', () => {
       http.expectNone(DASHBOARD);
     });
 
+    it('is Got paid in the only group directly, also for a part', () => {
+      answer({ ...NORMAL, owedFrom: [{ ...KABIR, groups: [{ groupId: 1, groupName: 'Goa trip', amount: 1050 }] }] });
+      expect(text(row('Kabir'))).toContain('Owes you ₹1,050.00 in Goa trip');
+      click('Got paid', row('Kabir'));
+      expect(text(page.querySelector('app-settleup'))).toContain('Kabir paid you, in Goa trip');
+      expect(text(page.querySelector('app-settleup'))).not.toContain('Settle everything');
+      expect(page.querySelector<HTMLInputElement>('#settle-amount')!.value).toBe('1050.00');
+      form()!.amount = '400.5';
+      form()!.save();
+      const sent = http.expectOne(SETTLEUP);
+      expect(sent.request.body).toEqual({ groupId: 1, paidByUserId: 11, paidToUserId: 7, amount: 400.5 });
+      sent.flush({ settlementId: 5 });
+      expect(show.calls.mostRecent().args[0]).toBe('Kabir paid you ₹400.50');
+    });
+
     it('with an older API without groups, Got paid opens the only group where you are owed something', async () => {
       answer();
       click('Got paid', row('Meera'));
