@@ -1,4 +1,14 @@
 <app-dialog [title]="overview.name" maxWidth="880px" [busy]="adding || sending" (closed)="close.emit()">
+  @if (overview.canRename || overview.expenses?.length) {
+    <div class="mb-6 flex flex-wrap gap-2.5">
+      @if (overview.canRename) {
+        <button type="button" (click)="renaming = true" class="btn btn-outline btn-sm whitespace-nowrap max-lg:flex-auto"><app-icon name="pencil" [size]="18" />Rename group</button>
+      }
+      @if (overview.expenses?.length) {
+        <button type="button" (click)="exportCsv()" class="btn btn-outline btn-sm whitespace-nowrap max-lg:flex-auto"><app-icon name="download" [size]="18" />Export CSV</button>
+      }
+    </div>
+  }
   <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[repeat(2,minmax(0,1fr))] lg:gap-9">
     <div class="flex flex-col gap-6">
       @if (hasInviteLink) {
@@ -81,14 +91,6 @@
       </section>
 
       <div class="flex flex-col items-start">
-        @if (overview.expenses?.length) {
-          <button type="button" (click)="exportCsv()" class="btn btn-text btn-sm"><app-icon name="download" />Export expenses as CSV</button>
-        } @else {
-          <p class="flex min-h-11 items-center gap-2 text-mute"><app-icon name="download" />Nothing to export yet</p>
-        }
-        @if (overview.canRename) {
-          <button type="button" (click)="renaming = true" class="btn btn-text btn-sm"><app-icon name="pencil" />Rename group</button>
-        }
         @if (canLeave) {
           <button type="button" (click)="askLeave()" class="btn btn-text btn-sm text-err"><app-icon name="log-out" />Leave group</button>
         }

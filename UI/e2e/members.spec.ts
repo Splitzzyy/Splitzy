@@ -30,7 +30,8 @@ test('someone new joins by invite link in a second browser session', async ({ pe
   await expect(page.getByRole('heading', { name: 'Ladakh', level: 1 })).toBeVisible();
 
   await anna.page.reload();
-  await anna.page.getByRole('button', { name: '3 members' }).click();
+  await expect(anna.page.getByText('3 members', { exact: true })).toBeVisible();
+  await openMembers(anna.page, 'Ladakh');
   await expect(anna.page.getByRole('dialog', { name: 'Ladakh' }).getByRole('listitem').filter({ hasText: email })).toContainText('Cara');
 });
 

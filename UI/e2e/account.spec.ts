@@ -51,7 +51,7 @@ test('sign up, verify, log in and create a group with two people', async ({ page
   await form.getByRole('button', { name: 'Create group' }).click();
 
   await expect(page.getByRole('heading', { name: 'Goa trip', level: 1 })).toBeVisible();
-  await expect(page.getByRole('button', { name: '3 members' })).toBeVisible();
+  await expect(page.getByText('3 members', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Ready for the first expense' })).toBeVisible();
   await expectAccessible(page);
 });

@@ -180,7 +180,7 @@ describe('when the server does not answer', () => {
 
       it(`the Members dialog, ${what}`, async () => {
         await openGroup();
-        button('2 members').click();
+        button('Group details').click();
         await until(() => (fixture.detectChanges(), !!field('member-email')), 3000);
         http.expectOne(r => r.url.endsWith('/invite-link')).flush({ enabled: false });
         type('member-email', 'cara@example.com');
@@ -286,7 +286,7 @@ describe('when the server does not answer', () => {
   describe('a page that shows something stays:', () => {
     it('the group page and its open dialog, when loading again fails', async () => {
       await openGroup();
-      button('2 members').click();
+      button('Group details').click();
       await until(() => (fixture.detectChanges(), !!field('member-email')), 3000);
       http.expectOne(r => r.url.endsWith('/invite-link')).flush(null, DOWN);
       type('member-email', 'cara@example.com');
