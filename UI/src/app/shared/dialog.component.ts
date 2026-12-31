@@ -5,7 +5,7 @@ let count = 0;
 
 /**
  * A modal form or details: a card from 1024px, full screen below. It is open as long as it exists, so show it with @if
- * and remove it on (closed). Usage: UI/docs/ui-parts.md
+ * and remove it on (closed). `lead` is shown before the title. Usage: UI/docs/ui-parts.md
  */
 @Component({
   selector: 'app-dialog',
@@ -14,18 +14,19 @@ let count = 0;
   template: `
     <dialog #dialog [attr.aria-labelledby]="titleId" [attr.closedby]="busy ? 'none' : 'any'" [style.--dialog-width]="maxWidth"
       (cancel)="onCancel($event)" (close)="closed.emit()"
-      class="flex-col overflow-hidden p-0 text-[15px] text-ink backdrop:bg-scrim open:flex"
+      class="flex-col overflow-hidden p-0 outline-none text-[15px] text-ink backdrop:bg-scrim open:flex"
       [class]="small ? 'm-auto h-fit max-h-[calc(100dvh-32px)] w-[calc(100%-32px)] max-w-[420px] rounded-[28px] bg-card'
         : 'm-0 h-dvh max-h-none w-full max-w-none bg-bg lg:m-auto lg:h-(--dialog-height,fit-content) lg:max-h-[calc(100dvh-40px)] lg:w-[calc(100%-40px)] lg:max-w-(--dialog-width) lg:rounded-dialog'">
-      <header class="flex flex-none gap-2" [class]="small ? 'px-6 pt-6' : 'px-5 pt-[max(16px,env(safe-area-inset-top))]'">
+      <header class="flex flex-none gap-3" [class]="small ? 'px-6 pt-6' : 'items-center px-5 pt-[max(16px,env(safe-area-inset-top))] lg:px-8 lg:pt-6'">
+        <ng-content select="[lead]" />
+        <h2 [id]="titleId" class="min-w-0 flex-1 text-xl font-bold tracking-[-.03em] wrap-anywhere" [class.py-2]="!small">{{ title }}</h2>
         @if (!small) {
           <button type="button" aria-label="Close" (click)="close()" [disabled]="busy"
-            class="btn btn-text btn-sm -ml-3 w-11 flex-none self-start text-ink"><app-icon name="x" [stroke]="2.2" /></button>
+            class="btn btn-sm w-11 flex-none self-start bg-track px-0 text-ink"><app-icon name="x" [size]="19" [stroke]="2.2" /></button>
         }
-        <h2 [id]="titleId" class="min-w-0 text-xl font-bold tracking-[-.03em] wrap-anywhere" [class.py-2]="!small">{{ title }}</h2>
       </header>
-      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain" [class]="small ? 'px-6 pt-2 pb-5' : 'px-5 pt-4 pb-5'"><ng-content /></div>
-      <footer class="flex-none empty:hidden" [class]="small ? 'px-6 pb-6' : 'border-t border-line bg-card px-5 pt-4 pb-[max(20px,env(safe-area-inset-bottom))]'"><ng-content select="[footer]" /></footer>
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain" [class]="small ? 'px-6 pt-2 pb-5' : 'px-5 pt-4 pb-5 lg:px-8'"><ng-content /></div>
+      <footer class="flex-none empty:hidden" [class]="small ? 'px-6 pb-6' : 'px-5 pt-4 pb-[max(20px,env(safe-area-inset-bottom))] max-lg:border-t max-lg:border-line lg:px-8 lg:pb-7'"><ng-content select="[footer]" /></footer>
     </dialog>`
 })
 export class DialogComponent implements AfterViewInit, OnChanges, OnDestroy {

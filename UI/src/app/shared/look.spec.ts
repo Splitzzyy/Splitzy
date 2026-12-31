@@ -69,8 +69,17 @@ describe('icon, tile and avatar', () => {
     expect(render({ look: groupLook('Family') }).path()).toBe(ICONS['users']);
   });
 
+  it('gives groups without a known word different colors, the same one each time', () => {
+    const names = ['Testing', 'Ladakh', 'Family', 'Badminton', 'Cousins', 'अनु', '😀', ''];
+    const colors = names.map(name => groupLook(name).colors);
+    expect(names.map(name => groupLook(name).colors)).toEqual(colors);
+    expect(colors[0]).not.toBe(colors[1]);
+    expect(new Set(colors).size).toBeGreaterThan(3);
+    for (const name of names) expect(render({ look: groupLook(name) }).tile().backgroundColor).withContext(name).not.toBe('rgba(0, 0, 0, 0)');
+  });
+
   it('has a strong color for bars and dots, never the nearly black one of the common look', () => {
-    expect([strongColor(groupLook('Goa trip')), strongColor(groupLook('Family')), strongColor(lookOf(ExpenseCategory.Shopping))]).toEqual(['text-travel', 'text-brand', 'text-brand']);
+    expect([strongColor(groupLook('Goa trip')), strongColor(lookOf(null)), strongColor(lookOf(ExpenseCategory.Shopping))]).toEqual(['text-travel', 'text-brand', 'text-brand']);
     for (const look of Object.values(LOOKS)) expect(strongColor(look)).toMatch(/^text-/);
   });
 

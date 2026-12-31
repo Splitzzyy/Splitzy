@@ -55,7 +55,7 @@ test('part of a debt is paid from Home or the group page and taken back with Und
   await page.getByText('You paid Anna ₹400.25').hover(); // it stays while the pointer is on it
   await expect(annasRow).toContainText(`You owe ${rupees(500.25)}`);
   await anna.page.goto('/all-groups');
-  await expect(anna.page.getByRole('main').getByRole('link', { name: 'Goa trip' })).toContainText(`You get ${rupees(1400.75)}`); // 1801 - 400.25
+  await expect(anna.page.getByRole('main').getByRole('link', { name: 'Goa trip' })).toContainText(`You get ${rupees(1400.75)}`, { useInnerText: true }); // 1801 - 400.25
   await expectAccessible(page);
 
   await page.getByRole('button', { name: 'Undo' }).click();

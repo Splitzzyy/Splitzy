@@ -98,9 +98,10 @@ describe('profile page', () => {
 
   it('shows the name, the read-only email and since when', async () => {
     await open();
-    expect(field('name').value).toBe('Ann Lee');
-    expect(field('email').value).toBe('ann@example.com');
-    expect(field('email').readOnly).toBeTrue();
+    const line = (title: string) => page.querySelector(`[aria-labelledby=${title}-title]`)!;
+    expect(line('name').textContent).toContain('Ann Lee');
+    expect(line('email').textContent).toContain('ann@example.com');
+    expect(line('email').querySelector('input, button')).toBeNull();
     expect(page.textContent).toContain('Member since 15 Jan 2026');
   });
 
@@ -132,6 +133,7 @@ describe('profile page', () => {
 
   it('says what is wrong with a field once the press that left it has ended, in all three forms', async () => {
     await open();
+    press('Change name');
     press('Change password');
     for (const [id, problem] of [['name', 'Enter a name of at most 100 characters'], ['currentPassword', 'Enter your current password'], ['confirmation', 'Enter your password']]) {
       if (id === 'confirmation') press('Delete my account');
@@ -154,12 +156,13 @@ describe('profile page', () => {
     refresh();
     http.expectOne(`${USER}/me`).flush(ANN);
     refresh();
-    expect(field('name').value).toBe('Ann Lee');
+    expect(page.querySelector('h1')!.textContent).toBe('Ann Lee');
   });
 
   describe('name', () => {
     it('is saved once and shown everywhere at once', async () => {
       await open();
+      press('Change name');
       type('name', '  Ann Smith ');
       submitForm('name');
       submitForm('name');
@@ -171,11 +174,29 @@ describe('profile page', () => {
       expect(sidebar()).toContain('Ann Smith');
       expect(localStorage.getItem('userName')).toBe('Ann Smith');
       expect(show).toHaveBeenCalledOnceWith('Name updated', 'success');
-      expect(button('Save name').disabled).withContext('nothing new to save').toBeTrue();
+      expect(field('name')).withContext('the form is closed').toBeNull();
+      expect(page.querySelector('[aria-labelledby=name-title] p')!.textContent).toBe('Ann Smith');
+    });
+
+    it('is forgotten with Cancel, and the focus goes along', async () => {
+      await open();
+      button('Change name').focus();
+      press('Change name');
+      expect(document.activeElement).toBe(field('name'));
+      type('name', '');
+      submitForm('name');
+      expect(field('name').getAttribute('aria-invalid')).toBe('true');
+      button('Cancel').focus();
+      press('Cancel');
+      expect(document.activeElement).toBe(button('Change name'));
+      press('Change name');
+      expect(field('name').value).toBe('Ann Lee');
+      expect(field('name').getAttribute('aria-invalid')).toBe('false');
     });
 
     it('can be saved once it is changed', async () => {
       await open();
+      press('Change name');
       for (const [name, disabled] of [['Ann Lee', true], ['Ann Lee ', true], ['Ann L', false], ['Ann Lee', true]] as const) {
         type('name', name);
         refresh();
@@ -186,6 +207,7 @@ describe('profile page', () => {
     for (const name of ['José', "O'Brien", 'Ann-Marie 2', 'A', 'अनु', 'a'.repeat(100), ` ${'a'.repeat(100)} `]) {
       it(`"${name.slice(0, 12)}" (${name.length}) is saved`, async () => {
         await open();
+        press('Change name');
         type('name', name);
         submitForm('name');
         const sent = http.expectOne(`${USER}/me`);
@@ -197,6 +219,7 @@ describe('profile page', () => {
     for (const name of ['', '   ', 'a'.repeat(101)]) {
       it(`"${name.slice(0, 10)}" (${name.length}) is not sent`, async () => {
         await open();
+        press('Change name');
         type('name', name);
         submitForm('name');
         expect(page.querySelector('#name-error')!.textContent).toContain('Enter a name of at most 100 characters');
@@ -205,6 +228,7 @@ describe('profile page', () => {
 
     it('keeps what was typed when it cannot be saved', async () => {
       await open();
+      press('Change name');
       type('name', 'Ann Smith');
       submitForm('name');
       http.expectOne(`${USER}/me`).error(LOST);
@@ -217,6 +241,7 @@ describe('profile page', () => {
 
     it('says so when offline', async () => {
       await open();
+      press('Change name');
       spyOnProperty(navigator, 'onLine').and.returnValue(false);
       submitForm('name');
       http.expectOne(`${USER}/me`).error(LOST);
@@ -487,6 +512,7 @@ describe('profile page', () => {
         await open();
         if (id === 'confirmation') press('Delete my account');
         if (id === 'newPassword') press('Change password');
+        if (id === 'name') press('Change name');
         for (const other of id === 'newPassword' ? ['currentPassword', 'newPassword', 'repeatPassword'] : [id]) type(other, 'typed-text');
         submitForm(id);
         const answer = async () => (await sentRequests(http, `${USER}/${url}`))[0].flush(body, { status, statusText: 'Refused' });

@@ -30,6 +30,7 @@ test('an expense opened from Activity is edited and deleted, and the balances fo
   await form.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Expense saved')).toBeVisible();
   await expect(details).toContainText('₹1,000.50');
+  await details.getByRole('button', { name: 'History' }).click();
   const events = details.locator('app-expense-history').getByRole('listitem');
   await expect(events).toHaveCount(2);
   for (const change of ['You edited this', 'Total: ₹800.00 to ₹1,000.50', 'Your share: ₹400.00 to ₹700.25', "Ben's share: ₹400.00 to ₹300.25"])
@@ -55,6 +56,7 @@ test('an expense opened from Activity is edited and deleted, and the balances fo
   await ben.page.getByRole('main').getByRole('button', { name: /Anna deleted "Dinner"/ }).click();
   const deleted = ben.page.getByRole('region', { name: 'Expense' }).or(ben.page.getByRole('dialog', { name: 'Expense', exact: true }));
   await expect(deleted).toContainText('Deleted by Anna, Today');
+  await deleted.getByRole('button', { name: 'History' }).click();
   await expect(deleted.locator('app-expense-history').getByRole('listitem')).toHaveCount(3);
   await expect(deleted.getByRole('button', { name: 'Edit expense' })).toHaveCount(0);
   await expectAccessible(ben.page);

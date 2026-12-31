@@ -5,6 +5,7 @@ import { environment } from '../../../../environments/environment';
 import { until } from '../../../testing/http-testing';
 import { ExpenseCategory } from '../../splitz.model';
 import { ExpenseModalComponent } from './expense-modal.component';
+import { renderAtWidth } from '../../../testing/render-at-width';
 
 // The form as a person uses it (#265)
 describe('ExpenseModalComponent form', () => {
@@ -56,10 +57,12 @@ describe('ExpenseModalComponent form', () => {
   const notes = () => [...page().querySelectorAll('form p')].map(p => p.textContent!.trim());
   const saveButton = () => page().querySelector<HTMLButtonElement>('button[form]')!;
   const field = (label: string) => page().querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
-  const button = (name: string) => [...page().querySelectorAll('button')].find(b => b.textContent!.trim() === name)!;
-  const pressed = () => [...page().querySelectorAll('form [aria-pressed=true]')].map(b => b.textContent!.trim());
+  /** Without the letter of the picture before the name */
+  const label = (element: Element) => element.lastChild!.textContent!.trim();
+  const button = (name: string) => [...page().querySelectorAll('button')].find(b => label(b) === name)!;
+  const pressed = () => [...page().querySelectorAll('form [aria-pressed=true]')].map(label);
   const splitRows = () => [...page().querySelectorAll('[aria-labelledby=expense-split] label')].map(l => l.textContent!.replace(/\s+/g, ' ').trim());
-  const shares = () => [...page().querySelectorAll('app-avatar')].map(a => a.closest('div')!.lastElementChild!.textContent!.trim());
+  const shares = () => [...page().querySelectorAll('[aria-labelledby=expense-split] app-avatar')].map(a => a.closest('div')!.lastElementChild!.textContent!.trim());
 
   async function type(input: string | HTMLInputElement, value: string) {
     const element = typeof input === 'string' ? page().querySelector<HTMLInputElement>(input)! : input;
@@ -107,16 +110,16 @@ describe('ExpenseModalComponent form', () => {
 
   it('says what is missing, then what it means for you', async () => {
     await open();
-    expect(footer()).toBe('Enter an amount');
+    expect([footer(), saveButton().disabled]).toEqual(['', true]);
     expect(saveButton().disabled).toBeTrue();
     await typeAmount('0.001');
-    expect(footer()).toBe('Enter an amount');
+    expect([footer(), saveButton().disabled]).toEqual(['', true]);
     await typeAmount('100000000');
     expect(footer()).toBe('Enter a smaller amount');
     await typeAmount('1680');
-    expect(footer()).toBe('Say what it was for');
+    expect([footer(), saveButton().disabled]).toEqual(['', true]);
     await typeName('  ');
-    expect(footer()).toBe('Say what it was for');
+    expect([footer(), saveButton().disabled]).toEqual(['', true]);
     await typeName('Beach lunch');
     expect(footer()).toBe('You get back ₹1,120.00');
     expect(saveButton().disabled).toBeFalse();
@@ -382,7 +385,7 @@ describe('ExpenseModalComponent form', () => {
       await click('Try again');
       groupRequest(20).flush({ members: people(ANN) });
       await refresh();
-      expect(footer()).toBe('Say what it was for');
+      expect([footer(), saveButton().disabled]).toEqual(['', true]);
     });
 
     it('is chosen as soon as the groups arrive, and without any the form says so', async () => {
@@ -429,5 +432,38 @@ describe('ExpenseModalComponent form', () => {
 
     field('Close').click();
     await until(() => closed === 1);
+  });
+
+  it('shows the icon of the category', async () => {
+    await open();
+    const icon = () => page().querySelector('[aria-label=Category]')!.previousElementSibling!.innerHTML;
+    const before = icon();
+    await typeName('Dinner');
+    expect(icon()).not.toBe(before);
+  });
+
+  it('fits the largest amount and long names on every width, with who shares it on the right from 1024px', async () => {
+    const long = 'Venkatanarasimharajuvaripeta'.repeat(3);
+    const members = [ANN, BOB, CID].map(memberId => ({ memberId, memberName: long, isRegistered: memberId !== CID }));
+    await open({ groupId: undefined, groups: [{ groupId: 10, groupName: long }] });
+    groupRequest(10).flush({ members });
+    await refresh();
+    await typeAmount('99999999.99');
+    await click('By amount');
+    await click('Several people');
+    for (const width of [320, 360, 1024, 1920]) {
+      const copy = renderAtWidth(page().querySelector('dialog')!, width);
+      const dialog = copy.querySelector('dialog')!;
+      dialog.close();
+      dialog.showModal();
+      const amount = copy.querySelector<HTMLInputElement>('#expense-amount')!;
+      amount.value = '99999999.99';
+      expect(amount.scrollWidth).withContext(`the amount at ${width}px`).toBeLessThanOrEqual(amount.clientWidth + 1);
+      expect([...dialog.querySelectorAll('*')].filter(e => e.scrollWidth > e.clientWidth + 1 && e.clientWidth && !e.matches('input, .sr-only')).map(e => e.outerHTML.slice(0, 90)))
+        .withContext(`cut off at ${width}px`).toEqual([]);
+      const [paid, split] = ['expense-payer', 'expense-split'].map(id => copy.querySelector(`[aria-labelledby=${id}]`)!.getBoundingClientRect());
+      expect(split.left > paid.right).withContext(`${width}px`).toBe(width >= 1024);
+      copy.defaultView!.frameElement!.remove();
+    }
   });
 });

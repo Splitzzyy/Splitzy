@@ -18,7 +18,7 @@ import { lookOf } from './tile.component';
         [style.background]="badge.background" [style.color]="badge.color"><app-icon [name]="look.icon" [size]="30" /></span>
       <div class="top px-6 pt-11 pb-5 text-center" [class]="look.colors">
         <h3 class="text-lg leading-snug font-bold wrap-anywhere">{{ title }}</h3>
-        <p class="leading-tight font-extrabold tracking-[-.04em] tabular-nums" [class]="amount < 1e5 ? 'text-[42px]' : 'text-[29px]'">{{ amount | money }}</p>
+        <p class="leading-tight font-extrabold tracking-[-.04em] tabular-nums" [class]="amount < 1e5 ? 'text-[min(42px,10.5vw)]' : 'text-[29px]'">{{ amount | money }}</p>
         <p class="mt-0.5 text-[13px]">{{ day }}</p>
       </div>
       <div class="rest bg-card px-6 pt-4 pb-9"><ng-content /></div>

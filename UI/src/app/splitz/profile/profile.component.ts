@@ -44,6 +44,7 @@ export class ProfileComponent implements OnInit {
   /** Groups with open balances named by the API when it refused to delete the account */
   private refusedFor: OpenGroup[] = [];
   showPasswords = false;
+  changingName = false;
   changingPassword = false;
   deleting = false;
 
@@ -62,9 +63,10 @@ export class ProfileComponent implements OnInit {
     { name: 'repeatPassword', label: 'Repeat new password', autocomplete: 'new-password', error: 'Passwords do not match' }
   ];
 
-  readonly card = 'flex min-w-0 flex-col gap-3.5 rounded-card border border-line bg-card p-[18px]';
-  readonly heading = 'text-lg leading-snug font-bold tracking-[-.03em]';
-  readonly input = 'h-[50px] w-full rounded-field border border-field-edge bg-soft px-4 text-base outline-offset-3 outline-brand focus-visible:outline-3 disabled:text-mute aria-[invalid=true]:border-2 aria-[invalid=true]:border-err';
+  /** A line of the list: what it is on the left, what can be done on the right, or below it when there is no room */
+  readonly row = 'flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line py-[18px]';
+  readonly heading = 'font-semibold';
+  readonly input = 'h-[50px] w-full rounded-field bg-track px-4 text-base outline-offset-3 outline-brand focus-visible:outline-3 disabled:text-mute aria-[invalid=true]:border-2 aria-[invalid=true]:border-err';
   readonly fieldError = 'font-medium text-err empty:hidden';
 
   constructor(private splitzService: SplitzService) { }
@@ -90,9 +92,22 @@ export class ProfileComponent implements OnInit {
     return this.nameForm.getRawValue().name.trim() !== this.profile!.name;
   }
 
+  openNameForm(): void {
+    this.changingName = true;
+    this.focusNext('name');
+  }
+
+  closeNameForm(): void {
+    this.nameForm.reset({ name: this.profile!.name });
+    this.changingName = false;
+    if (this.failed?.form === this.nameForm) this.failed = null;
+    this.focusNext('open-name');
+  }
+
   saveName(): void {
     this.send(this.nameForm, () => this.splitzService.updateProfile(this.nameForm.getRawValue().name.trim()), profile => {
       this.showProfile(profile);
+      this.closeNameForm();
       this.splitzService.show('Name updated', 'success');
     }, 'Could not save your name. Please try again.');
   }

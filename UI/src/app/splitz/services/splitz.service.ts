@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, skip, Subject, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { ActivityItem, AddMembersRequest, Dashboard, ExpenseEvent, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettlePersonRequest, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
+import { ActivityItem, AddMembersRequest, Dashboard, ExpenseEvent, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, KnownPerson, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettlePersonRequest, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 import { Idempotent } from '../utils/idempotency.util';
 import { pendingInviteToken } from '../utils/pending-invite.util';
@@ -136,6 +136,11 @@ export class SplitzService {
 
   onSaveExpense(expense: any) {
     return this.changing(this.sendOnce('POST', this.ENDPOINTS.EXPENSE, expense));
+  }
+
+  /** The person and everyone they share a group with. Only for suggestions: nobody when it fails. */
+  getPeople() {
+    return this.http.get<KnownPerson[]>(`${this.USER_API}/GetAllUsers`).pipe(catchError(() => of([])));
   }
 
   onCreateGroup(group: any) {

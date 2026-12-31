@@ -26,6 +26,8 @@ describe('ExpenseHistoryComponent', () => {
     page = fixture.nativeElement;
     document.body.append(page);
     show({ expenseId: 23 });
+    http.expectNone(URL);
+    press('History');
   });
   afterEach(() => http.verify());
 
@@ -40,7 +42,13 @@ describe('ExpenseHistoryComponent', () => {
   const answer = (events: object[], more = false, url = URL) => { http.expectOne(url).flush({ events, more }); fixture.detectChanges(); };
   const events = () => [...page.querySelectorAll('li[data-event]')].map(li => [text(li.querySelector('h4')), ...[...li.querySelectorAll('[data-line]')].map(text)]);
 
-  it('is open and loading from the start, without announcing that', () => {
+  it('is closed at first, and loads once it is opened', () => {
+    answer([]);
+    show({ expenseId: 24 });
+    expect(button('History')!.getAttribute('aria-expanded')).toBe('false');
+    http.expectNone(() => true);
+    show({ expenseId: 23 });
+    press('History');
     expect(button('History')!.getAttribute('aria-expanded')).toBe('true');
     expect(page.querySelector(`#${button('History')!.getAttribute('aria-controls')}`)).not.toBeNull();
     expect(text(page)).toContain('Loading history');
@@ -55,7 +63,6 @@ describe('ExpenseHistoryComponent', () => {
     other.componentRef.setInput('expense', { expenseId: 23 });
     other.componentRef.setInput('me', 7);
     other.detectChanges();
-    http.expectOne(URL);
     const ids = [page, other.nativeElement as HTMLElement].map(shown => shown.querySelector('button')!.getAttribute('aria-controls'));
     expect(ids[0]).not.toBe(ids[1]);
     expect(other.nativeElement.querySelector(`#${ids[1]}`)).not.toBeNull();
@@ -70,11 +77,11 @@ describe('ExpenseHistoryComponent', () => {
     expect(events().length).toBe(1);
   });
 
-  it('is open again for another expense, without the events of the one before', () => {
+  it('is closed again for another expense, without the events of the one before', () => {
     answer([ADDED]);
-    press('History');
     show({ expenseId: 24 });
-    expect(button('History')!.getAttribute('aria-expanded')).toBe('true');
+    expect(button('History')!.getAttribute('aria-expanded')).toBe('false');
+    press('History');
     expect(events()).toEqual([]);
     answer([event(8)], false, URL.replace('23', '24'));
     expect(events().length).toBe(1);

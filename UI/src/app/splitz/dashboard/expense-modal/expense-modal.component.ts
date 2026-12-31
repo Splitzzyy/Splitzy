@@ -3,8 +3,12 @@ import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, S
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { AvatarComponent } from '../../../shared/avatar.component';
+import { DatePickerComponent } from '../../../shared/date-picker.component';
 import { DialogComponent } from '../../../shared/dialog.component';
+import { groupLook } from '../../../shared/group-look';
+import { IconComponent } from '../../../shared/icon.component';
 import { MoneyPipe } from '../../../shared/money.pipe';
+import { lookOf } from '../../../shared/tile.component';
 import { SplitzService } from '../../services/splitz.service';
 import { ExpenseCategory, ExpensePayment, SplitMember } from '../../splitz.model';
 import { apiErrorMessage } from '../../utils/api-error.util';
@@ -19,7 +23,7 @@ const LAST_GROUP = 'lastGroupId';
 @Component({
   selector: 'app-expense-modal',
   standalone: true,
-  imports: [NgTemplateOutlet, FormsModule, AvatarComponent, DialogComponent, MoneyPipe],
+  imports: [NgTemplateOutlet, FormsModule, AvatarComponent, DatePickerComponent, DialogComponent, IconComponent, MoneyPipe],
   templateUrl: './expense-modal.component.html',
   styleUrls: ['./expense-modal.component.css']
 })
@@ -73,9 +77,10 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
   private readonly idempotencyKeys = new IdempotencyKeys();
 
   ExpenseCategory = ExpenseCategory;
+  readonly groupLook = groupLook;
   categoryList = Object.entries(ExpenseCategory)
     .filter(([, value]) => typeof value === 'number')
-    .map(([key, value]) => ({ label: key, value: value as ExpenseCategory }));
+    .map(([key, value]) => ({ label: key, value: value as ExpenseCategory, icon: lookOf(value as ExpenseCategory).icon }));
 
   constructor(private splitzService: SplitzService) { }
 
@@ -367,6 +372,10 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
     return payments.length > 0 && payments.every(p => p.amount > 0) && this.getPaymentsRemaining() === 0;
   }
 
+  get categoryIcon() {
+    return lookOf(this.selectedCategory).icon;
+  }
+
   /** Today here or in India, whichever is later. The API allows a day that has started somewhere. */
   get latestDate(): string {
     const now = Date.now();
@@ -385,9 +394,6 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
       : amount > MAX_AMOUNT ? 'Enter a smaller amount'
       : !this.description.trim() ? 'Say what it was for'
       : this.description.length > 255 ? 'Use a shorter text'
-      : this.date !== this.saved.date && !this.date ? 'Pick a date'
-      : this.date !== this.saved.date && this.date > this.latestDate ? "The date can't be in the future"
-      : this.date !== this.saved.date && this.date < '2000' ? "The date can't be before 2000"
       : this.note.trim().length > 500 ? 'Use a shorter note'
       : !this.isSomeoneSelected() ? 'Pick who shares it'
       : !this.isPaymentsValid() ? (this.multiplePayers ? 'Payments must match the total' : 'Pick who paid')
@@ -399,10 +405,10 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
     return this.problem() === null;
   }
 
-  /** The line above the button: what is missing, or what the expense means for the person. */
+  /** The line above the button: what is missing, unless an empty field at the top says it, or what the expense means for the person. */
   summary(): { text: string; amount?: number; color?: string } {
     const problem = this.problem();
-    if (problem) return { text: problem };
+    if (problem) return { text: ['Enter an amount', 'Say what it was for'].includes(problem) ? '' : problem };
 
     const me = this.splitMembers.find(m => m.id === this.currentUserId);
     const share = me ? this.getSplitAmount(me) : 0;

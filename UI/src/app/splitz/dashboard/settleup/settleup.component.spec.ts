@@ -11,6 +11,7 @@ import { SplitzService } from '../../services/splitz.service';
 import { Debt, MemberBalance } from '../../splitz.model';
 import { ToastComponent } from '../../toast/toast.component';
 import { SettleupComponent } from './settleup.component';
+import { renderAtWidth } from '../../../testing/render-at-width';
 
 /** Like a page: closes the form with @if, and the toast is outside of it */
 @Component({
@@ -384,7 +385,7 @@ describe('SettleupComponent', () => {
     it('shows the net and each group, records it with one request and closes', () => {
       show({ debts });
       expect(text('dialog h2')).toBe('Settle up');
-      expect(text('section')).toBe('Settle everything with Riya₹300.00You pay Riya, for 2 groups together');
+      expect(text('section')).toBe('ARSettle everything with Riya₹300.00You pay Riya, for 2 groups together');
       expect([...fixture.nativeElement.querySelectorAll('li')].map(li => li.textContent.replace(/\s+/g, ' ').trim()))
         .toEqual(['Flat You owe Riya ₹500.00', 'Goa Riya owes you ₹200.00']);
       expect(text('footer')).toContain("Pay Riya your usual way first. Splitzy records the payment, it doesn't move money.");
@@ -403,7 +404,7 @@ describe('SettleupComponent', () => {
     it('is a payment to you when they owe more', () => {
       show({ debts: [debt(me, riya, 0.1, 1, 'Flat'), debt(riya, me, 0.3, 2, 'Goa')] });
       expect(text('dialog h2')).toBe('Record payment');
-      expect(text('section')).toBe('Settle everything with Riya₹0.20Riya paid you, for 2 groups together');
+      expect(text('section')).toBe('RASettle everything with Riya₹0.20Riya paid you, for 2 groups together');
       expect(text('footer')).toContain('Record this once you have received all of it. For a part, choose a group.');
       expect(sentAll().request.body).toEqual({ paidByUserId: 8, paidToUserId: 7, amount: 0.2 });
     });
@@ -579,5 +580,33 @@ describe('SettleupComponent', () => {
     show({ debt: debt(me, { id: 8, name: '<b>Bob</b>' }, 60, 1, '<i>Trip</i>') });
     expect(text()).toContain('You pay <b>Bob</b>, in <i>Trip</i>');
     expect(fixture.nativeElement.querySelector('dialog b, dialog i')).toBeNull();
+  });
+
+  it('fits the largest amount and long names on a small phone', () => {
+    const long = 'Venkatanarasimharajuvaripeta'.repeat(3);
+    show({ debt: debt(me, { id: 8, name: long }, 99999999.99, 1, long) });
+    const page = renderAtWidth(element('dialog'), 320);
+    const dialog = page.querySelector('dialog')!;
+    dialog.close();
+    dialog.showModal();
+    const amount = page.querySelector<HTMLInputElement>('#settle-amount')!;
+    amount.value = '99999999.99';
+    expect([...dialog.querySelectorAll('*')].filter(e => e.scrollWidth > e.clientWidth + 1 && e.clientWidth && !e.matches('.sr-only')).map(e => e.outerHTML.slice(0, 90))).toEqual([]);
+    page.defaultView!.frameElement!.remove();
+  });
+
+  it('fits a total of several groups that is larger than one payment can be', () => {
+    const long = 'Venkatanarasimharajuvaripeta'.repeat(3);
+    show({ debts: [1, 2].map(id => debt(me, { id: 8, name: long }, 99999999.99, id, long)) });
+    for (const width of [320, 412, 1024]) {
+      const page = renderAtWidth(element('dialog'), width);
+      const dialog = page.querySelector('dialog')!;
+      dialog.close();
+      dialog.showModal();
+      expect(dialog.textContent).toContain('₹19,99,99,999.98');
+      expect([...dialog.querySelectorAll('*')].filter(e => e.scrollWidth > e.clientWidth + 1 && e.clientWidth && !e.matches('.sr-only')).map(e => e.outerHTML.slice(0, 90)))
+        .withContext(`${width}px`).toEqual([]);
+      page.defaultView!.frameElement!.remove();
+    }
   });
 });

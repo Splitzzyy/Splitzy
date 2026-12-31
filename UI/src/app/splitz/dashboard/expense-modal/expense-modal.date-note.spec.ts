@@ -10,7 +10,25 @@ describe('ExpenseModalComponent date and note', () => {
   let sent: any;
 
   const page = () => fixture.nativeElement as HTMLElement;
-  const date = () => page().querySelector<HTMLInputElement>('#expense-date')!;
+  const form = () => fixture.componentInstance;
+  const picker = () => page().querySelector('app-date-picker')!;
+  const dateButton = () => picker().querySelector<HTMLButtonElement>('[popovertarget]')!;
+  /** Through the calendar, like a person: year, month, day */
+  async function pick(date: string) {
+    const [year, month, day] = date.split('-').map(Number);
+    dateButton().click();
+    await refresh();
+    for (const [label, value] of [['Year', year], ['Month', month - 1]] as const) {
+      const select = picker().querySelector<HTMLSelectElement>(`[aria-label=${label}]`)!;
+      select.value = String(value);
+      select.dispatchEvent(new Event('change'));
+      await refresh();
+    }
+    const cell = [...picker().querySelectorAll<HTMLButtonElement>('td button')].find(b => b.textContent === String(day))!;
+    cell.click();
+    await refresh();
+    return !cell.disabled;
+  }
   const note = () => page().querySelector<HTMLTextAreaElement>('#expense-note')!;
   const footer = () => page().querySelector('[footer] p')!.textContent!.trim();
 
@@ -40,7 +58,7 @@ describe('ExpenseModalComponent date and note', () => {
     await refresh();
   }
 
-  async function type(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  async function type(field: HTMLTextAreaElement, value: string) {
     field.value = value;
     field.dispatchEvent(new Event('input'));
     await refresh();
@@ -58,7 +76,7 @@ describe('ExpenseModalComponent date and note', () => {
 
   it('starts with today in India and an empty note, and sends the day it shows', async () => {
     await open();
-    expect([date().value, date().min, date().max, note().value]).toEqual(['2026-12-24', '2000-01-01', '2026-12-24', '']);
+    expect([form().date, form().latestDate, dateButton().textContent!.trim(), note().value]).toEqual(['2026-12-24', '2026-12-24', 'Today', '']);
     expect(save()).toEqual([['expenseDate', '2026-12-24']]);
   });
 
@@ -68,7 +86,7 @@ describe('ExpenseModalComponent date and note', () => {
     const first = sent;
     now.and.returnValue(Date.parse('2026-12-24T18:40:00Z')); // 00:10 on the 25th in India
     await refresh();
-    expect(date().value).toBe('2026-12-24');
+    expect([form().date, dateButton().textContent!.trim()]).toEqual(['2026-12-24', 'Yesterday']);
     expect(save()).toEqual([['expenseDate', '2026-12-24']]);
     expect(sent).toEqual(first);
   });
@@ -79,7 +97,7 @@ describe('ExpenseModalComponent date and note', () => {
       now.and.returnValue(Date.parse(time));
       offset.and.returnValue(-minutesAhead);
       await refresh();
-      return date().max;
+      return form().latestDate;
     };
     now.and.returnValue(Date.parse('2026-12-23T18:20:00Z'));
     offset.and.returnValue(-330);
@@ -90,30 +108,20 @@ describe('ExpenseModalComponent date and note', () => {
     expect(await latest('2026-12-24T11:00:00Z', 330)).toBe('2026-12-24');
     expect(await latest('2026-12-24T11:00:00Z', 780)).toBe('2026-12-25'); // midnight in Auckland, 16:30 in India
 
-    expect(date().value).toBe('2026-12-23');
-    await type(date(), '2026-12-26');
-    expect(footer()).toBe("The date can't be in the future");
-    await type(date(), '2026-12-25');
+    expect(form().date).toBe('2026-12-23');
+    expect(await pick('2026-12-26')).withContext('in the future').toBeFalse();
+    expect(form().date).toBe('2026-12-23');
+    page().querySelector<HTMLElement>('[popover]')!.hidePopover();
+    expect(await pick('2026-12-25')).toBeTrue();
     expect(save()).toEqual([['expenseDate', '2026-12-25']]);
   });
 
   it('sends the chosen day as it is, and the note without spaces around it', async () => {
     await open();
-    await type(date(), '2024-02-29');
+    await pick('2024-02-29');
     await type(note(), '  Table 4\nask Ben  ');
     expect(page().querySelector('#expense-note-count')!.textContent).toBe('15/500');
     expect(save()).toEqual([['expenseDate', '2024-02-29'], ['note', 'Table 4\nask Ben']]);
-  });
-
-  it('refuses a future day, one before 2000 and no day', async () => {
-    await open();
-    for (const [value, problem] of [['2026-12-25', "The date can't be in the future"], ['1999-12-31', "The date can't be before 2000"], ['0002-01-01', "The date can't be before 2000"], ['', 'Pick a date']]) {
-      await type(date(), value);
-      expect(footer()).toBe(problem);
-      expect(page().querySelector<HTMLButtonElement>('button[form]')!.disabled).toBeTrue();
-    }
-    await type(date(), '2026-12-24');
-    expect(save()).toEqual([['expenseDate', '2026-12-24']]);
   });
 
   it('refuses a note that is too long, and cuts nothing off', async () => {
@@ -128,11 +136,11 @@ describe('ExpenseModalComponent date and note', () => {
 
   it('shows what is stored, and sends only what was changed', async () => {
     await open({ expenseDate: '2025-12-31', note: 'Table 4' });
-    expect([date().value, note().value]).toEqual(['2025-12-31', 'Table 4']);
+    expect([form().date, dateButton().textContent!.trim(), note().value]).toEqual(['2025-12-31', 'Wed 31 Dec 2025', 'Table 4']);
     expect(save()).toEqual([]);
-    await type(date(), '2025-12-30');
+    await pick('2025-12-30');
     expect(save()).toEqual([['expenseDate', '2025-12-30']]);
-    await type(date(), '2025-12-31');
+    await pick('2025-12-31');
     await type(note(), 'Table 5');
     expect(save()).toEqual([['note', 'Table 5']]);
     await type(note(), ' ');
@@ -141,13 +149,13 @@ describe('ExpenseModalComponent date and note', () => {
 
   it('shows the day it was entered when the API sends no date', async () => {
     await open({});
-    expect([date().value, note().value]).toEqual(['2026-12-11', '']);
+    expect([form().date, note().value]).toEqual(['2026-12-11', '']);
     expect(save()).toEqual([]);
   });
 
   it('does not ask for them when the API would ignore them', async () => {
     await open(undefined, { multiplePayers: true });
-    expect([date(), note()]).toEqual([null!, null!]);
+    expect([picker(), note()]).toEqual([null!, null!]);
     expect(save()).toEqual([]);
   });
 });

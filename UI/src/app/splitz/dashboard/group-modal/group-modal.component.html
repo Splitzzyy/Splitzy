@@ -5,7 +5,7 @@
         <label for="group-name" class="text-lg font-semibold">Group name</label>
         <input #nameField id="group-name" autofocus autocomplete="off" maxlength="100" placeholder="Ladakh 2027"
           [value]="groupName" (input)="groupName = nameField.value"
-          class="h-[58px] w-full rounded-field border border-field-edge bg-soft px-4 text-xl placeholder:text-mute">
+          class="h-[58px] w-full rounded-field bg-track px-4 text-xl placeholder:text-mute">
       </div>
 
       <div class="flex flex-col gap-2">
@@ -16,11 +16,25 @@
             placeholder="name@example.com" [value]="email" (input)="email = emailField.value; emailError = ''"
             (paste)="paste($event, emailField)" (keydown.enter)="$event.preventDefault(); add()"
             [attr.aria-invalid]="!!emailError" [attr.aria-describedby]="emailError ? 'group-email-error' : null"
-            class="h-[50px] w-full min-w-0 flex-1 rounded-field border border-field-edge bg-soft px-4 placeholder:text-mute aria-[invalid=true]:border-2 aria-[invalid=true]:border-err">
+            class="h-[50px] w-full min-w-0 flex-1 rounded-field bg-track px-4 placeholder:text-mute aria-[invalid=true]:border-2 aria-[invalid=true]:border-err">
           <button type="button" class="btn btn-outline flex-none" (click)="add(); emailField.focus()">Add</button>
         </div>
         @if (emailError) {
         <p id="group-email-error" role="alert" class="font-medium text-err">{{ emailError }}</p>
+        }
+        @if (suggestions.length) {
+        <div role="group" aria-labelledby="group-people" class="menu flex flex-col">
+          <h3 id="group-people" class="px-3.5 py-2 text-sm text-mute">From your other groups</h3>
+          @for (person of suggestions; track person.email) {
+          <button type="button" (click)="suggest(person); list.focus()"
+            class="flex min-h-[52px] cursor-pointer items-center gap-3 rounded-[14px] px-2.5 py-1.5 text-left -outline-offset-3 outline-brand hover:bg-track focus-visible:outline-3">
+            <span class="sr-only">Add </span>
+            <app-avatar [name]="person.name" [userId]="people.indexOf(person)" [size]="36" />
+            <span class="flex min-w-0 flex-1 flex-col leading-tight"><span class="truncate font-semibold">{{ person.name }} </span><span class="truncate text-[13px] text-mute">{{ person.email }}</span></span>
+            <app-icon name="plus" [size]="16" class="text-brand" />
+          </button>
+          }
+        </div>
         }
       </div>
 
@@ -31,8 +45,10 @@
         </li>
         @for (email of userEmails; track email) {
         <li class="flex min-h-[58px] items-center gap-3 border-t border-line py-1">
-          <app-avatar [name]="email" [userId]="+userId! + $index + 1" />
-          <span class="min-w-0 flex-1 font-medium wrap-anywhere">{{ email }}</span>
+          @let person = known(email);
+          <app-avatar [name]="person?.name ?? email" [userId]="person ? people.indexOf(person) : +userId! + $index + 1" />
+          <span class="min-w-0 flex-1 font-medium wrap-anywhere">{{ person?.name ?? email }}
+            @if (person) {<span class="block text-sm font-normal text-mute">{{ email }}</span>}</span>
           <button type="button" [attr.aria-label]="'Remove ' + email" class="btn btn-text btn-sm flex-none"
             (click)="userEmails.splice($index, 1); list.focus()">Remove</button>
         </li>

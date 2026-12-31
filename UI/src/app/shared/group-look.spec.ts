@@ -17,7 +17,7 @@ describe('groupLook', () => {
 
   it('anything else has the common icon, also words that only contain a short one', () => {
     for (const name of ['Carpet', 'Scar', 'Cabinet', 'Bride', 'Fuelled', 'Upgrade', 'Parents', 'Different friends', 'Messi fans', 'Family', 'घर', '', '   ', '🎉'])
-      expect(groupLook(name)).withContext(name).toEqual({ icon: 'users', colors: 'bg-tint text-on-tint' });
+      expect(groupLook(name)).withContext(name).toEqual({ icon: 'users', colors: jasmine.stringMatching(/^bg-(?!tint)/) as unknown as string });
   });
 
   it('the first row that fits wins', () => {

@@ -1,8 +1,8 @@
 /** The colors of styles.css, in light and dark: every text can be read on every background it is used on (WCAG AA). */
 describe('color tokens', () => {
   const pairs = `
-    ink: bg card soft segment track, mute: bg card soft track, brand: bg card soft, on-brand: brand, on-tint: tint, mute: tint,
-    on-hero: hero, on-hero-2: hero, get: bg card soft tint get-bg, owe: bg card soft tint owe-bg, err: bg card soft err-bg, on-err: err,
+    ink: bg card soft segment track, mute: bg card soft track, brand: bg card soft track, on-brand: brand, on-tint: tint, mute: tint,
+    on-hero: hero, on-hero-2: hero, get: bg card soft tint get-bg, owe: bg card soft tint owe-bg, err: bg card soft track err-bg, on-err: err,
     food: food-bg, travel: travel-bg, transport: transport-bg, utilities: utilities-bg, housing: housing-bg,
     on-avatar: avatar-0 avatar-1 avatar-2 avatar-3 avatar-4`;
 

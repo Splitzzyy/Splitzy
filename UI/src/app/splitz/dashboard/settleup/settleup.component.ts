@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, Component, ElementRef, EventEmitter, inject, Injector, Input, OnDestroy, OnInit, Output, ViewChild } from '@angular/core';
 import { finalize, Observable, tap } from 'rxjs';
 import { AvatarComponent } from '../../../shared/avatar.component';
@@ -27,7 +28,7 @@ export const debtsWith = (person: Debt['to'], me: Debt['from'], groups: NonNulla
  */
 @Component({
   selector: 'app-settleup',
-  imports: [AvatarComponent, DialogComponent, IconComponent, MoneyPipe],
+  imports: [AvatarComponent, DialogComponent, IconComponent, MoneyPipe, NgTemplateOutlet],
   templateUrl: './settleup.component.html'
 })
 export class SettleupComponent implements OnInit, OnDestroy {

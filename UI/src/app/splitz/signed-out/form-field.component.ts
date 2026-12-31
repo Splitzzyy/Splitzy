@@ -15,7 +15,7 @@ import { LeftAfterPressDirective } from '../../shared/left-after-press.directive
       <input appLeftAfterPress [id]="name" [name]="name" [type]="shown ? 'text' : type" [formControl]="control" [autocomplete]="autocomplete"
         autocapitalize="{{ type === 'text' ? 'words' : 'none' }}" spellcheck="false"
         [attr.aria-invalid]="wrong" [attr.aria-describedby]="note ? name + '-note' : null"
-        class="h-[50px] w-full rounded-field border border-field-edge bg-soft px-4 focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-brand aria-[invalid=true]:border-2 aria-[invalid=true]:border-err"
+        class="h-[50px] w-full rounded-field bg-track px-4 focus-visible:outline-3 focus-visible:outline-offset-3 focus-visible:outline-brand aria-[invalid=true]:border-2 aria-[invalid=true]:border-err"
         [class.pr-[74px]]="type === 'password'">
       @if (type === 'password') {
       <button type="button" class="btn btn-text btn-sm absolute top-[3px] right-1 px-3" (click)="shown = !shown"
