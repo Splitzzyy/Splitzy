@@ -97,6 +97,75 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task SettlingCrosswise_InTheSameGroups_NeverDeadlocks()
+        {
+            // Three people in the same three groups, in each of which another one paid: everyone settles with everyone, from both sides
+            var (first, ann, bob) = await SeedGroupAsync();
+            var cara = await AddUserAsync();
+            await using (var db = NewContext())
+            {
+                db.AddRange(new GroupMember { GroupId = first, UserId = cara }, new GroupBalance { GroupId = first, UserId = cara });
+                await db.SaveChangesAsync();
+            }
+            int[] people = [ann, bob, cara];
+            int[] groups = [first, await AddGroupAsync(ann, people), await AddGroupAsync(bob, people)];
+            var pairs = people.SelectMany(a => people.Where(b => b != a).Select(b => (Caller: a, Other: b))).ToArray();
+            var settled = 0;
+            for (var round = 0; round < 10; round++)
+            {
+                for (var i = 0; i < 3; i++)
+                {
+                    await using var db = NewContext();
+                    Assert.That(await Expenses(db, people[i]).AddExpense(new CreateExpenseDto
+                    {
+                        GroupId = groups[i], Name = "Dinner", Amount = 90 * (i + 1), PaidByUserId = people[i], SplitDetails = Halves(90 * (i + 1), people)
+                    }), Is.InstanceOf<OkObjectResult>());
+                }
+
+                // Each asks for the current net first, by offering 0.01, like someone whose page is outdated
+                var nets = await AtOnce(pairs.Length, (db, i) => SettleAll(db, pairs[i].Caller, pairs[i].Caller, pairs[i].Other, 0.01m));
+                var results = await AtOnce(pairs.Length, (db, i) =>
+                {
+                    var net = Json(nets[i]).GetProperty("balance").GetDecimal();
+                    var (from, to) = net < 0 ? (pairs[i].Caller, pairs[i].Other) : (pairs[i].Other, pairs[i].Caller);
+                    return SettleAll(db, pairs[i].Caller, from, to, Math.Max(Math.Abs(net), 0.01m));
+                });
+
+                Assert.That(results.Select(r => Status(r)), Is.All.AnyOf(200, 409));
+                settled += results.Count(r => r is OkObjectResult);
+                foreach (var group in groups)
+                    await AssertBalancesMatchTheRowsAsync(group);
+            }
+            Assert.That(settled, Is.GreaterThanOrEqualTo(10), "at least one in every round");
+        }
+
+        [TestCase(1)]
+        [TestCase(12)]
+        public async Task SettlePersonAndUndo_HoldTheLocksForTheSameNumberOfQueries_HoweverManyGroups(int count)
+        {
+            var (first, ann, bob) = await SeedGroupAsync();
+            int[] groups = [first, .. await Task.WhenAll(Enumerable.Range(1, count - 1).Select(_ => AddGroupAsync(ann, ann, bob)))];
+            foreach (var group in groups)
+                await AddExpenseAsync(group, ann, bob, 20);
+            async Task<(List<string> Commands, IActionResult Result)> Run(Func<SplitzyContext, Task<IActionResult>> call)
+            {
+                var commands = new List<string>();
+                await using var db = NewContext(commands);
+                var result = await call(db);
+                Assert.That(result, Is.InstanceOf<OkObjectResult>());
+                return (commands, result);
+            }
+
+            var paid = await Run(db => SettleAll(db, bob, bob, ann, 10 * count));
+            var ids = Json(paid.Result).GetProperty("settlementIds").EnumerateArray().Select(id => id.GetInt32()).ToList();
+            var undone = await Run(db => Settle(db, bob).UndoSettlePerson(new UndoSettlePersonDTO { SettlementIds = ids }));
+
+            Assert.That(ids, Has.Count.EqualTo(count));
+            Assert.That(paid.Commands, Has.Count.EqualTo(5), "shared groups, lock, names, balances, save");
+            Assert.That(undone.Commands, Has.Count.EqualTo(7), "groups, membership, lock, payments, members, balances, save");
+        }
+
+        [Test]
         public async Task SettlingWithAPerson_ThatFailsInOneGroup_ChangesNone()
         {
             var (first, second, ann, bob) = await SeedTwoGroupsAsync();
@@ -202,6 +271,14 @@ namespace spllitzy_dotnet_tests
             Assert.That(paid.Body, Is.EqualTo($$"""{"success":true,"message":"Settlement successful","amount":200,"settlementIds":[{{ids[0]}},{{ids[1]}}]}"""));
             Assert.That(again, Is.EqualTo(paid));
             Assert.That(await Anns(), Is.EqualTo((0m, 0m)));
+
+            // A double tap: two requests with the same key at the same time
+            await AddExpenseAsync(first, bob, ann, 80);
+            var taps = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => Send("settle-person", ann, "tap", new { paidByUserId = ann, paidToUserId = bob, amount = 40 })));
+            Assert.That(taps[0].Status, Is.EqualTo(200), taps[0].Body);
+            Assert.That(taps[1], Is.EqualTo(taps[0]), "both get the one payment");
+            await using (var check = NewContext())
+                Assert.That(await check.Settlements.CountAsync(s => s.GroupId == first), Is.EqualTo(2), "this one and the one before");
 
             foreach (var nothing in new object[] { new { }, new { settlementIds = (int[]?)null }, new { settlementIds = Array.Empty<int>() }, new { settlementIds = Enumerable.Range(1, 501) } })
                 Assert.That((await Send("settle-person/undo", ann, null, nothing)).Status, Is.EqualTo(400));

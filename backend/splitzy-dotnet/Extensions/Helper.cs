@@ -80,22 +80,27 @@ namespace splitzy_dotnet.Extensions
         /// changing nothing, when a balance would go past what its column can store (a 500 from the database
         /// otherwise). Call after locking the group, before changing anything else.
         /// </summary>
-        public static async Task<bool> TryApplyBalanceChangesAsync(this SplitzyContext db, int groupId, IEnumerable<(int UserId, decimal Change)> changes)
+        public static Task<bool> TryApplyBalanceChangesAsync(this SplitzyContext db, int groupId, IEnumerable<(int UserId, decimal Change)> changes) =>
+            db.TryApplyBalanceChangesAsync(changes.Select(c => (groupId, c.UserId, c.Change)));
+
+        /// <summary>The same for several groups, still in one query: all of the changes or none.</summary>
+        public static async Task<bool> TryApplyBalanceChangesAsync(this SplitzyContext db, IEnumerable<(int GroupId, int UserId, decimal Change)> changes)
         {
-            var totals = changes.GroupBy(c => c.UserId).ToDictionary(g => g.Key, g => g.Sum(c => c.Change));
-            var userIds = totals.Keys.ToList();
+            var totals = changes.GroupBy(c => (c.GroupId, c.UserId)).ToDictionary(g => g.Key, g => g.Sum(c => c.Change));
+            var groupIds = totals.Keys.Select(k => k.GroupId).Distinct().ToList();
+            var userIds = totals.Keys.Select(k => k.UserId).Distinct().ToList();
             var balances = await db.GroupBalances
-                .Where(b => b.GroupId == groupId && userIds.Contains(b.UserId))
-                .ToDictionaryAsync(b => b.UserId);
+                .Where(b => groupIds.Contains(b.GroupId) && userIds.Contains(b.UserId))
+                .ToDictionaryAsync(b => (b.GroupId, b.UserId));
 
             if (totals.Any(t => Math.Abs((balances.GetValueOrDefault(t.Key)?.NetBalance ?? 0) + t.Value) > MaxAmount))
                 return false;
 
-            foreach (var (userId, change) in totals)
+            foreach (var (key, change) in totals)
             {
-                if (!balances.TryGetValue(userId, out var balance))
+                if (!balances.TryGetValue(key, out var balance))
                 {
-                    balance = new GroupBalance { GroupId = groupId, UserId = userId, NetBalance = 0 };
+                    balance = new GroupBalance { GroupId = key.GroupId, UserId = key.UserId, NetBalance = 0 };
                     db.GroupBalances.Add(balance);
                 }
                 balance.NetBalance = Normalize(balance.NetBalance + change);

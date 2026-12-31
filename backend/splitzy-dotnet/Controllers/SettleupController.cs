@@ -267,11 +267,11 @@ namespace splitzy_dotnet.Controllers
 
                 if (await _context.FormerMembersErrorAsync("payment", group.SelectMany(s => new[] { s.PaidBy, s.PaidTo }), memberIds) is { } formerError)
                     return BadRequest(formerError);
-
-                if (!await _context.TryApplyBalanceChangesAsync(group.Key,
-                    group.SelectMany(s => new[] { (s.PaidBy, -s.Amount), (s.PaidTo, s.Amount) })))
-                    return BadRequest(Helper.BalanceLimitError);
             }
+
+            if (!await _context.TryApplyBalanceChangesAsync(
+                settlements.SelectMany(s => new[] { (s.GroupId, s.PaidBy, -s.Amount), (s.GroupId, s.PaidTo, s.Amount) })))
+                return BadRequest(Helper.BalanceLimitError);
 
             _context.Settlements.RemoveRange(settlements);
             _context.ActivityLogs.AddRange(settlements.Select(settlement => new ActivityLog
