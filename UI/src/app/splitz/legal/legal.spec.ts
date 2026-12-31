@@ -20,12 +20,12 @@ describe('Legal pages', () => {
   }
   beforeEach(() => localStorage.removeItem('userId'));
 
-  for (const [path, heading] of [['/terms', 'Terms'], ['/privacy', 'Privacy']]) {
+  for (const [path, heading, updated] of [['/terms', 'Terms', '29 December 2026'], ['/privacy', 'Privacy', '31 December 2026']]) {
     it(`${path} opens without signing in`, async () => {
       await open(path);
       expect(TestBed.inject(Location).path()).toBe(path);
       expect([...page.querySelectorAll('h1')].map(h => h.textContent)).toEqual([heading]);
-      expect(page.textContent).toMatch(/Last updated: \d{1,2} \w+ \d{4}/);
+      expect(page.textContent).withContext('a date of its own').toContain(`Last updated: ${updated}`);
       expect(page.querySelector<HTMLAnchorElement>('a[href^="mailto:"]')!.href).toBe('mailto:info.splitzy@gmail.com');
       expect(page.querySelector('a[href="#"], a[href=""]')).toBeNull();
     });
@@ -34,6 +34,12 @@ describe('Legal pages', () => {
   it('says that the Android app itself comes from GitHub, not only its updates', async () => {
     await open('/privacy');
     expect(page.textContent).toContain('the Android app and its updates are downloaded from there');
+  });
+
+  it('promises no emails about outages: nothing sends them any more (#312)', async () => {
+    await open('/privacy');
+    expect(page.textContent).toContain('We send emails to confirm your address');
+    expect(page.textContent).not.toContain('Splitzy is down');
   });
 
   describe('Back', () => {

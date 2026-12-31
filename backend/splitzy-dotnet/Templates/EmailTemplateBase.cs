@@ -10,10 +10,6 @@ namespace splitzy_dotnet.Templates
         /// <summary>HTML-encodes a value for the email body: names and group names are user input.</summary>
         protected static string E(string? value) => System.Net.WebUtility.HtmlEncode(value ?? string.Empty);
 
-        /// <summary>India time with its label, e.g. "18 Dec 2026, 11:31 IST" (UTC+05:30 all year, no daylight saving).</summary>
-        protected static string Ist(DateTime utc) =>
-            utc.AddHours(5.5).ToString("d MMM yyyy, HH:mm", System.Globalization.CultureInfo.InvariantCulture) + " IST";
-
         protected string Layout(string title, string body)
         {
             return $"""

@@ -142,6 +142,13 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
 - **POST** `/api/Auth/verify` – `{ "token": "...", "newPassword": "..." }`, with the token from that link. Password: 8 to 128 characters. Ends every session.
 - **GET** `/api/AppVersion/android` – `{ "minimumVersionCode": 0 }`, the oldest Android version the API accepts. No login needed.
 
+### Health
+
+For uptime monitors, with `GET` or `HEAD` and without a login. `200` with `Healthy`, or `503` with `Unhealthy`; the reason is only in the log.
+
+- `/api/health` – the API and its database.
+- `/api/health/queues` – RabbitMQ answers, and no email or push notification waits in a dead-letter queue. The answer can be a minute old.
+
 ### Profile
 
 Refusals are `{ "success": false, "message": "..." }`, also for an invalid body.
@@ -266,7 +273,7 @@ Bearer <your_token>
 - `Models/` - Entity models and `SplitzyContext`
 - `DTO/` - Data transfer objects
 - `Migrations/` - EF Core migrations (applied at startup)
-- `Services/` - JWT, sessions, hashing, expense simplification, RabbitMQ producer/consumers, push, outage watchdog
+- `Services/` - JWT, sessions, hashing, expense simplification, RabbitMQ producer/consumers, push, queue health check
 - `Extensions/` - Balance and split maths, locks, idempotency, Android version gate, settings
 - `Templates/` - Email templates
 - `Application/Startup.cs` - Service and middleware configuration

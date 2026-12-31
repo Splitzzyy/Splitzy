@@ -1,6 +1,6 @@
 # Notifications
 
-Code: `Services/RabbitMQProducer.cs`, `Services/BackgroundServices/`, `Services/Push/`, `Templates/`. Outage emails go another way, see [Outage alerts](outage-alerts.md).
+Code: `Services/RabbitMQProducer.cs`, `Services/BackgroundServices/`, `Services/Push/`, `Templates/`.
 
 ## What is sent
 
@@ -29,8 +29,10 @@ flowchart LR
   C -- failed --> R[["retry queue<br/>one per delay"]]
   R -- "after its delay" --> M
   C -- "retries used up, or unreadable" --> D[[dead-letter queue]]
-  D -. counted by .-> W[watchdog: emails the owner]
+  D -. counted by .-> H["/api/health/queues"]
 ```
+
+What to do about a message in the dead-letter queue: [runbook](../deploy/k8s/README.md).
 
 Push uses the same setup with `.push` after each queue name, so it needs no settings of its own.
 

@@ -14,7 +14,6 @@ flowchart LR
     subgraph s [ns splitzy]
       tunnel --> ui[splitzy-ui<br/>nginx: web files, /api proxy]
       ui -- "/api/*" --> api[splitzy-api<br/>ASP.NET Core]
-      wd[splitzy-watchdog<br/>CronJob]
     end
     subgraph d [ns database]
       pg[(PostgreSQL)]
@@ -24,9 +23,6 @@ flowchart LR
     end
     api --> pg
     api -- "queue, consume" --> mq
-    wd --> api
-    wd --> pg
-    wd --> mq
   end
 
   api -- emails --> smtp[SMTP]
@@ -41,7 +37,6 @@ flowchart LR
 | `splitzy-api` | ASP.NET Core on .NET 10, EF Core. It also sends the queued emails and push notifications | [`backend/splitzy-dotnet/`](../backend/splitzy-dotnet/Readme.md) |
 | PostgreSQL | All data. The API migrates it at startup | [Data model](data-model.md) |
 | RabbitMQ | Email and push queues, with retries | [Notifications](notifications.md) |
-| `splitzy-watchdog` | Tells users and the owner about outages | [Outage alerts](outage-alerts.md) |
 
 How these connect, with ports, network policies and time limits: [Networking](networking.md).
 
@@ -62,6 +57,7 @@ The order in `Startup.Configure` matters:
 | `login` | IP | 5 | login, sign-up, reset, verification, changing the password, deleting the account |
 | `refresh` | IP | 30 | token refresh |
 | `global` | IP | 100 | the other auth endpoints, the minimum Android version |
+| `health` | IP | 30 | `/api/health` and `/api/health/queues` together |
 | `per-user` | user, else IP | 60 | everything else |
 
 They are counted in the memory of each API pod.

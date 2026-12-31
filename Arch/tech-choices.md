@@ -103,7 +103,10 @@ To find a slow query in development, use MiniProfiler. Every request's log line 
 
 - Serilog writes to the console, so `kubectl logs` shows it. In development also to `logs/`.
 - Each request has a correlation id, in the answer (`X-Correlation-Id`) and in all its log lines. Start there with a bug report.
-- `/health` checks the database. Only inside the cluster.
+- `/health` checks the database. Only inside the cluster, for Kubernetes.
+- `/api/health` is the same check for uptime monitors outside.
+- `/api/health/queues` answers `503` when RabbitMQ can't be reached, or while an email or push notification waits in a dead-letter queue. It is apart because the site works without RabbitMQ. **Never use it in Kubernetes:** restarting the API doesn't help. Each API pod keeps the answer for a minute, so calls from outside can't open many connections.
+- Both are public, so they say only `Healthy` or `Unhealthy`. The reason is in the log.
 - Export to middleware.io is optional and off without its settings.
 
 ## Tests
