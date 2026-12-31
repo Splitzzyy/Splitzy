@@ -49,13 +49,28 @@ For an equal split, the web app decides who gets the extra paise. It rotates wit
 `ExpenseSimplifier` turns the balances into transfers: the largest debtor pays the largest creditor, and so on until everyone is at zero. This gives few transfers, not always the fewest possible.
 
 - Nothing is stored. The dashboard and the group page both compute it, with members sorted by id, so equal amounts are paired the same way in both.
-- The dashboard nets a person's transfers across groups and lists the part of each group. Payments are always recorded in one group.
+- The dashboard nets a person's transfers across groups and lists the part of each group. A payment always belongs to one group; settling with a person records one in each (below).
 
 ## Settling up
 
 A payment goes from someone who owes to someone who is owed, and is at most the smaller of the two balances. Two people who record the same payment at once: the second is refused, because the group lock makes it see the first.
 
 Any member can take a payment back (`DELETE /api/Settleup/{id}`). The web app offers this as **Undo** right after recording.
+
+### With a person, in all groups (#305)
+
+You owe Riya 500 in *Flat*, and she owes you 200 in *Goa*. Home says that you owe her 300. `POST /api/Settleup/settle-person` records that one payment of 300 as what it settles: you to Riya 500 in *Flat*, Riya to you 200 in *Goa*. So each group still adds up to zero, and Activity shows a row per group.
+
+- **All groups or none.** They are locked together, in the order of their ids, so two requests can't wait for each other.
+- **Only the full net.** For a part it wouldn't be clear which group it reduces. A part can still be paid in one group.
+- **The amount is what the person saw.** The debts are worked out again under the locks, with the same code as the dashboard (`ExpenseSimplifier.DebtsWithEachPerson`). If the net or its direction is another one now, nothing is recorded and the answer is `409` with `BALANCE_CHANGED` and the current debts. Clients show those and ask again; they never send the new amount by themselves.
+- **A group they come to share while the request is running** isn't part of it. The person hadn't seen it, and its debt stays on Home.
+- **Only the two people** can do it. The other one gets one push with the net. It has no group, so muting a group doesn't stop it.
+- **Undo** (`settle-person/undo`) takes the list of payments, which must be between the same two people, and takes back all of them or none. A payment in a group that the caller isn't in is answered like one that doesn't exist (`404`), as for a single payment.
+
+People whose debts cancel out to exactly 0 aren't listed on Home, so they settle group by group.
+
+In a group of five or more, the two can owe each other something again right after a full payment, in one group or in all. The transfers are worked out anew from the balances, and may pair them again. Nobody owes more in total because of that.
 
 ## Date and note (#286)
 

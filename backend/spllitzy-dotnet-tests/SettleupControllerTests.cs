@@ -192,7 +192,7 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
-        public async Task UndoSettleUp_CallerNotMember_Returns403()
+        public async Task UndoSettleUp_CallerNotMember_Returns404()
         {
             var (group, people) = await SeedBalancesAsync(-100m, 100m);
             var payment = await SettleAsync(group, people[0], people[1], 60m);
@@ -201,7 +201,7 @@ namespace spllitzy_dotnet_tests
             await _context.SaveChangesAsync();
             TestHelper.SetCaller(_controller, outsider.UserId);
 
-            Assert.That(await _controller.UndoSettleUp(payment), Is.TypeOf<ForbidResult>());
+            Assert.That(await _controller.UndoSettleUp(payment), Is.TypeOf<NotFoundObjectResult>(), "as if there was no such payment");
 
             Assert.That(Balances(group), Is.EqualTo(new[] { -40m, 40m }));
             Assert.That(_context.Settlements.Count(), Is.EqualTo(1));

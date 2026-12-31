@@ -207,7 +207,7 @@ describe('DashboardComponent', () => {
       });
     }
 
-    it('asks for the group first when there are several, also where that person owes you', () => {
+    it('offers everything or one group when there are several, also where that person owes you', () => {
       answer({
         ...NORMAL, oweTo: [{ ...RIYA, groups: [
           { groupId: 1, groupName: 'Goa trip', amount: 19.5 }, { groupId: 2, groupName: 'Flat 302', amount: -2000 }, { groupId: 3, groupName: 'Office lunches', amount: -200 }] }]
@@ -215,7 +215,7 @@ describe('DashboardComponent', () => {
       click('Settle up');
       expect(form()!.debts).toEqual([{ ...debt, amount: 2000 }, { ...debt, groupId: 3, groupName: 'Office lunches', amount: 200 },
         { groupId: 1, groupName: 'Goa trip', amount: 19.5, from: { id: 8, name: 'Riya' }, to: ME }]);
-      expect(text(page.querySelector('app-settleup'))).toContain('Which group? Flat 302 You owe Riya ₹2,000.00 Office lunches');
+      expect(text(page.querySelector('app-settleup'))).toContain('Settle everything with Riya ₹2,180.50 You pay Riya, for 3 groups together Or settle only one group Flat 302 You owe Riya ₹2,000.00 Office lunches');
       all('app-settleup li button', page)[1].click();
       fixture.detectChanges();
       expect(text(page.querySelector('app-settleup'))).toContain('You pay Riya, in Office lunches');

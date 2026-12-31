@@ -2,6 +2,7 @@ import { Component } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { Router, provideRouter } from '@angular/router';
 import { environment } from '../../../../environments/environment';
 import { until } from '../../../testing/http-testing';
@@ -348,9 +349,9 @@ describe('SettleupComponent', () => {
   describe('several groups', () => {
     const debts = [debt(me, riya, 880.5, 1, 'Goa trip'), debt(me, riya, 1300, 2, 'Flat 302')];
 
-    it('asks which one first', async () => {
+    it('can settle only one of them', async () => {
       show({ debts });
-      expect(text()).toContain('Which group?');
+      expect(text()).toContain('Or settle only one group');
       expect(text()).toContain('Goa trip You owe Riya ₹880.50');
       expect(field()).toBeNull();
       const row = [...fixture.nativeElement.querySelectorAll('li button')].find(b => b.textContent.includes('Flat 302'));
@@ -365,6 +366,141 @@ describe('SettleupComponent', () => {
     it('does not ask when there is only one', () => {
       show({ debts: debts.slice(1) });
       expect(text()).toContain('You pay Riya, in Flat 302');
+    });
+  });
+
+  describe('everything with a person', () => {
+    // The example of #305: 500 one way and 200 the other way is one payment of 300
+    const debts = [debt(me, riya, 500, 1, 'Flat'), debt(riya, me, 200, 2, 'Goa')];
+    const allUrl = `${environment.apiBaseUrl}/api/Settleup/settle-person`;
+    const sentAll = () => { click('Settle everything'); return http.expectOne(allUrl); };
+    const changedTo = (...groups: [number, string, number][]) => {
+      sentAll().flush({ success: false, code: 'BALANCE_CHANGED', message: 'x', balance: 0,
+        groups: groups.map(([groupId, groupName, amount]) => ({ groupId, groupName, amount })) }, { status: 409, statusText: 'Conflict' });
+      refresh();
+    };
+    const alert = () => text('[role=alert]');
+
+    it('shows the net and each group, records it with one request and closes', () => {
+      show({ debts });
+      expect(text('dialog h2')).toBe('Settle up');
+      expect(text('section')).toBe('Settle everything with Riya₹300.00You pay Riya, for 2 groups together');
+      expect([...fixture.nativeElement.querySelectorAll('li')].map(li => li.textContent.replace(/\s+/g, ' ').trim()))
+        .toEqual(['Flat You owe Riya ₹500.00', 'Goa Riya owes you ₹200.00']);
+      expect(text('footer')).toContain("Pay Riya your usual way first. Splitzy records the payment, it doesn't move money.");
+      const request = sentAll();
+      refresh();
+      expect(request.request.body).toEqual({ paidByUserId: 7, paidToUserId: 8, amount: 300 });
+      expect(button('Recording payment').disabled).toBeTrue();
+      expect([...fixture.nativeElement.querySelectorAll('li button')].every(b => b.disabled)).withContext('no single group meanwhile').toBeTrue();
+      fixture.debugElement.query(By.directive(SettleupComponent)).componentInstance.saveAll();
+      http.expectNone(allUrl);
+      request.flush({ success: true, amount: 300, settlementIds: [55, 56] });
+      refresh();
+      expect([page.open, page.reloads, text('.toast')]).toEqual([false, 1, 'Payment recordedUndo']);
+    });
+
+    it('is a payment to you when they owe more', () => {
+      show({ debts: [debt(me, riya, 0.1, 1, 'Flat'), debt(riya, me, 0.3, 2, 'Goa')] });
+      expect(text('dialog h2')).toBe('Record payment');
+      expect(text('section')).toBe('Settle everything with Riya₹0.20Riya paid you, for 2 groups together');
+      expect(text('footer')).toContain('Record this once you have received all of it. For a part, choose a group.');
+      expect(sentAll().request.body).toEqual({ paidByUserId: 8, paidToUserId: 7, amount: 0.2 });
+    });
+
+    it('is not offered when the debts cancel out', () => {
+      show({ debts: [debt(me, riya, 200, 1, 'Flat'), debt(riya, me, 200, 2, 'Goa')] });
+      expect(text()).toContain('Which group?');
+      expect(button('Settle everything')).toBeUndefined();
+    });
+
+    it('is not offered for two groups that are not about one person', () => {
+      show({ debt: debt(me, riya, 200), debts });
+      expect(button('Settle everything')).toBeUndefined();
+    });
+
+    it('can be tried again with the same key after a lost answer', () => {
+      show({ debts });
+      const first = sentAll();
+      first.error(new ProgressEvent('error'));
+      refresh();
+      expect(alert()).toBe("The payment wasn't confirmed. Try again, it won't be recorded twice.");
+      expect(button('Close')).toBeUndefined();
+      const second = sentAll();
+      expect(first.request.headers.get('Idempotency-Key')).toBeTruthy();
+      expect(second.request.headers.get('Idempotency-Key')).toBe(first.request.headers.get('Idempotency-Key'));
+    });
+
+    it('shows a new amount and sends nothing until it is confirmed', async () => {
+      show({ debts });
+      changedTo([2, 'Goa', 200], [1, 'Flat', -650.5]);
+      http.expectNone(allUrl);
+      expect(alert()).toBe('The balance has changed. You owe Riya ₹450.50 now.');
+      expect(text('section')).toContain('₹450.50');
+      expect(page.reloads).toBe(1);
+      await until(() => document.activeElement === element('section'));
+      expect(sentAll().request.body).toEqual({ paidByUserId: 7, paidToUserId: 8, amount: 450.5 });
+    });
+
+    it('turns around when they owe you now', () => {
+      show({ debts });
+      changedTo([1, 'Flat', -100], [2, 'Goa', 200]);
+      expect(alert()).toBe('The balance has changed. Riya owes you ₹100.00 now.');
+      expect(text('section')).toContain('Riya paid you, for 2 groups together');
+      expect(sentAll().request.body).toEqual({ paidByUserId: 8, paidToUserId: 7, amount: 100 });
+    });
+
+    it('becomes the form of the only group that is left', () => {
+      show({ debts });
+      changedTo([1, 'Flat', -500]);
+      expect(alert()).toBe('The balance has changed. You owe Riya ₹500.00 now.');
+      expect(text()).toContain('You pay Riya, in Flat');
+      expect(sent().request.body).toEqual({ groupId: 1, paidByUserId: 7, paidToUserId: 8, amount: 500 });
+    });
+
+    it('says when nothing is owed any more, or as much both ways', async () => {
+      show({ debts });
+      changedTo([1, 'Flat', -200], [2, 'Goa', 200]);
+      expect(alert()).toBe('The balance has changed. You and Riya owe each other the same now.');
+      expect(button('Settle everything')).toBeUndefined();
+      expect(fixture.nativeElement.querySelectorAll('li').length).toBe(2);
+      page.open = false;
+      refresh();
+      show({ debts });
+      changedTo();
+      expect(alert()).toBe('The balance has changed. You owe Riya nothing now.');
+      await until(() => document.activeElement === button('Close'));
+    });
+
+    it('shows the message, and claims nothing, when the answer lacks the new debts', () => {
+      show({ debts });
+      sentAll().flush({ code: 'BALANCE_CHANGED', message: 'The balance has changed. Nothing was recorded.' }, { status: 409, statusText: 'Conflict' });
+      refresh();
+      expect(alert()).toBe('The balance has changed. Nothing was recorded.');
+      expect(text('section')).toContain('₹300.00');
+    });
+
+    it('takes all of it back with Undo, and every group page hears of it', () => {
+      show({ debts });
+      sentAll().flush({ success: true, amount: 300, settlementIds: [55, 56] });
+      refresh();
+      click('Undo');
+      const undo = http.expectOne(`${allUrl}/undo`);
+      expect([undo.request.method, undo.request.body]).toEqual(['POST', { settlementIds: [55, 56] }]);
+      expect(undo.request.headers.get('Idempotency-Key')).toBeTruthy();
+      undo.error(new ProgressEvent('error'));
+      refresh();
+      expect(text('.toast')).toBe("Undo wasn't confirmed. Check your groups.");
+      expect(undone).toEqual([1, 2]);
+    });
+
+    it('leaves the error of everything behind when one group is chosen', () => {
+      show({ debts });
+      sentAll().flush('<html>', { status: 502, statusText: 'Bad Gateway' });
+      refresh();
+      element('li button').click();
+      refresh();
+      expect(element('[role=alert]')).toBeNull();
     });
   });
 

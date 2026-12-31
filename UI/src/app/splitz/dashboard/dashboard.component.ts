@@ -19,7 +19,7 @@ import { DashboardStore } from '../services/dashboard.store';
 import { SplitzService } from '../services/splitz.service';
 import { Debt, PersonAmount } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
-import { SettleupComponent } from './settleup/settleup.component';
+import { debtsWith, SettleupComponent } from './settleup/settleup.component';
 
 const LATEST = 4;
 const people = (count: number, word: string) => !count ? 'All settled' : `${word} ${count} ${count === 1 ? 'person' : 'people'}`;
@@ -122,10 +122,7 @@ export class DashboardComponent implements OnInit {
   settle({ id, name, groups }: PersonAmount): void {
     const { userId, userName, groupWiseSummary } = this.store.data()!;
     if (groups?.length) {
-      const [me, person] = [{ id: userId, name: userName }, { id, name }];
-      this.settling.set([...groups].sort((a, b) => a.amount - b.amount).map(({ groupId, groupName, amount }) => ({
-        groupId, groupName, amount: Math.abs(amount), from: amount < 0 ? me : person, to: amount < 0 ? person : me
-      })));
+      this.settling.set(debtsWith({ id, name }, { id: userId, name: userName }, groups));
       return;
     }
     // An older API doesn't say in which group. The debt can only be in one where the person owes something.

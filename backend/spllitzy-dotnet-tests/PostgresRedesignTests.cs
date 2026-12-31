@@ -519,7 +519,7 @@ namespace spllitzy_dotnet_tests
             var result = await WhileWaitingForTheGroup(group, $"DELETE FROM group_members WHERE group_id = {group} AND user_id = {bob}",
                 db => Settle(db, bob).UndoSettleUp(payment));
 
-            Assert.That(result, Is.InstanceOf<ForbidResult>());
+            Assert.That(result, Is.InstanceOf<NotFoundObjectResult>());
             Assert.That(await BalanceAsync(group, ann), Is.Zero);
         }
 

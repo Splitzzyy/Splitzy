@@ -154,6 +154,8 @@ export interface SettleUpRequest {
   paidToUserId: number;
   amount: number;
 }
+/** Everything between two people, in all groups they share: `amount` is the net that Home shows. */
+export type SettlePersonRequest = Omit<SettleUpRequest, 'groupId'>;
 /** `from` owes `to` this much in a group: what the settle-up form opens with. */
 export interface Debt {
   groupId: number;
