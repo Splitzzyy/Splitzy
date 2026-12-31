@@ -15,13 +15,13 @@ Use the names as Tailwind classes: `bg-card`, `text-owe`, `border-line`. In comp
 | `line` `edge` `field-edge` | dividers and card borders, outline buttons, input borders |
 | `brand` `on-brand` | main button and links, text on it |
 | `tint` `on-tint` | active item, soft button |
-| `hero` `on-hero` `on-hero-2` | balance card |
+| `hero` `on-hero` `on-hero-2` | the first card on Home |
 | `get` `get-bg` / `owe` `owe-bg` | money you get / money you owe |
 | `err` `on-err` `err-bg` | errors, delete |
-| `track` `segment` `bar` `scrim` | bar background, selected option, chart bars, behind dialogs |
+| `track` `segment` `scrim` | bar background, selected option, behind dialogs |
 | `food` `travel` `transport` `utilities` `housing`, each also with `-bg` | category colors, e.g. for a chart; `app-tile` uses them |
 
-Corners: `rounded-card` (26px), `rounded-field` (14px), `rounded-dialog` (32px), balance card `rounded-[26px_26px_64px_26px]`.
+Corners: `rounded-card` (26px), `rounded-field` (14px), `rounded-dialog` (32px), first card on Home `rounded-[26px_26px_64px_26px]`. People and icons are round.
 
 ```html
 <section class="rounded-card border border-line bg-card p-5 text-[15px] text-ink">
@@ -86,6 +86,8 @@ Groups have no type, so their icon and colors come from the name, everywhere the
 ```html
 <app-tile [look]="look(group.groupName)" />      <!-- readonly look = groupLook; from shared/group-look.ts -->
 ```
+
+The header of a group and its spending have the same colors. For a bar or a dot: `strongColor(groupLook(name))` with `bg-current`, from `shared/tile.component.ts`.
 
 `groupBalance(group.netBalance)` from the same file gives the words and the color: "You get ₹5,950.00", "You owe ₹2,180.50" or "Settled". `<app-start-with-group (create)="..." />` is what someone without a group sees.
 

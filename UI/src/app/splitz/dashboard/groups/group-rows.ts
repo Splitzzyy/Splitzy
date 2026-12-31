@@ -49,7 +49,7 @@ export function groupRows({ expenses, settlements, members }: GroupOverview, me:
 /** What the expense means for the person, nothing when they aren't part of it. */
 function share({ youOwe, youLent, yourShare }: GroupExpense): Partial<GroupRow> {
   if (youLent) return { label: 'You lent', amount: youLent, color: 'text-get' };
-  if (yourShare) return { label: 'Your share', amount: yourShare };
+  if (yourShare) return { label: 'Your share', amount: yourShare, color: 'text-owe' };
   // An older API sends only the share minus what the person paid themselves
-  return yourShare == null && youOwe ? { label: 'You borrowed', amount: youOwe } : {};
+  return yourShare == null && youOwe ? { label: 'You borrowed', amount: youOwe, color: 'text-owe' } : {};
 }

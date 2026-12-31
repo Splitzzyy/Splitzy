@@ -135,8 +135,8 @@ function note({ changes }: ActivityItem): string | undefined {
 /** What the expense means for the person, nothing when they aren't part of it */
 function share({ impact, yourShare }: Pick<ActivityItem, 'impact' | 'yourShare'>): Partial<ActivityRow> {
   if (impact.type === 'get_back' && impact.amount) return { label: 'You lent', amount: impact.amount, color: 'text-get' };
-  if (yourShare) return { label: 'Your share', amount: yourShare };
+  if (yourShare) return { label: 'Your share', amount: yourShare, color: 'text-owe' };
   // An older API sends only the share minus what the person paid themselves
-  if (yourShare == null && impact.amount) return { label: 'You borrowed', amount: impact.amount };
+  if (yourShare == null && impact.amount) return { label: 'You borrowed', amount: impact.amount, color: 'text-owe' };
   return {};
 }

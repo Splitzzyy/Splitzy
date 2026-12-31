@@ -10,13 +10,13 @@ describe('activityRows', () => {
 
   for (const [name, item, expected] of [
     ['an expense with a share', { expenseId: 23, category: 1, yourShare: 965, impact: { type: 'owe', amount: 965 } },
-      { kind: 'expense', text: 'Dinner', paid: 'Riya paid', groupName: 'Goa trip', label: 'Your share', amount: 965, color: 'text-ink', expenseId: 23, category: 1 }],
+      { kind: 'expense', text: 'Dinner', paid: 'Riya paid', groupName: 'Goa trip', label: 'Your share', amount: 965, color: 'text-owe', expenseId: 23, category: 1 }],
     ['an expense paid for others', { actor: 'You', expenseId: 23, yourShare: 100, impact: { type: 'get_back', amount: 9300 } },
       { text: 'Dinner', paid: 'You paid', label: 'You lent', amount: 9300, color: 'text-get' }],
     ['one of several payers who still owes', { expenseId: 23, yourShare: 300, impact: { type: 'owe', amount: 200 } }, { label: 'Your share', amount: 300 }],
     ['an expense only for yourself', { expenseId: 23, yourShare: 50, impact: { type: 'get_back', amount: 0 } }, { label: 'Your share', amount: 50 }],
     ['an expense of others', { expenseId: 23, yourShare: 0, impact: { type: 'get_back', amount: 0 } }, { text: 'Dinner', label: undefined, amount: undefined }],
-    ['an older API, you owe', { expenseId: 23, impact: { type: 'owe', amount: 965 } }, { label: 'You borrowed', amount: 965, color: 'text-ink', category: undefined }],
+    ['an older API, you owe', { expenseId: 23, impact: { type: 'owe', amount: 965 } }, { label: 'You borrowed', amount: 965, color: 'text-owe', category: undefined }],
     ['an older API, you lent', { expenseId: 23, impact: { type: 'get_back', amount: 965 } }, { label: 'You lent', amount: 965, color: 'text-get' }],
     ['an older API, nothing for you', { expenseId: 23, impact: { type: 'get_back', amount: 0 } }, { label: undefined, amount: undefined }],
     ['the log of a deleted expense', { expenseId: null }, { kind: 'expense', text: 'Riya added "Dinner"', paid: undefined, expenseId: undefined, amount: undefined }],

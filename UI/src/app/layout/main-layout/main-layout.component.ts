@@ -10,6 +10,7 @@ import { groupLook } from '../../shared/group-look';
 import { IconComponent } from '../../shared/icon.component';
 import { IconName } from '../../shared/icons';
 import { MoneyPipe } from '../../shared/money.pipe';
+import { strongColor } from '../../shared/tile.component';
 import { ExpenseModalComponent } from '../../splitz/dashboard/expense-modal/expense-modal.component';
 import { GroupModalComponent } from '../../splitz/dashboard/group-modal/group-modal.component';
 import { DashboardStore } from '../../splitz/services/dashboard.store';
@@ -31,7 +32,7 @@ export class MainLayoutComponent implements OnInit {
     { path: '/all-groups', icon: 'users', label: 'Groups' },
     { path: '/recent-activity', icon: 'activity', label: 'Activity' }
   ];
-  readonly look = groupLook;
+  readonly color = (groupName: string) => strongColor(groupLook(groupName));
   private readonly groupForm = viewChild<{ saving: boolean }>('groupForm');
   userId: string | null = null;
   saving = false;
