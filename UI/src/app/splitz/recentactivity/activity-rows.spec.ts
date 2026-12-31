@@ -1,5 +1,5 @@
 import { ActivityItem } from '../splitz.model';
-import { ActivityRow, activityRows } from './activity-rows';
+import { ActivityRow, activityRows, target, targetSelector } from './activity-rows';
 
 describe('activityRows', () => {
   const now = Date.parse('2026-12-23T08:30:00Z');
@@ -50,6 +50,21 @@ describe('activityRows', () => {
     it(name, () => Object.entries(expected).forEach(([key, value]) =>
       expect(row(item)[key as keyof ActivityRow]).withContext(key).toEqual(value)));
   }
+
+  it('has the details of a payment, as far as the API sends them', () => {
+    const payment = (more: Partial<ActivityItem>) => row({ actor: 'You', action: 'settleup', settlementId: 4, paidToName: 'Kabir', ...more }).payment;
+    expect(payment({ recordedByName: 'Riya' }))
+      .toEqual({ settlementId: 4, from: 'You', to: 'Kabir', recordedBy: 'Riya', day: 'Wed 23 Dec 2026' });
+    expect(payment({ recordedByName: null })!.recordedBy).toBeUndefined();
+    expect([payment({ settlementId: undefined }), payment({ paidToName: undefined })]).withContext('an older API').toEqual([undefined, undefined]);
+  });
+
+  it('says what a row opens', () => {
+    expect(target(row({ expenseId: 23 }))).toBe('expense=23');
+    expect(target(row({ action: 'settleup', settlementId: 4, paidToName: 'Kabir' }))).toBe('payment=4');
+    expect(target(row({ action: 'left' }))).toBeUndefined();
+    expect(targetSelector('payment=4')).toBe('[data-payment="4"]');
+  });
 
   it('opens a deleted expense from its deletion, when the API has kept it', () => {
     expect(row({ action: 'deleted', expenseId: null, deletedExpenseId: 23 })).toEqual(jasmine.objectContaining({ expenseId: 23, deleted: true }));

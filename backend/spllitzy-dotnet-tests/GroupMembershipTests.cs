@@ -539,6 +539,31 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task GroupPage_NamesWhoRecordedAPayment_AlsoAfterTheyLeft()
+        {
+            await BobPaysSettlesAndLeavesAsync();
+            var payment = await _db.Settlements.SingleAsync();
+            Assert.That(payment.RecordedBy, Is.EqualTo(_ann.UserId));
+            async Task<(int?, string?)> RecorderAsync()
+            {
+                var row = Read(await Groups(_ann).GetGroupOverview(_trip.GroupId)).Body.GetProperty("Settlements")[0];
+                return (row.GetProperty("RecordedByUserId").Deserialize<int?>(), row.GetProperty("RecordedByName").GetString());
+            }
+            Assert.That(await RecorderAsync(), Is.EqualTo((_ann.UserId, "Ann Kumar")));
+
+            var dan = TestHelper.CreateTestUser("dan@example.com", "Dan"); // neither a member nor in the payment
+            _db.Add(dan);
+            await _db.SaveChangesAsync();
+            payment.RecordedBy = dan.UserId;
+            await _db.SaveChangesAsync();
+            Assert.That(await RecorderAsync(), Is.EqualTo((dan.UserId, "Dan")));
+
+            payment.RecordedBy = null; // from before it was stored
+            await _db.SaveChangesAsync();
+            Assert.That(await RecorderAsync(), Is.EqualTo(((int?)null, (string?)null)));
+        }
+
+        [Test]
         public async Task ExpenseOfSomeoneWhoLeft_CannotChange_UntilTheyAreBack()
         {
             const string refusal = "Bob is no longer in this group. Add them back to change this expense.";

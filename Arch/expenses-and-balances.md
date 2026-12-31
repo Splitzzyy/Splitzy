@@ -55,7 +55,9 @@ For an equal split, the web app decides who gets the extra paise. It rotates wit
 
 A payment goes from someone who owes to someone who is owed, and is at most the smaller of the two balances. Two people who record the same payment at once: the second is refused, because the group lock makes it see the first.
 
-Any member can take a payment back (`DELETE /api/Settleup/{id}`). The web app offers this as **Undo** right after recording.
+Any member can take a payment back (`DELETE /api/Settleup/{id}`). The web app offers this as **Undo** right after recording, and later in the details of the payment, which open from Activity, Home and the group page.
+
+Any member can record a payment, also between two others, so `settlements.recorded_by` keeps who did, and the details show it. It is null for payments from before it was stored, and for those that an older API writes.
 
 ### With a person, in all groups (#305)
 

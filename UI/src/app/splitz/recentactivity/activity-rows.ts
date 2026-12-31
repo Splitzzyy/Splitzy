@@ -1,7 +1,18 @@
 import { IconName } from '../../shared/icons';
 import { MoneyPipe } from '../../shared/money.pipe';
 import { ActivityItem, ExpenseCategory } from '../splitz.model';
-import { dayLabel, plainDayLabel } from '../utils/day-label.util';
+import { dayLabel, fullDay, plainDayLabel } from '../utils/day-label.util';
+
+/** Of a recorded payment, for app-payment-details. A name can be "You". */
+export interface Payment {
+  settlementId: number;
+  from: string;
+  to: string;
+  /** Not known for older payments */
+  recordedBy?: string;
+  /** Like "Thu 31 Dec 2026", empty when not known */
+  day: string;
+}
 
 /** One line of the Activity page. Missing from an older API or not known: left out. */
 export interface ActivityRow {
@@ -24,11 +35,19 @@ export interface ActivityRow {
   color: string;
   /** The row opens it */
   expenseId?: number;
+  /** The row opens it */
+  payment?: Payment;
   /** It opens an expense that is deleted */
   deleted?: boolean;
   /** Of a deletion, also when the expense was restored since */
   deletion?: boolean;
 }
+
+/** What the row opens, as it is in the address of Activity: "expense=23" or "payment=5" */
+export const target = ({ payment, expenseId }: Pick<ActivityRow, 'payment' | 'expenseId'>) =>
+  payment ? `payment=${payment.settlementId}` : expenseId ? `expense=${expenseId}` : undefined;
+/** The buttons of all rows that open this */
+export const targetSelector = (target: string) => `[data-${target.replace('=', '="')}"]`;
 
 /** With the kind: an expense and the log of a deleted one can have the same id and time */
 export const rowKey = ({ action, logId, settlementId, expenseId, createdAt }: ActivityItem) =>
@@ -60,7 +79,7 @@ function content(item: ActivityItem): Partial<ActivityRow> & Pick<ActivityRow, '
     case 'restored': return { kind: 'expense', text: `${actor} restored "${what}"` };
     case 'settleup': {
       const to = item.paidToName === 'You' ? 'you' : item.paidToName;
-      return { kind: 'payment', text: to ? `${actor} paid ${to}` : `${actor} paid`, category: 'payment', amount: impact.amount, color: 'text-mute' };
+      return { kind: 'payment', text: to ? `${actor} paid ${to}` : `${actor} paid`, category: 'payment', amount: impact.amount, color: 'text-mute', payment: payment(item) };
     }
     case 'joined': return { kind: 'other', text: `${actor} joined ${groupName} ${what}`, groupName: '', icon: 'user-plus' };
     case 'left': return { kind: 'other', text: `${actor} left ${groupName}`, groupName: '', icon: 'log-out' };
@@ -70,6 +89,11 @@ function content(item: ActivityItem): Partial<ActivityRow> & Pick<ActivityRow, '
     case 'renamed': return { kind: 'other', text: `${actor} renamed ${what}`, icon: 'pencil' };
     default: return { kind: 'other', text: [actor, action, what].filter(Boolean).join(' '), icon: 'activity' };
   }
+}
+
+/** An older API doesn't say which one it is, or who was paid: then there is nothing to open */
+function payment({ settlementId, actor, paidToName, recordedByName, createdAt }: ActivityItem): Payment | undefined {
+  return settlementId && paidToName ? { settlementId, from: actor, to: paidToName, recordedBy: recordedByName ?? undefined, day: fullDay(createdAt) } : undefined;
 }
 
 /** An expense edited since is shown as it was added, with nothing of today: the edits have rows of their own */

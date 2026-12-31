@@ -14,7 +14,9 @@ export const LOOKS: Record<number | string, Look> = {
   [ExpenseCategory.Shopping]: { icon: 'shopping-bag', colors: 'bg-tint text-on-tint' },
   payment: { icon: 'arrow-left-right', colors: 'bg-get-bg text-get' }
 };
-const OTHER = { icon: 'receipt-text', colors: 'bg-tint text-on-tint' } as const;
+const OTHER: Look = { icon: 'receipt-text', colors: 'bg-tint text-on-tint' };
+
+export const lookOf = (category?: ExpenseCategory | 'payment' | null) => LOOKS[category ?? ''] ?? OTHER;
 
 /** The colored square with the icon of an expense category, or of a payment. */
 @Component({
@@ -35,6 +37,6 @@ export class TileComponent {
   @Input() size = 40;
 
   get shown(): Look {
-    return this.look ?? LOOKS[this.category ?? ''] ?? OTHER;
+    return this.look ?? lookOf(this.category);
   }
 }

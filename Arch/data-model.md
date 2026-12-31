@@ -42,6 +42,7 @@ erDiagram
     int id PK
     int paid_by FK
     int paid_to FK
+    int recorded_by FK "null: not known"
     numeric amount
   }
   group_balances {
@@ -59,7 +60,7 @@ erDiagram
   }
 ```
 
-Every `user_id`, `paid_by` and `paid_to` refers to `users`. `activity_log` also has the `group_id`.
+Every `user_id`, `paid_by`, `paid_to` and `recorded_by` refers to `users`. `activity_log` also has the `group_id`.
 
 ## People and groups
 

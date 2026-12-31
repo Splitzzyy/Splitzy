@@ -151,5 +151,9 @@
 }
 
 @if (opened(); as row) {
-<app-expense-details [expenseId]="row.expenseId!" [group]="row" (close)="closeExpense()" (deleted)="closeExpense($event)" />
+@if (row.payment) {
+<app-payment-details [row]="row" [group]="row" (close)="closeRow()" (undone)="closeRow(row)" />
+} @else {
+<app-expense-details [expenseId]="row.expenseId!" [group]="row" (close)="closeRow()" (deleted)="closeRow(row)" />
+}
 }

@@ -118,6 +118,7 @@ namespace spllitzy_dotnet_tests
             var ids = Payments(result);
             Assert.That(Json(result).GetProperty("amount").GetDecimal(), Is.EqualTo(Math.Abs(net)));
             Assert.That(await HomeAsync(Ann), Is.Empty);
+            Assert.That(_context.Settlements.Select(s => s.RecordedBy), Is.All.EqualTo(caller));
             Assert.That((await BalancesAsync()).Select(b => b.Item3), Is.All.Zero);
             (int, int, int, decimal) Expected(int group, decimal ann) => ann < 0 ? (group, Ann, Bob, -ann) : (group, Bob, Ann, ann);
             var payments = await _context.Settlements.OrderBy(s => s.GroupId).ToListAsync();

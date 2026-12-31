@@ -622,6 +622,10 @@ namespace splitzy_dotnet.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("paid_to");
 
+                    b.Property<int?>("RecordedBy")
+                        .HasColumnType("integer")
+                        .HasColumnName("recorded_by");
+
                     b.HasKey("Id")
                         .HasName("settlements_pkey");
 
@@ -630,6 +634,8 @@ namespace splitzy_dotnet.Migrations
                     b.HasIndex("PaidBy");
 
                     b.HasIndex("PaidTo");
+
+                    b.HasIndex("RecordedBy");
 
                     b.ToTable("settlements", (string)null);
                 });
@@ -940,11 +946,19 @@ namespace splitzy_dotnet.Migrations
                         .IsRequired()
                         .HasConstraintName("settlements_paid_to_fkey");
 
+                    b.HasOne("splitzy_dotnet.Models.User", "RecordedByNavigation")
+                        .WithMany()
+                        .HasForeignKey("RecordedBy")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("settlements_recorded_by_fkey");
+
                     b.Navigation("Group");
 
                     b.Navigation("PaidByNavigation");
 
                     b.Navigation("PaidToNavigation");
+
+                    b.Navigation("RecordedByNavigation");
                 });
 
             modelBuilder.Entity("splitzy_dotnet.Models.Expense", b =>

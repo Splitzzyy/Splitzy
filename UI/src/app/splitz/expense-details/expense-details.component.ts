@@ -7,7 +7,7 @@ import { AvatarComponent } from '../../shared/avatar.component';
 import { DialogComponent } from '../../shared/dialog.component';
 import { IconComponent } from '../../shared/icon.component';
 import { MoneyPipe } from '../../shared/money.pipe';
-import { TileComponent } from '../../shared/tile.component';
+import { ReceiptComponent } from '../../shared/receipt.component';
 import { ExpenseModalComponent } from '../dashboard/expense-modal/expense-modal.component';
 import { SplitzService } from '../services/splitz.service';
 import { ExpenseCategory, ExpenseDetails } from '../splitz.model';
@@ -26,7 +26,7 @@ import { showRestored, undoDelete } from './undo-delete';
 @Component({
   selector: 'app-expense-details',
   // The form is only used in @defer, so it is loaded when first opened
-  imports: [AvatarComponent, DialogComponent, ExpenseModalComponent, ExpenseHistoryComponent, IconComponent, MoneyPipe, NgTemplateOutlet, RouterLink, TileComponent],
+  imports: [AvatarComponent, DialogComponent, ExpenseModalComponent, ExpenseHistoryComponent, IconComponent, MoneyPipe, NgTemplateOutlet, ReceiptComponent, RouterLink],
   host: { class: 'contents' },
   templateUrl: './expense-details.component.html'
 })
@@ -72,7 +72,7 @@ export class ExpenseDetailsComponent implements OnChanges {
   /** The page is gone or the person signed out: an answer that arrives now does nothing here */
   private left = false;
 
-  readonly day = computed(() => plainDayLabel(expenseDay(this.expense() ?? {})));
+  readonly day = computed(() => plainDayLabel(expenseDay(this.expense() ?? {}), 0)); // with the year, never "Today"
   readonly deletedDay = computed(() => dayLabel(this.expense()?.deletedAt));
   readonly category = computed(() => ExpenseCategory[this.expense()?.category ?? -1]);
   readonly payers = computed(() => {
@@ -89,7 +89,7 @@ export class ExpenseDetailsComponent implements OnChanges {
     const share = this.expense()!.splits.find(part => part.userId === this.me)?.amount;
     const lent = (toPaise(this.payers().find(part => part.userId === this.me)?.amount ?? 0) - toPaise(share ?? 0)) / 100;
     return lent > 0 ? { lent: true, text: 'You lent', amount: lent }
-      : share == null ? { text: "You're not part of this expense" } : { text: 'Your share is', amount: share };
+      : share == null ? { text: "You're not part of this expense" } : { text: 'Your share', amount: share };
   });
 
   constructor() {

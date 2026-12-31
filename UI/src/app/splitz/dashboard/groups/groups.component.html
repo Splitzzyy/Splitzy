@@ -69,7 +69,7 @@
           <h3 class="px-0.5 pb-1.5 text-sm font-medium text-mute">{{ day.label }}</h3>
           <ul class="overflow-hidden rounded-card border border-line bg-card py-1">
             @for (row of day.rows; track row.key) {
-            <li data-row tabindex="-1" class="border-b border-line last:border-b-0 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-brand"><app-activity-row [row]="row" (open)="openExpense.set(row.expenseId!)" /></li>
+            <li data-row tabindex="-1" class="border-b border-line last:border-b-0 focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-brand"><app-activity-row [row]="row" (open)="openRow.set(row)" /></li>
             }
           </ul>
         </div>
@@ -117,9 +117,13 @@
   </div>
   }
 
-  @if (openExpense(); as id) {
+  @if (openRow(); as row) {
   @defer (on immediate) {
-  <app-expense-details [expenseId]="id" [group]="{ groupId, groupName: group.name, members: group.members }" [onGroupPage]="true" (close)="closeExpense()" (deleted)="closeExpense(true)" />
+  @if (row.payment) {
+  <app-payment-details [row]="row" [group]="{ groupId, groupName: group.name }" [onGroupPage]="true" (close)="closeRow()" (undone)="closeRow(true)" />
+  } @else {
+  <app-expense-details [expenseId]="row.expenseId!" [group]="{ groupId, groupName: group.name, members: group.members }" [onGroupPage]="true" (close)="closeRow()" (deleted)="closeRow(true)" />
+  }
   } @error { <ng-container [ngTemplateOutlet]="notLoaded" /> }
   }
   @if (adding()) {

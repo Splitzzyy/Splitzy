@@ -114,12 +114,12 @@ describe('ExpenseDetailsComponent', () => {
 
   it('is not held up by its history, or hidden when that fails', async () => {
     await answer();
-    expect(text()).toContain('Your share is ₹965.00');
+    expect(text()).toContain('Your share₹965.00');
     expect(button('Edit expense')).toBeDefined();
     http.expectOne(`${EXPENSE}/23/history`).error(new ProgressEvent('error'));
     fixture.detectChanges();
     expect(text()).toContain("Couldn't load the history");
-    expect(text()).toContain('Your share is ₹965.00');
+    expect(text()).toContain('Your share₹965.00');
     expect(button('Edit expense')).toBeDefined();
   });
 
@@ -142,9 +142,9 @@ describe('ExpenseDetailsComponent', () => {
       expect(text()).toContain('Loading expense');
       await answer();
       expect(text(page.querySelector('h3'))).toBe('Dinner at the shack');
-      expect(text()).toContain('₹3,860.00');
-      expect(text()).toContain('Your share is ₹965.00');
-      expect(facts()).toEqual({ Group: 'Goa trip', Date: 'Sun 13 Dec', Category: 'Food', 'Added by': 'Kabir' });
+      expect(text(page.querySelector('app-receipt'))).toMatch(/^Dinner at the shack₹3,860.00Sun 13 Dec 2026/);
+      expect(text()).toContain('Your share₹965.00');
+      expect(facts()).toEqual({ Group: 'Goa trip', Category: 'Food', 'Added by': 'Kabir' });
       expect(page.querySelector('dl a')!.getAttribute('href')).toBe('/group/7/1');
       expect(list('Paid by')).toEqual(['Meera ₹3,860.00']);
       expect(list('Split equally, 4 people')).toEqual(['You ₹965.00', 'Kabir ₹965.00', 'Meera ₹965.00', 'Dev ₹965.00']);
@@ -152,7 +152,7 @@ describe('ExpenseDetailsComponent', () => {
 
     it('lists several payers, shares by amount and what the person lent', async () => {
       await answer({ payments: [person(7, 'Ann', 3000), person(9, 'Meera', 860)], splits: [person(7, 'Ann', 100.1), person(9, 'Meera', 3759.9)], addedBy: { userId: 7, userName: 'Ann' } });
-      expect(text()).toContain('You lent ₹2,899.90');
+      expect(text()).toContain('You lent₹2,899.90');
       expect(list('Paid by')).toEqual(['You ₹3,000.00', 'Meera ₹860.00']);
       expect(list('Split by amount')).toEqual(['You ₹100.10', 'Meera ₹3,759.90']);
       expect(facts()['Added by']).toBe('You');
@@ -165,7 +165,7 @@ describe('ExpenseDetailsComponent', () => {
       await refresh();
       await answer({ splits: [person(7, 'Ann', 100)], payments: [person(7, 'Ann', 100)] }, 24);
       expect(list('Split equally, 1 person')).toEqual(['You ₹100.00']);
-      expect(text()).toContain('Your share is ₹100.00');
+      expect(text()).toContain('Your share₹100.00');
     });
 
     it('says when the person is not part of it, leaves out who added it when unknown, and names deleted people', async () => {
@@ -177,7 +177,7 @@ describe('ExpenseDetailsComponent', () => {
 
     it('shows the date it counts for and the note, as text', async () => {
       await answer({ expenseDate: '2025-12-31', note: 'Table 4\n<img src=x> & ' + 'x'.repeat(200) });
-      expect(facts()['Date']).toBe('Wed 31 Dec 2025');
+      expect(text(page.querySelector('app-receipt'))).toContain('Wed 31 Dec 2025');
       const note = [...page.querySelectorAll('section')].find(s => s.querySelector('h3')?.textContent === 'Note')!.querySelector('p')!;
       expect(note.textContent).toBe('Table 4\n<img src=x> & ' + 'x'.repeat(200));
       expect(note.querySelector('img')).toBeNull();
@@ -246,7 +246,7 @@ describe('ExpenseDetailsComponent', () => {
       await refresh();
       expect(page.querySelector('dialog')!.open).toBeTrue();
       expect([...page.querySelectorAll('dialog footer button')].map(b => text(b))).toEqual(['Delete', 'Edit expense']);
-      expect(text(page.querySelector('dialog'))).toContain('Your share is ₹965.00');
+      expect(text(page.querySelector('dialog'))).toContain('Your share₹965.00');
     });
   });
 
@@ -379,7 +379,7 @@ describe('ExpenseDetailsComponent', () => {
     it('is shown with who deleted it, its history and Restore only', async () => {
       await answerDeleted();
       expect(text()).toContain('Deleted by Kabir, Today');
-      expect(text()).not.toContain('Your share is');
+      expect(text()).not.toContain('Your share');
       expect(list('Paid by')).toEqual(['Meera ₹3,860.00']);
       expect(text()).toContain('Loading history');
       expect([button('Edit expense'), button('Delete')]).toEqual([undefined!, undefined!]);
@@ -393,7 +393,7 @@ describe('ExpenseDetailsComponent', () => {
       http.expectOne({ method: 'POST', url: `${EXPENSE}/23/restore` }).flush({ restored: true });
       expect(shown).toHaveBeenCalledOnceWith('Expense restored', 'success');
       await answer();
-      expect(text()).toContain('Your share is ₹965.00');
+      expect(text()).toContain('Your share₹965.00');
       expect(document.activeElement).toBe(button('Edit expense'));
     });
 
