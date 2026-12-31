@@ -1,26 +1,27 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, OnInit } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { androidAppUrl } from '../../shared/android-app';
 import { IconComponent } from '../../shared/icon.component';
+import { ReceiptComponent } from '../../shared/receipt.component';
 import { TileComponent } from '../../shared/tile.component';
 import { SplitzService } from '../services/splitz.service';
 import { ExpenseCategory } from '../splitz.model';
 
 @Component({
   selector: 'app-home-page',
-  imports: [IconComponent, RouterLink, TileComponent],
+  imports: [IconComponent, NgTemplateOutlet, ReceiptComponent, RouterLink, TileComponent],
   templateUrl: './home-page.component.html'
 })
 export class HomePageComponent implements OnInit {
   readonly androidAppUrl = androidAppUrl;
   readonly travel = ExpenseCategory.Travel;
 
-  // The picture: 12,400 paid, minus a quarter of 19,800, is the 7,450 to get back
+  // The picture, with the hotel for 12,400 on the receipt: that minus a quarter of all four, 19,800, is the 7,450 to get back
   readonly expenses = [
-    { name: 'Hotel stay', paidBy: 'You', amount: '₹12,400.00' },
-    { name: 'Dinner at the shack', paidBy: 'Meera', amount: '₹3,860.00' },
-    { name: 'Scooter rental', paidBy: 'Kabir', amount: '₹2,400.00' },
-    { name: 'Fuel', paidBy: 'Dev', amount: '₹1,140.00' }
+    { name: 'Dinner at the shack', paidBy: 'Meera', amount: '₹3,860.00', category: ExpenseCategory.Food },
+    { name: 'Scooter rental', paidBy: 'Kabir', amount: '₹2,400.00', category: ExpenseCategory.Transportation },
+    { name: 'Fuel', paidBy: 'Dev', amount: '₹1,140.00', category: ExpenseCategory.Transportation }
   ];
 
   // What other apps keep for their paid plan. Only what Splitzy has today

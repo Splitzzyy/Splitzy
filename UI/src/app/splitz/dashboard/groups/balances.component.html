@@ -25,9 +25,9 @@
     @case ('get') {
     @let state = reminders()[debt.fromUserId];
     <div class="grid grid-cols-2 gap-2.5">
-      <button type="button" class="btn btn-soft btn-sm" [attr.aria-describedby]="id" [disabled]="state === 'sent'" [attr.aria-busy]="state === 'sending'"
+      <button type="button" class="btn btn-soft btn-sm" [attr.aria-describedby]="id" (click)="pay.emit(debt)"><app-icon name="check" [size]="18" [stroke]="2.2" />Got paid</button>
+      <button type="button" class="btn btn-outline btn-sm" [attr.aria-describedby]="id" [disabled]="state === 'sent'" [attr.aria-busy]="state === 'sending'"
         (click)="remind(debt)">@if (!state) {<app-icon name="bell" [size]="17" />}{{ state === 'sent' ? 'Reminded' : state ? 'Sending' : 'Remind' }}</button>
-      <button type="button" class="btn btn-outline btn-sm" [attr.aria-describedby]="id" (click)="pay.emit(debt)"><app-icon name="check" [size]="18" [stroke]="2.2" />Got paid</button>
     </div>
     }
     @default {

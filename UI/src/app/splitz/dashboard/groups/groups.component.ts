@@ -4,6 +4,7 @@ import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-i
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { auditTime, catchError, debounceTime, EMPTY, filter, finalize, map, merge, of, startWith, Subject, switchMap, takeUntil } from 'rxjs';
 import { DialogComponent } from '../../../shared/dialog.component';
+import { groupLook } from '../../../shared/group-look';
 import { IconComponent } from '../../../shared/icon.component';
 import { MessagePageComponent } from '../../../shared/message-page.component';
 import { MoneyPipe } from '../../../shared/money.pipe';
@@ -95,6 +96,7 @@ export class GroupsComponent {
     });
   });
   readonly balance = computed(() => this.overview()!.userSummaries.find(person => person.userId === this.me)?.balance ?? 0);
+  readonly look = computed(() => this.overview() && groupLook(this.overview()!.name));
   readonly balanceLabel = computed(() => this.balance() > 0 ? "You're owed" : this.balance() < 0 ? 'You owe'
     : !this.rows().length ? 'No expenses yet' : this.overview()!.userSummaries.some(person => person.balance) ? "You're settled" : 'Everyone is settled');
   /** People who were invited by email and have not signed up */

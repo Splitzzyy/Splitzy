@@ -105,6 +105,12 @@ describe('MainLayoutComponent', () => {
       });
     }
 
+    it('marks each group with a dot in its color', async () => {
+      await open('/dashboard');
+      dashboard();
+      expect(groupLinks().map(link => link.querySelector('i')!.className.match(/text-\S+/)![0])).toEqual(['text-travel', 'text-housing', 'text-food']);
+    });
+
     it('is loaded again when Home is opened later, and the old numbers stay meanwhile', async () => {
       await open('/recent-activity');
       dashboard([GOA]);

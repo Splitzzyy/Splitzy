@@ -100,8 +100,8 @@ describe('DashboardComponent', () => {
       answer();
       expect(text(home().querySelector('h1'))).toBe('Hi, Ananya');
       expect(cards()).toEqual(["Overall, you're owed ₹3,769.50 Across all your groups", 'You owe ₹2,180.50 to 1 person', "You're owed ₹5,950.00 by 3 people"]);
-      expect(rows('People')).toEqual(['R Riya You owe ₹2,180.50 in Flat 302 Settle up', 'D Dev Owes you ₹3,810.00 across 2 groups Remind Got paid',
-        'M Meera Owes you ₹1,090.00 Remind Got paid', 'K Kabir Owes you ₹1,050.00 Remind Got paid']);
+      expect(rows('People')).toEqual(['R Riya You owe ₹2,180.50 in Flat 302 Settle up', 'D Dev Owes you ₹3,810.00 across 2 groups Got paid Remind',
+        'M Meera Owes you ₹1,090.00 Got paid Remind', 'K Kabir Owes you ₹1,050.00 Got paid Remind']);
       expect(rows('Groups')).toEqual(['Goa trip You get ₹5,950.00', 'Flat 302 You owe ₹2,180.50', 'Office lunches Settled']);
       expect(all('a', section('Groups')).map(a => a.getAttribute('href'))).toEqual(['/group/7/1', '/group/7/2', '/group/7/3']);
     });
@@ -114,7 +114,7 @@ describe('DashboardComponent', () => {
     it('both people when you owe one as much as the other owes you', () => {
       answer({ ...NORMAL, totalBalance: 0, youOwe: 1090, youAreOwed: 1090, oweTo: [{ ...RIYA, amount: 1090 }], owedFrom: [MEERA] });
       expect(cards()[0]).toBe("Overall, you're even ₹0.00 Across all your groups");
-      expect(rows('People')).toEqual(['R Riya You owe ₹1,090.00 in Flat 302 Settle up', 'M Meera Owes you ₹1,090.00 Remind Got paid']);
+      expect(rows('People')).toEqual(['R Riya You owe ₹1,090.00 in Flat 302 Settle up', 'M Meera Owes you ₹1,090.00 Got paid Remind']);
       expect(text(home())).not.toContain('Nobody owes you');
     });
 
@@ -304,8 +304,8 @@ describe('DashboardComponent', () => {
 
   describe('Remind', () => {
     beforeEach(() => answer());
-    const press = (name: string) => { all('button', row(name))[0].click(); fixture.detectChanges(); };
-    const state = (name: string) => { const [b] = all('button', row(name)) as HTMLButtonElement[]; return [text(b), b.disabled]; };
+    const press = (name: string) => { all('button', row(name))[1].click(); fixture.detectChanges(); };
+    const state = (name: string) => { const [, b] = all('button', row(name)) as HTMLButtonElement[]; return [text(b), b.disabled]; };
 
     it('sends one request, then says Reminded and stays so when the balances are loaded again', () => {
       press('Dev');
@@ -373,8 +373,8 @@ describe('DashboardComponent', () => {
       expect(text(section('Latest activity'))).toBe('Latest activity See all Loading activity');
       latest.flush([...FEED, ...OLDER]); // an older API ignores the limit
       fixture.detectChanges();
-      expect(activity()).toEqual(['Electricity bill Today, Flat 302 Your share ₹880.50', 'Dev paid Riya Today, Flat 302 ₹2,180.50',
-        'Kabir joined Flat 302 via link Yesterday', 'Groceries Mon 21 Dec, Flat 302 Your share ₹1,300.00']);
+      expect(activity()).toEqual(['Electricity bill Today, Flat 302 Your share −₹880.50', 'Dev paid Riya Today, Flat 302 ₹2,180.50',
+        'Kabir joined Flat 302 via link Yesterday', 'Groceries Mon 21 Dec, Flat 302 Your share −₹1,300.00']);
       expect(all('app-activity-row button').length).withContext('expenses and payments open').toBe(3);
       expect(all('a', section('Latest activity'))[0].getAttribute('href')).toBe('/recent-activity');
     });
@@ -580,6 +580,26 @@ describe('DashboardComponent', () => {
       groupWiseSummary: [{ ...GOA, groupName: LONG, netBalance: 99999999.99 }, { ...FLAT, groupName: LONG.replaceAll(' ', ''), netBalance: -999999999.99 }]
     };
     const box = (element: Element) => element.getBoundingClientRect();
+
+    it('the green card stays in the page on a small phone', async () => {
+      for (const amount of [100000, 9999999.99, 999999999.99]) {
+        answer({ ...NORMAL, totalBalance: amount, youAreOwed: amount });
+        TestBed.inject(SplitzService).onDeleteExpense(5).subscribe(); // loads the balances again, for the next one
+        http.expectOne(r => r.method === 'DELETE').flush({});
+        const doc = renderAtWidth(page, 320);
+        expect((await doc.fonts.load('700 40px Inter')).length).withContext('another font can be narrower').toBeGreaterThan(0);
+        for (const e of doc.querySelectorAll('app-dashboard .bg-hero, app-dashboard .bg-hero *')) expect(box(e).right).withContext(`${amount}`).toBeLessThanOrEqual(300);
+        doc.defaultView!.frameElement!.remove();
+      }
+    });
+
+    it('people are in rows of three as wide as the cards above', () => {
+      answer();
+      const doc = renderAtWidth(page, 1366);
+      const lefts = (selector: string) => [...doc.querySelectorAll(selector)].map(e => Math.round(box(e).left));
+      expect(lefts('[aria-labelledby=people-title] li').slice(0, 3)).toEqual(['.bg-hero', '.bg-owe-bg', '.bg-get-bg'].map(card => lefts(`app-dashboard ${card}`)[0]));
+      doc.defaultView!.frameElement!.remove();
+    });
 
     for (const width of [320, 360, 412, 1023, 1024, 1140, 1366, 1911]) {
       it(`at ${width} px: every action once, at least 44 px high, and nothing is cut off`, () => {

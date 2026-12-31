@@ -18,7 +18,7 @@
       <h2 class="flex items-center justify-between gap-1 font-semibold">{{ card.label }}<app-icon [name]="card.icon" [size]="$first ? 22 : 20" /></h2>
       <p class="font-bold tracking-[-.04em] whitespace-nowrap tabular-nums"
         [class]="!$first ? 'text-[23px] leading-[1.2] lg:text-[clamp(26px,2.4vw,34px)]'
-          : card.amount < 10000000 ? 'text-[40px] leading-[1.15] lg:text-[clamp(34px,3vw,42px)]' : 'text-[30px] leading-[1.15]'">{{ card.amount | money }}</p>
+          : card.amount < 10000000 ? 'text-[clamp(30px,10.8vw,40px)] leading-[1.15] lg:text-[clamp(34px,3vw,42px)]' : 'text-[clamp(28px,8.8vw,30px)] leading-[1.15]'">{{ card.amount | money }}</p>
       <p class="text-sm" [class.text-on-hero-2]="$first">{{ card.note }}</p>
     </div>
     }
@@ -28,88 +28,86 @@
   <p class="text-mute">Nobody owes you, and you owe nobody.</p>
   }
 
-  <div class="grid items-start gap-5 lg:grid-cols-[repeat(auto-fit,minmax(min(400px,100%),1fr))] lg:gap-7">
-    @if (people().length) {
-    <section aria-labelledby="people-title" class="min-w-0">
-      <h2 id="people-title" class="mb-2 text-lg font-bold tracking-[-.03em] lg:mb-2.5 lg:pt-2 lg:text-xl">People</h2>
-      <ul class="rounded-card border border-line bg-card px-[18px] py-1">
-        @for (person of people(); track person.id) {
-        <!-- The buttons go to a second line and fill it when they don't fit next to the text -->
-        <li class="flex min-h-[60px] flex-wrap items-center gap-x-3 gap-y-2 border-b border-line py-2 last:border-b-0 lg:min-h-[66px]">
-          <app-avatar [name]="person.name" [userId]="person.id" />
-          <div [id]="'person-' + person.id" class="min-w-min shrink grow-999 basis-26">
-            <p class="font-semibold wrap-anywhere">{{ person.name }}</p>
-            <p class="flex flex-wrap gap-x-1 text-sm tabular-nums"><span [class]="person.owe ? 'text-owe' : 'text-get'">
-              {{ person.owe ? 'You owe' : 'Owes you' }} <span class="whitespace-nowrap">{{ person.amount | money }}</span></span>
-              @if (person.where) {<span class="text-mute wrap-anywhere">{{ person.where }}</span>}</p>
-          </div>
-          <div class="ml-auto flex grow gap-2.5 *:flex-1 *:px-0" [class]="person.owe ? '*:min-w-[114px]' : '*:min-w-[104px] sm:*:min-w-[114px]'">
-          @if (person.owe) {
-          <button type="button" class="btn btn-main btn-sm" [attr.aria-describedby]="'person-' + person.id" (click)="settle(person)">
-            <app-icon name="hand-coins" [size]="18" />Settle up</button>
-          } @else {
-          @let state = reminders()[person.id];
-          <button type="button" class="btn btn-soft btn-sm" [attr.aria-describedby]="'person-' + person.id"
-            [disabled]="state === 'sent'" [attr.aria-busy]="state === 'sending'" (click)="remind(person)">
-            @if (!state) {<app-icon name="bell" [size]="17" />}{{ state === 'sent' ? 'Reminded' : state ? 'Sending' : 'Remind' }}</button>
-          <button type="button" class="btn btn-outline btn-sm" [attr.aria-describedby]="'person-' + person.id" (click)="settle(person)">
-            <app-icon name="check" [size]="18" [stroke]="2.2" />Got paid</button>
-          }
-          </div>
-        </li>
+  @if (people().length) {
+  <section aria-labelledby="people-title">
+    <h2 id="people-title" class="mb-2 text-lg font-bold tracking-[-.03em] lg:mb-3 lg:text-xl">People</h2>
+    <ul class="grid gap-2.5 sm:grid-cols-2 lg:gap-4 xl:grid-cols-3">
+      @for (person of people(); track person.id) {
+      <li class="flex min-w-0 flex-col justify-between gap-4 rounded-card border border-line bg-card p-[18px]">
+        <!-- The amount is on the right, over both lines. It is read before the group -->
+        <div [id]="'person-' + person.id" class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3">
+          <app-avatar [name]="person.name" [userId]="person.id" [size]="44" class="row-span-2" />
+          <p class="font-semibold wrap-anywhere" [class.row-span-2]="!person.where">{{ person.name }}</p>
+          <p class="row-span-2 text-right text-sm text-mute">{{ person.owe ? 'You owe' : 'Owes you' }}
+            <span class="block text-lg leading-snug font-bold tracking-[-.02em] whitespace-nowrap tabular-nums" [class]="person.owe ? 'text-owe' : 'text-get'">{{ person.amount | money }}</span></p>
+          @if (person.where) {<p class="col-start-2 row-start-2 text-sm text-mute wrap-anywhere">{{ person.where }}</p>}
+        </div>
+        <div class="grid auto-cols-fr grid-flow-col gap-2.5">
+        @if (person.owe) {
+        <button type="button" class="btn btn-main btn-sm" [attr.aria-describedby]="'person-' + person.id" (click)="settle(person)">
+          <app-icon name="hand-coins" [size]="18" />Settle up</button>
+        } @else {
+        @let state = reminders()[person.id];
+        <button type="button" class="btn btn-soft btn-sm" [attr.aria-describedby]="'person-' + person.id" (click)="settle(person)">
+          <app-icon name="check" [size]="18" [stroke]="2.2" />Got paid</button>
+        <button type="button" class="btn btn-outline btn-sm" [attr.aria-describedby]="'person-' + person.id"
+          [disabled]="state === 'sent'" [attr.aria-busy]="state === 'sending'" (click)="remind(person)">
+          @if (!state) {<app-icon name="bell" [size]="17" />}{{ state === 'sent' ? 'Reminded' : state ? 'Sending' : 'Remind' }}</button>
         }
-      </ul>
-    </section>
+        </div>
+      </li>
+      }
+    </ul>
+  </section>
+  }
+
+  <!-- From 1024px they are in the sidebar -->
+  <section aria-labelledby="groups-title" class="min-w-0 lg:hidden">
+    <div class="flex items-center justify-between gap-3">
+      <h2 id="groups-title" class="text-lg font-bold tracking-[-.03em]">Groups</h2>
+      <button type="button" class="btn btn-text btn-sm" (click)="frame.open.set('group')">
+        <app-icon name="plus" [size]="18" [stroke]="2.4" />New group</button>
+    </div>
+    <ul class="rounded-card border border-line bg-card px-[18px] py-1">
+      @for (group of groups; track group.groupId) {
+      <li class="border-b border-line last:border-b-0">
+        <a [routerLink]="['/group', store.data()!.userId, group.groupId]" class="flex min-h-14 items-center gap-3 py-2">
+          <app-tile [look]="group.look" [size]="36" />
+          <span class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
+            <span class="min-w-[min(100px,100%)] flex-1 font-semibold wrap-anywhere">{{ group.groupName }}</span>
+            <span class="font-medium tabular-nums" [class]="group.color">{{ group.balance }}</span>
+          </span>
+        </a>
+      </li>
+      }
+    </ul>
+  </section>
+
+  <section aria-labelledby="latest-title" class="min-w-0">
+    <div class="flex items-center justify-between gap-3">
+      <h2 #latestTitle id="latest-title" tabindex="-1" class="text-lg font-bold tracking-[-.03em] outline-none lg:text-xl">Latest activity</h2>
+      <a routerLink="/recent-activity" aria-label="See all activity" class="btn btn-text btn-sm flex-none">See all<app-icon name="chevron-right" [size]="18" /></a>
+    </div>
+    @if (latestFailed()) {
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 py-2">
+      <p role="alert">Couldn't load activity</p>
+      <button type="button" class="btn btn-outline btn-sm" (click)="loadLatest()"><app-icon name="refresh-cw" [size]="18" />Try again</button>
+    </div>
     }
-
-    <!-- From 1024px they are in the sidebar -->
-    <section aria-labelledby="groups-title" class="min-w-0 lg:hidden">
-      <div class="flex items-center justify-between gap-3">
-        <h2 id="groups-title" class="text-lg font-bold tracking-[-.03em]">Groups</h2>
-        <button type="button" class="btn btn-text btn-sm" (click)="frame.open.set('group')">
-          <app-icon name="plus" [size]="18" [stroke]="2.4" />New group</button>
-      </div>
-      <ul class="rounded-card border border-line bg-card px-[18px] py-1">
-        @for (group of groups; track group.groupId) {
-        <li class="border-b border-line last:border-b-0">
-          <a [routerLink]="['/group', store.data()!.userId, group.groupId]" class="flex min-h-14 items-center gap-3 py-2">
-            <app-tile [look]="group.look" [size]="36" />
-            <span class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3">
-              <span class="min-w-[min(100px,100%)] flex-1 font-semibold wrap-anywhere">{{ group.groupName }}</span>
-              <span class="font-medium tabular-nums" [class]="group.color">{{ group.balance }}</span>
-            </span>
-          </a>
-        </li>
-        }
-      </ul>
-    </section>
-
-    <section aria-labelledby="latest-title" class="min-w-0">
-      <div class="flex items-center justify-between gap-3">
-        <h2 #latestTitle id="latest-title" tabindex="-1" class="text-lg font-bold tracking-[-.03em] outline-none lg:text-xl">Latest activity</h2>
-        <a routerLink="/recent-activity" aria-label="See all activity" class="btn btn-text btn-sm flex-none">See all<app-icon name="chevron-right" [size]="18" /></a>
-      </div>
-      @if (latestFailed()) {
-      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 py-2">
-        <p role="alert">Couldn't load activity</p>
-        <button type="button" class="btn btn-outline btn-sm" (click)="loadLatest()"><app-icon name="refresh-cw" [size]="18" />Try again</button>
-      </div>
+    @if (latest(); as rows) {
+    @if (rows.length) {
+    <ul class="overflow-hidden rounded-card border border-line bg-card py-1">
+      @for (row of rows; track row.key) {
+      <li class="border-b border-line last:border-b-0"><app-activity-row [row]="row" showDay (open)="open(row, $event)" /></li>
       }
-      @if (latest(); as rows) {
-      @if (rows.length) {
-      <ul class="overflow-hidden rounded-card border border-line bg-card py-1">
-        @for (row of rows; track row.key) {
-        <li class="border-b border-line last:border-b-0"><app-activity-row [row]="row" showDay (open)="open(row, $event)" /></li>
-        }
-      </ul>
-      } @else {
-      <p class="py-2 text-mute">Nothing here yet. Expenses and payments show up here.</p>
-      }
-      } @else if (!latestFailed()) {
-      <div aria-busy="true" class="h-[270px] rounded-card bg-track motion-safe:animate-pulse"><span class="sr-only">Loading activity</span></div>
-      }
-    </section>
-  </div>
+    </ul>
+    } @else {
+    <p class="py-2 text-mute">Nothing here yet. Expenses and payments show up here.</p>
+    }
+    } @else if (!latestFailed()) {
+    <div aria-busy="true" class="h-[270px] rounded-card bg-track motion-safe:animate-pulse"><span class="sr-only">Loading activity</span></div>
+    }
+  </section>
   } @else {
   <app-start-with-group class="max-w-[460px] pt-5 lg:pt-1" (create)="frame.open.set('group')" />
   }
@@ -128,20 +126,15 @@
       <div class="h-[110px] flex-1 rounded-card bg-track lg:h-[162px]"></div>
       }
     </div>
-    <div class="grid gap-5 lg:grid-cols-[repeat(auto-fit,minmax(min(400px,100%),1fr))] lg:gap-7">
-      <div>
-        <div class="mb-2 h-[25px] w-[90px] rounded-lg bg-track lg:mb-2.5 lg:h-9"></div>
-        <div class="h-[250px] rounded-card bg-track lg:h-[274px]"></div>
-      </div>
-      <div class="lg:hidden">
-        <div class="h-11 py-2.5"><div class="h-full w-[90px] rounded-lg bg-track"></div></div>
-        <div class="h-[180px] rounded-card bg-track"></div>
-      </div>
-      <div>
-        <div class="h-11 py-2.5"><div class="h-full w-[130px] rounded-lg bg-track"></div></div>
-        <div class="h-[270px] rounded-card bg-track"></div>
+    <div>
+      <div class="mb-2 h-[25px] w-[90px] rounded-lg bg-track lg:mb-3 lg:h-7"></div>
+      <div class="grid gap-2.5 sm:grid-cols-2 lg:gap-4 xl:grid-cols-3">
+        @for (person of [1, 2, 3]; track person) {
+        <div class="h-[142px] rounded-card bg-track"></div>
+        }
       </div>
     </div>
+    <div class="h-[270px] rounded-card bg-track"></div>
   </div>
   }
 </div>

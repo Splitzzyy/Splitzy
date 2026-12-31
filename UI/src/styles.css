@@ -37,7 +37,6 @@
   --err-bg: #FFDAD6;
   --track: #E3EAE3;
   --segment: #FFFFFF;
-  --bar: #6FA99B;
   --scrim: rgba(8,24,18,.5);
   --food: #9A3560;
   --food-bg: #FFDFEA;
@@ -83,7 +82,6 @@
   --err-bg: #5B292B;
   --track: #272D28;
   --segment: #4A6354;
-  --bar: #4F8268;
   --scrim: rgba(0,0,0,.66);
   --food: #FFA9C6;
   --food-bg: #4A2234;
@@ -122,7 +120,6 @@
   --color-err-bg: var(--err-bg);
   --color-track: var(--track);
   --color-segment: var(--segment);
-  --color-bar: var(--bar);
   --color-scrim: var(--scrim);
   --color-food: var(--food);
   --color-food-bg: var(--food-bg);

@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
+import { groupLook } from '../../../shared/group-look';
 import { MoneyPipe } from '../../../shared/money.pipe';
-import { LOOKS, TileComponent } from '../../../shared/tile.component';
+import { lookOf, strongColor, TileComponent } from '../../../shared/tile.component';
 import { dayLabel } from '../../utils/day-label.util';
 import { GroupOverview } from './group-overview';
 import { shortMoney, spendingOf, sumOf } from './spending';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const BAR = 104;
+const BAR = 126;
 const LABEL = 20;
 const money = (amount: number) => new MoneyPipe().transform(amount);
 
@@ -20,6 +21,9 @@ const money = (amount: number) => new MoneyPipe().transform(amount);
 export class SpendingComponent {
   readonly overview = input.required<GroupOverview>();
 
+  /** Like the header of the page */
+  readonly look = computed(() => groupLook(this.overview().name));
+  readonly color = computed(() => strongColor(this.look()));
   readonly spending = computed(() => spendingOf(this.overview().expenses));
   /** Undefined until the person chooses: this month. Null: the whole year */
   private readonly chosen = signal<number | null | undefined>(undefined);
@@ -49,9 +53,10 @@ export class SpendingComponent {
       raised: month === highest && Math.abs(month - (this.month() ?? month)) === 1 && BAR - height(this.month()!) < LABEL
     }));
   });
-  readonly categories = computed(() => this.shown().categories.map(item => ({
-    ...item, color: LOOKS[item.category]?.colors.split(' ')[1] ?? 'text-on-tint', width: item.amount / this.shown().categories[0].amount * 100
-  })));
+  readonly categories = computed(() => this.shown().categories.map(item => {
+    const percent = Math.round(item.amount / this.shown().amount * 100);
+    return { ...item, color: strongColor(lookOf(item.category)), width: item.amount / this.shown().categories[0].amount * 100, percent: percent ? `${percent}%` : '<1%' };
+  }));
 
   readonly allTime = computed(() => sumOf(this.overview().expenses.map(expense => expense.amount)));
   readonly created = computed(() => dayLabel(this.overview().createdAt));

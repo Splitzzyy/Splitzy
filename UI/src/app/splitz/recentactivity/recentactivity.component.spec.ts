@@ -117,9 +117,11 @@ describe('RecentactivityComponent', () => {
       await open();
       await feed();
       expect([...page.querySelectorAll('app-recentactivity section')].map(day => text(day.querySelector('h2')))).toEqual(['Today', 'Yesterday', 'Mon 21 Dec', 'Sat 12 Dec']);
-      expect(rows()).toEqual(['Electricity bill Riya paid, Flat 302 Your share ₹880.50', 'Kabir paid you Flat 302 ₹1,500.00',
-        'Groceries Riya paid, Flat 302 Your share ₹1,300.00', 'Fuel You paid, Flat 302 You lent ₹855.00']);
+      expect(rows()).toEqual(['Electricity bill Riya paid, Flat 302 Your share −₹880.50', 'Kabir paid you Flat 302 ₹1,500.00',
+        'Groceries Riya paid, Flat 302 Your share −₹1,300.00', 'Fuel You paid, Flat 302 You lent +₹855.00']);
       expect(page.querySelectorAll('app-activity-row button').length).withContext('expenses and payments open').toBe(4);
+      const color = (amount: string) => [...page.querySelectorAll('app-activity-row span.tabular-nums')].find(span => span.textContent!.trim() === amount)!.className.match(/text-(owe|get|mute)/)![1];
+      expect(['−₹880.50', '+₹855.00', '₹1,500.00'].map(color)).withContext('your share, lent, a payment').toEqual(['owe', 'get', 'mute']);
     });
 
     it('shows both names of a renamed group in full, as text', async () => {
@@ -138,7 +140,7 @@ describe('RecentactivityComponent', () => {
       const original = { name: 'Dinner', amount: 900, category: 1, paidBy: 'Riya', yourShare: 300, impact: { type: 'owe', amount: 300 } };
       await open();
       await feed([row({ actor: 'Ben', action: 'updated', expenseId: 23, changes }), row({ expenseId: 23, yourShare: 500, original })]);
-      expect(rows()).toEqual(['Ben edited "Dinner" ₹900.00 to ₹1,000.00. Removed <b>Chen</b> Flat 302', 'Dinner Riya paid, Flat 302 Your share ₹300.00']);
+      expect(rows()).toEqual(['Ben edited "Dinner" ₹900.00 to ₹1,000.00. Removed <b>Chen</b> Flat 302', 'Dinner Riya paid, Flat 302 Your share −₹300.00']);
     });
 
     it('filters expenses and payments', async () => {
@@ -192,8 +194,8 @@ describe('RecentactivityComponent', () => {
       await open();
       const old = ({ category, yourShare, settlementId, paidToName, ...rest }: any) => rest;
       await feed([row({ action: 'renamegroup', expenseName: 'Goa 2027' }), ...FEED].map(old));
-      expect(rows()).toEqual(['Riya renamegroup Goa 2027 Flat 302', 'Electricity bill Riya paid, Flat 302 You borrowed ₹880.50', 'Kabir paid Flat 302 ₹1,500.00',
-        'Groceries Riya paid, Flat 302 You borrowed ₹880.50', 'Fuel You paid, Flat 302 You lent ₹855.00']);
+      expect(rows()).toEqual(['Riya renamegroup Goa 2027 Flat 302', 'Electricity bill Riya paid, Flat 302 You borrowed −₹880.50', 'Kabir paid Flat 302 ₹1,500.00',
+        'Groceries Riya paid, Flat 302 You borrowed −₹880.50', 'Fuel You paid, Flat 302 You lent +₹855.00']);
       expect(text(page)).not.toMatch(/undefined|null|NaN/);
     });
 

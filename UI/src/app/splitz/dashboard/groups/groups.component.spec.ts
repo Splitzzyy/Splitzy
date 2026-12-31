@@ -198,6 +198,17 @@ describe('GroupsComponent', () => {
       expect(heights()).toEqual(before);
     });
 
+    it('the icons on the color of the group have its text color on a phone', async () => {
+      await open();
+      for (const [width, same] of [[412, true], [1024, false]] as const) {
+        const copy = renderAtWidth(page(), width);
+        const color = (selector: string) => copy.defaultView!.getComputedStyle(copy.querySelector(selector)!).color;
+        expect(color('[aria-label=Back]')).toBe(color('h1'));
+        expect(color('[aria-label="Group details"]') === color('h1')).withContext(`${width}px, from 1024px a white button`).toBe(same);
+        copy.defaultView!.frameElement!.remove();
+      }
+    });
+
     it('asks once, without a limit', async () => {
       await open(null);
       const request = http.expectOne(r => r.url === OVERVIEW);

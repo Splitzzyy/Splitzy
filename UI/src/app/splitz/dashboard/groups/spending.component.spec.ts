@@ -13,8 +13,8 @@ describe('SpendingComponent', () => {
   const yearButton = () => page.querySelector<HTMLButtonElement>('h3 + button')!;
   const expense = (date: string, amount: number, category?: number, yourShare?: number) =>
     ({ createdAt: `${date}T08:00:00`, amount, category, yourShare }) as GroupExpense;
-  const render = (expenses: GroupExpense[]) => {
-    fixture.componentRef.setInput('overview', { expenses, createdAt: '2025-02-03T09:00:00' } as GroupOverview);
+  const render = (expenses: GroupExpense[], name = 'Flat 302') => {
+    fixture.componentRef.setInput('overview', { name, expenses, createdAt: '2025-02-03T09:00:00' } as GroupOverview);
     fixture.detectChanges();
   };
 
@@ -36,7 +36,7 @@ describe('SpendingComponent', () => {
     expect(text('div > p')).toBe('₹6,541.50');
     expect(text('div > p + p')).toBe('21% more than NovemberYour share ₹2,180.50');
     expect(pressed()).toEqual(['₹6.5k Dec, ₹6,541.50']);
-    expect([...page.querySelectorAll('li')].map(li => li.textContent!.trim().replace(/\s+/g, ' '))).toEqual(['Food₹3,900.00', 'Utilities₹2,641.50']);
+    expect([...page.querySelectorAll('li')].map(li => li.textContent!.trim().replace(/\s+/g, ' '))).toEqual(['Food₹3,900.0060%', 'Utilities₹2,641.5040%']);
     expect(bars().length).toBe(12);
     expect(written()).withContext('only the chosen and the highest month').toEqual(['₹12.4k', '₹6.5k']);
   });
@@ -45,7 +45,7 @@ describe('SpendingComponent', () => {
     render(YEAR);
     click(bars()[9]);
     expect(pressed()).toEqual(['₹12.4k Oct, ₹12,400.00']);
-    expect(text('ul')).toBe('Travel₹12,400.00');
+    expect(text('ul')).toBe('Travel₹12,400.00100%');
     expect(yearButton().textContent).toBe('Show all of 2026');
     click(yearButton());
     expect(pressed()).toEqual([]);
@@ -55,6 +55,28 @@ describe('SpendingComponent', () => {
     expect(pressed()).toEqual(['₹6.5k Dec, ₹6,541.50']);
     click(bars()[11]);
     expect(text('h3')).toBe('All of 2026');
+  });
+
+  it('has the colors of the group, like the header of its page', () => {
+    for (const [name, note, bar] of [['Flat 302', 'housing', 'housing'], ['Goa trip', 'travel', 'travel'], ['Friends', 'on-tint', 'brand']]) {
+      render(YEAR, name);
+      expect(page.querySelector('div > p + p span')!.className).withContext(name).toContain(`text-${note}`);
+      expect(bars()[11].querySelectorAll('span')[1].className).withContext(name).toContain(`text-${bar}`);
+    }
+  });
+
+  it('has room for 100%', async () => {
+    render([expense('2026-12-20', 100, 1)]);
+    expect((await document.fonts.load('400 13px Inter')).length).withContext('another font can be narrower').toBeGreaterThan(0);
+    const percent = [...page.querySelectorAll('li span')].find(span => span.textContent === '100%')!;
+    const text = document.createRange();
+    text.selectNodeContents(percent);
+    expect(text.getBoundingClientRect().width).toBeLessThanOrEqual(percent.getBoundingClientRect().width);
+  });
+
+  it('a small part is not 0%', () => {
+    render([expense('2026-12-20', 10000, 1), expense('2026-12-21', 1, 2)]);
+    expect([...page.querySelectorAll('li')].map(li => li.textContent!.trim().split('.00')[1])).toEqual(['100%', '<1%']);
   });
 
   it('names each bar with the text it shows, for speech input', () => {
