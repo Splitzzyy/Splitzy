@@ -26,7 +26,7 @@ export function groupRows({ expenses, settlements, members }: GroupOverview, me:
   const rows = [
     ...expenses.map((expense): GroupRow => ({
       key: `expense ${expense.expenseId}`, kind: 'expense', day: expenseDay(expense), createdAt: expense.createdAt, expenseId: expense.expenseId,
-      category: expense.category, text: expense.name, color: 'text-ink', search: expense.paidBy,
+      category: expense.category, text: expense.name, search: expense.paidBy,
       groupName: `${expense.paidBy === mine ? 'You' : expense.paidBy}${expense.payerCount! > 1 ? ` +${expense.payerCount! - 1}` : ''} paid ${money(expense.amount)}`,
       ...share(expense)
     })),
@@ -38,7 +38,7 @@ export function groupRows({ expenses, settlements, members }: GroupOverview, me:
         from: nameOf(payment.paidByUserId, payment.paidByName), to: nameOf(payment.paidToUserId, payment.paidToName),
         recordedBy: payment.recordedByUserId && payment.recordedByName ? nameOf(payment.recordedByUserId, payment.recordedByName) : undefined
       },
-      groupName: 'Payment', amount: payment.amount, color: 'text-mute', search: `${payment.paidByName} ${payment.paidToName} ${money(payment.amount)}`
+      groupName: 'Payment', amount: payment.amount, search: `${payment.paidByName} ${payment.paidToName} ${money(payment.amount)}`
     }))
   ];
   return rows.map(row => ({ row, time: serverTime(row.createdAt) || 0 })) // without a time: last, as GetGroupOverview has it
@@ -48,8 +48,8 @@ export function groupRows({ expenses, settlements, members }: GroupOverview, me:
 
 /** What the expense means for the person, nothing when they aren't part of it. */
 function share({ youOwe, youLent, yourShare }: GroupExpense): Partial<GroupRow> {
-  if (youLent) return { label: 'You lent', amount: youLent, color: 'text-get' };
-  if (yourShare) return { label: 'Your share', amount: yourShare, color: 'text-owe' };
+  if (youLent) return { label: 'You lent', amount: youLent, sign: 1 };
+  if (yourShare) return { label: 'Your share', amount: yourShare, sign: -1 };
   // An older API sends only the share minus what the person paid themselves
-  return yourShare == null && youOwe ? { label: 'You borrowed', amount: youOwe, color: 'text-owe' } : {};
+  return yourShare == null && youOwe ? { label: 'You borrowed', amount: youOwe, sign: -1 } : {};
 }

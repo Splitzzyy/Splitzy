@@ -31,8 +31,7 @@ import { ActivityRow } from './activity-rows';
       @if (row.amount) {
       <span class="flex flex-none flex-col-reverse text-right"> <!-- read in the other order: "Your share, minus 300" -->
         @if (row.label) { <span class="text-sm text-mute">{{ row.label }}</span> }
-        <span class="font-semibold tabular-nums" [class]="row.color">
-          @switch (row.color) { @case ('text-get') {{{ row.amount | money:'signed' }}} @case ('text-owe') {{{ -row.amount | money:'signed' }}} @default {{{ row.amount | money }}} }</span>
+        <span class="font-semibold tabular-nums" [class]="row.sign === 1 ? 'text-get' : row.sign ? 'text-owe' : row.kind === 'payment' ? 'text-mute' : ''">{{ row.amount * (row.sign ?? 1) | money:(row.sign && 'signed') }}</span>
       </span>
       }
     </ng-template>`,

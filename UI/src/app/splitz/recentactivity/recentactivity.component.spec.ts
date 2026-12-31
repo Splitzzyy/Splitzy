@@ -120,6 +120,8 @@ describe('RecentactivityComponent', () => {
       expect(rows()).toEqual(['Electricity bill Riya paid, Flat 302 Your share −₹880.50', 'Kabir paid you Flat 302 ₹1,500.00',
         'Groceries Riya paid, Flat 302 Your share −₹1,300.00', 'Fuel You paid, Flat 302 You lent +₹855.00']);
       expect(page.querySelectorAll('app-activity-row button').length).withContext('expenses and payments open').toBe(4);
+      const color = (amount: string) => [...page.querySelectorAll('app-activity-row span.tabular-nums')].find(span => span.textContent!.trim() === amount)!.className.match(/text-(owe|get|mute)/)![1];
+      expect(['−₹880.50', '+₹855.00', '₹1,500.00'].map(color)).withContext('your share, lent, a payment').toEqual(['owe', 'get', 'mute']);
     });
 
     it('shows both names of a renamed group in full, as text', async () => {

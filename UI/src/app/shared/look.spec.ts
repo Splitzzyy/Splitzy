@@ -6,7 +6,7 @@ import { AvatarComponent } from './avatar.component';
 import { IconComponent } from './icon.component';
 import { ICONS } from './icons';
 import { groupLook } from './group-look';
-import { Look, lookOf, strongColor, TileComponent } from './tile.component';
+import { Look, lookOf, LOOKS, strongColor, TileComponent } from './tile.component';
 
 @Component({
   imports: [AvatarComponent, IconComponent, TileComponent],
@@ -71,6 +71,7 @@ describe('icon, tile and avatar', () => {
 
   it('has a strong color for bars and dots, never the nearly black one of the common look', () => {
     expect([strongColor(groupLook('Goa trip')), strongColor(groupLook('Family')), strongColor(lookOf(ExpenseCategory.Shopping))]).toEqual(['text-travel', 'text-brand', 'text-brand']);
+    for (const look of Object.values(LOOKS)) expect(strongColor(look)).toMatch(/^text-/);
   });
 
   it('shows the first letter, also of names in other scripts', () => {

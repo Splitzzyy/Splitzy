@@ -65,6 +65,15 @@ describe('SpendingComponent', () => {
     }
   });
 
+  it('has room for 100%', async () => {
+    render([expense('2026-12-20', 100, 1)]);
+    expect((await document.fonts.load('400 13px Inter')).length).withContext('another font can be narrower').toBeGreaterThan(0);
+    const percent = [...page.querySelectorAll('li span')].find(span => span.textContent === '100%')!;
+    const text = document.createRange();
+    text.selectNodeContents(percent);
+    expect(text.getBoundingClientRect().width).toBeLessThanOrEqual(percent.getBoundingClientRect().width);
+  });
+
   it('a small part is not 0%', () => {
     render([expense('2026-12-20', 10000, 1), expense('2026-12-21', 1, 2)]);
     expect([...page.querySelectorAll('li')].map(li => li.textContent!.trim().split('.00')[1])).toEqual(['100%', '<1%']);

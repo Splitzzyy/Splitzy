@@ -32,7 +32,8 @@ export interface ActivityRow {
   icon?: IconName;
   label?: string;
   amount?: number;
-  color: string;
+  /** What the expense means for the person: 1 lent, green with a plus; -1 their share, red with a minus, also of what they paid themselves */
+  sign?: 1 | -1;
   /** The row opens it */
   expenseId?: number;
   /** The row opens it */
@@ -62,7 +63,6 @@ export function activityRows(items: ActivityItem[], now = Date.now()): ActivityR
     category: item.category ?? undefined,
     expenseId: item.expenseId ?? item.deletedExpenseId ?? undefined,
     deleted: !item.expenseId && !!item.deletedExpenseId,
-    color: 'text-ink',
     ...content(item)
   }));
 }
@@ -79,7 +79,7 @@ function content(item: ActivityItem): Partial<ActivityRow> & Pick<ActivityRow, '
     case 'restored': return { kind: 'expense', text: `${actor} restored "${what}"` };
     case 'settleup': {
       const to = item.paidToName === 'You' ? 'you' : item.paidToName;
-      return { kind: 'payment', text: to ? `${actor} paid ${to}` : `${actor} paid`, category: 'payment', amount: impact.amount, color: 'text-mute', payment: payment(item) };
+      return { kind: 'payment', text: to ? `${actor} paid ${to}` : `${actor} paid`, category: 'payment', amount: impact.amount, payment: payment(item) };
     }
     case 'joined': return { kind: 'other', text: `${actor} joined ${groupName} ${what}`, groupName: '', icon: 'user-plus' };
     case 'left': return { kind: 'other', text: `${actor} left ${groupName}`, groupName: '', icon: 'log-out' };
@@ -100,7 +100,7 @@ function payment({ settlementId, actor, paidToName, recordedByName, createdAt }:
 function original({ original }: ActivityItem): Partial<ActivityRow> {
   if (!original) return {};
   const { name, amount, category, paidBy, yourShare, impact } = original;
-  const known = { text: name, category: category ?? undefined, paid: undefined, label: undefined, amount: undefined, color: 'text-ink' };
+  const known = { text: name, category: category ?? undefined, paid: undefined, label: undefined, amount: undefined, sign: undefined };
   return impact ? { ...known, paid: `${paidBy} paid`, ...share({ impact, yourShare }) }
     : { ...known, label: 'Total', amount: amount ?? undefined };
 }
@@ -134,9 +134,9 @@ function note({ changes }: ActivityItem): string | undefined {
 
 /** What the expense means for the person, nothing when they aren't part of it */
 function share({ impact, yourShare }: Pick<ActivityItem, 'impact' | 'yourShare'>): Partial<ActivityRow> {
-  if (impact.type === 'get_back' && impact.amount) return { label: 'You lent', amount: impact.amount, color: 'text-get' };
-  if (yourShare) return { label: 'Your share', amount: yourShare, color: 'text-owe' };
+  if (impact.type === 'get_back' && impact.amount) return { label: 'You lent', amount: impact.amount, sign: 1 };
+  if (yourShare) return { label: 'Your share', amount: yourShare, sign: -1 };
   // An older API sends only the share minus what the person paid themselves
-  if (yourShare == null && impact.amount) return { label: 'You borrowed', amount: impact.amount, color: 'text-owe' };
+  if (yourShare == null && impact.amount) return { label: 'You borrowed', amount: impact.amount, sign: -1 };
   return {};
 }

@@ -9,13 +9,13 @@
   <div class="relative -mx-5 -mt-3.5 overflow-hidden rounded-b-[36px] px-5 pt-3.5 pb-5 lg:mx-0 lg:mt-0 lg:rounded-[32px] lg:px-7 lg:py-6" [class]="look()?.colors ?? (failed() ? '' : 'bg-track')">
     @if (look(); as look) {<app-icon [name]="look.icon" [size]="220" [stroke]="1.1" class="pointer-events-none absolute right-2 -bottom-16 -rotate-10 opacity-12 lg:right-[30%]" />}
     <div class="relative flex min-h-[50px] items-center gap-2 lg:min-h-[58px] lg:gap-4">
-      <button type="button" aria-label="Back" (click)="goBack()" class="btn btn-text btn-sm -ml-3 w-11 flex-none text-ink lg:hidden"><app-icon name="chevron-left" [size]="24" [stroke]="2.2" /></button>
+      <button type="button" aria-label="Back" (click)="goBack()" class="btn btn-text btn-sm -ml-3 w-11 flex-none text-current lg:hidden"><app-icon name="chevron-left" [size]="24" [stroke]="2.2" /></button>
       @if (overview(); as group) {
       <div class="min-w-0 flex-1">
         <h1 tabindex="-1" class="text-2xl leading-tight font-bold tracking-[-.03em] outline-none wrap-anywhere max-lg:line-clamp-3 lg:text-[30px]">{{ group.name }}</h1>
         <p class="text-sm">{{ group.membersCount }} {{ group.membersCount === 1 ? 'member' : 'members' }}</p>
       </div>
-      <button type="button" aria-label="Group details" class="btn btn-outline flex-none max-lg:-mr-3 max-lg:min-h-11 max-lg:w-11 max-lg:border-0 max-lg:bg-transparent max-lg:px-0 lg:self-start lg:border-transparent" (click)="showMembers.set(true)">
+      <button type="button" aria-label="Group details" class="btn btn-outline flex-none max-lg:-mr-3 max-lg:min-h-11 max-lg:w-11 max-lg:border-0 max-lg:bg-transparent max-lg:px-0 max-lg:text-current lg:self-start lg:border-transparent" (click)="showMembers.set(true)">
         <app-icon name="info" /><span class="max-lg:hidden">Group details</span></button>
       @if (rows().length) {
       <button type="button" class="btn btn-main flex-none max-lg:hidden lg:self-start" (click)="addExpense()"><app-icon name="plus" [size]="18" [stroke]="2.4" />Add expense</button>

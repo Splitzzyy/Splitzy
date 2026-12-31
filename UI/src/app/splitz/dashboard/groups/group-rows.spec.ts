@@ -38,15 +38,15 @@ describe('groupRows', () => {
     expect(row({ paidBy: 'Ananya' }, [...members, { memberId: 10, memberName: 'Ananya', memberEmail: '' }]).groupName).toBe('Ananya paid ₹3,860.00');
   });
 
-  for (const [name, more, label, amount, color = 'text-ink'] of [
-    ['your share', { youOwe: 965, yourShare: 965 }, 'Your share', 965, 'text-owe'],
-    ['the whole share when you paid a part of it', { youOwe: 65, yourShare: 965 }, 'Your share', 965, 'text-owe'],
-    ['what you lent', { youLent: 9300, yourShare: 3100 }, 'You lent', 9300, 'text-get'],
+  for (const [name, more, label, amount, sign] of [
+    ['your share', { youOwe: 965, yourShare: 965 }, 'Your share', 965, -1],
+    ['the whole share when you paid a part of it', { youOwe: 65, yourShare: 965 }, 'Your share', 965, -1],
+    ['what you lent', { youLent: 9300, yourShare: 3100 }, 'You lent', 9300, 1],
     ['nothing when you are not part of it', { yourShare: 0 }, undefined, undefined],
-    ['what you borrowed with an older API', { youOwe: 65 }, 'You borrowed', 65, 'text-owe'],
+    ['what you borrowed with an older API', { youOwe: 65 }, 'You borrowed', 65, -1],
     ['nothing with an older API when nothing is open', {}, undefined, undefined]
   ] as const) {
-    it(`shows ${name}`, () => expect([row(more).label, row(more).amount as number | undefined, row(more).color]).toEqual([label, amount, color]));
+    it(`shows ${name}`, () => expect([row(more).label, row(more).amount as number | undefined, row(more).sign as number | undefined]).toEqual([label, amount, sign]));
   }
 
   it('puts payments between the expenses, the newest first', () => {

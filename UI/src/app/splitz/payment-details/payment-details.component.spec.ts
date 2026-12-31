@@ -10,7 +10,7 @@ import { PaymentDetailsComponent } from './payment-details.component';
 
 const undoUrl = (id: number) => `${environment.apiBaseUrl}/api/Settleup/${id}`;
 const row = (more: Partial<Payment> = {}, text = 'Cara paid you'): ActivityRow => ({
-  key: 'payment', day: 'Today', kind: 'payment', text, groupId: 2, groupName: 'Flat 302', category: 'payment', amount: 200, color: '',
+  key: 'payment', day: 'Today', kind: 'payment', text, groupId: 2, groupName: 'Flat 302', category: 'payment', amount: 200,
   payment: { settlementId: 5, from: 'Cara', to: 'You', recordedBy: 'Anna', day: 'Thu 31 Dec 2026', ...more }
 });
 

@@ -30,7 +30,7 @@
       <div class="min-w-0 flex-1">
         <div class="flex items-center justify-between gap-3">
           <span class="min-w-0 flex-1 font-semibold">{{ item.name }}</span><span class="font-semibold tabular-nums">{{ item.amount | money }}</span>
-          <span class="-ml-1 w-9 text-right text-[13px] text-mute tabular-nums">{{ item.percent }}</span>
+          <span class="-ml-1 w-10 flex-none text-right text-[13px] text-mute tabular-nums">{{ item.percent }}</span>
         </div>
         <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-track" [class]="item.color"><div class="h-full rounded-full bg-current" [style.width.%]="item.width"></div></div>
       </div>

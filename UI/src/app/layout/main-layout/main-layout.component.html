@@ -21,7 +21,7 @@
       <li>
         <a [routerLink]="['/group', userId, group.groupId]" [title]="group.groupName"
           [attr.aria-current]="group.groupId === openGroupId() ? 'page' : null" class="nav-item">
-          <i class="size-2.5 flex-none rounded-full bg-current" [class]="color(group.groupName)"></i>
+          <i aria-hidden="true" class="size-2.5 flex-none rounded-full bg-current" [class]="color(group.groupName)"></i>
           <span class="min-w-0 flex-1 truncate">{{ group.groupName }}</span>
           <span class="flex-none text-[13px] font-medium tabular-nums"
             [class]="group.netBalance > 0 ? 'text-get' : group.netBalance < 0 ? 'text-owe' : 'text-mute'">
