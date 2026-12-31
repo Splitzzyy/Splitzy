@@ -18,7 +18,7 @@ import { IconComponent } from '../../shared/icon.component';
         [&_h2]:mt-5 [&_h2]:text-[22px] [&_h2]:leading-tight [&_h2]:font-bold [&_h2]:tracking-[-.03em] [&_li]:pl-1 [&_ul]:flex [&_ul]:list-disc [&_ul]:flex-col [&_ul]:gap-2 [&_ul]:pl-5">
         <div>
           <h1 class="text-[34px] leading-[1.15] font-bold tracking-[-.03em]">{{ heading() }}</h1>
-          <p class="mt-1.5 text-mute">Last updated: 29 December 2026</p>
+          <p class="mt-1.5 text-mute">Last updated: 31 December 2026</p>
         </div>
         <ng-content />
       </main>

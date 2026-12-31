@@ -36,6 +36,12 @@ describe('Legal pages', () => {
     expect(page.textContent).toContain('the Android app and its updates are downloaded from there');
   });
 
+  it('promises no emails about outages: nothing sends them any more (#312)', async () => {
+    await open('/privacy');
+    expect(page.textContent).toContain('We send emails to confirm your address');
+    expect(page.textContent).not.toContain('Splitzy is down');
+  });
+
   describe('Back', () => {
     const location = () => TestBed.inject(Location);
     const press = async () => {

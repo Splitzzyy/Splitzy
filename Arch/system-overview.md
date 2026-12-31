@@ -14,7 +14,6 @@ flowchart LR
     subgraph s [ns splitzy]
       tunnel --> ui[splitzy-ui<br/>nginx: web files, /api proxy]
       ui -- "/api/*" --> api[splitzy-api<br/>ASP.NET Core]
-      wd[splitzy-watchdog<br/>CronJob]
     end
     subgraph d [ns database]
       pg[(PostgreSQL)]
@@ -24,9 +23,6 @@ flowchart LR
     end
     api --> pg
     api -- "queue, consume" --> mq
-    wd --> api
-    wd --> pg
-    wd --> mq
   end
 
   api -- emails --> smtp[SMTP]
@@ -41,7 +37,6 @@ flowchart LR
 | `splitzy-api` | ASP.NET Core on .NET 10, EF Core. It also sends the queued emails and push notifications | [`backend/splitzy-dotnet/`](../backend/splitzy-dotnet/Readme.md) |
 | PostgreSQL | All data. The API migrates it at startup | [Data model](data-model.md) |
 | RabbitMQ | Email and push queues, with retries | [Notifications](notifications.md) |
-| `splitzy-watchdog` | Tells users and the owner about outages | [Outage alerts](outage-alerts.md) |
 
 How these connect, with ports, network policies and time limits: [Networking](networking.md).
 

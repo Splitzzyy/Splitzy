@@ -273,7 +273,7 @@ Bearer <your_token>
 - `Models/` - Entity models and `SplitzyContext`
 - `DTO/` - Data transfer objects
 - `Migrations/` - EF Core migrations (applied at startup)
-- `Services/` - JWT, sessions, hashing, expense simplification, RabbitMQ producer/consumers, push, outage watchdog
+- `Services/` - JWT, sessions, hashing, expense simplification, RabbitMQ producer/consumers, push, queue health check
 - `Extensions/` - Balance and split maths, locks, idempotency, Android version gate, settings
 - `Templates/` - Email templates
 - `Application/Startup.cs` - Service and middleware configuration

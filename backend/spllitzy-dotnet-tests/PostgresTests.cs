@@ -852,53 +852,6 @@ namespace spllitzy_dotnet_tests
             Assert.That((await Send(HttpMethod.Post, $"{group}/leave", ann)).Body, Does.Contain("LAST_MEMBER"));
         }
 
-        // ---------- the watchdog's database role ----------
-
-        /// <summary>The role gets exactly the GRANTs of the runbook, so a query that needs another column fails here.</summary>
-        [Test]
-        public async Task Watchdog_ReadsItsRecipients_WithTheGrantsOfTheRunbook_AndNothingElse()
-        {
-            var role = "wd_" + Guid.NewGuid().ToString("N");
-            var grants = System.Text.RegularExpressions.Regex.Matches(await File.ReadAllTextAsync(Runbook()), @"^GRANT [^;]*;", System.Text.RegularExpressions.RegexOptions.Multiline)
-                .Select(m => m.Value.Replace("ON DATABASE splitzy ", $"ON DATABASE {_name} ").Replace("TO splitzy_watchdog", $"TO {role}")).ToList();
-            Assert.That(grants, Is.Not.Empty, "no GRANT lines found in deploy/k8s/README.md");
-            await ExecuteAsync(_db, $"CREATE ROLE {role} LOGIN PASSWORD 'test'; {string.Concat(grants)}");
-            var state = Path.Combine(Path.GetTempPath(), role, "watchdog.json");
-            try
-            {
-                var email = $"verified-{Guid.NewGuid():N}@x.in";
-                await using (var admin = NewContext())
-                {
-                    admin.Users.Add(new User { Email = email, Name = "N", IsRegistered = true, IsEmailVerified = true });
-                    await admin.SaveChangesAsync();
-                }
-
-                var login = new NpgsqlConnectionStringBuilder(_db) { Username = role, Password = "test", Pooling = false }.ConnectionString;
-                await using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(login).Options);
-                var store = new WatchdogStateFile(state, NullLogger.Instance);
-                await new WatchdogRunner(_ => Task.FromResult(true), db, Mock.Of<IEmailService>(), store, new WatchdogOptions(), NullLogger.Instance)
-                    .RunOnceAsync(DateTime.UtcNow);
-
-                Assert.That(store.Load().Recipients, Does.Contain(email));
-                await Assert.ThatAsync(() => ExecuteAsync(login, "SELECT password_hash FROM users"),
-                    Throws.TypeOf<PostgresException>().With.Property("SqlState").EqualTo(PostgresErrorCodes.InsufficientPrivilege));
-            }
-            finally
-            {
-                await ExecuteAsync(_db, $"DROP OWNED BY {role}; DROP ROLE {role}");
-                if (Directory.Exists(Path.GetDirectoryName(state)))
-                    Directory.Delete(Path.GetDirectoryName(state)!, true);
-            }
-        }
-
-        private static string Runbook()
-        {
-            for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-                if (Path.Combine(dir.FullName, "deploy", "k8s", "README.md") is var file && File.Exists(file))
-                    return file;
-            throw new FileNotFoundException("deploy/k8s/README.md");
-        }
-
         // ---------- the real pipeline ----------
 
         private static readonly string JwtKey = new('a', 40);

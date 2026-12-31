@@ -41,44 +41,6 @@ namespace splitzy_dotnet.Services
             }
         }
 
-        public async Task SendToEachAsync(IReadOnlyCollection<string> recipients, string subject, string html, Func<string, Task> onSent, Func<string, Task> onRejected)
-        {
-            if (recipients.Count == 0)
-                return;
-
-            using var smtp = NewClient();
-            try
-            {
-                await ConnectAsync(smtp);
-                foreach (var to in recipients)
-                {
-                    try
-                    {
-                        using var message = NewMessage(to, subject, html);
-                        await smtp.SendAsync(message);
-                    }
-                    catch (Exception ex) when (IsRecipientRejection(ex))
-                    {
-                        // MailKit resets the transaction after a refused RCPT; the connection stays usable
-                        _logger.LogWarning("Email recipient refused: {Error}", ex.GetType().Name);
-                        await onRejected(to);
-                        continue;
-                    }
-                    await onSent(to);
-                }
-            }
-            catch (Exception ex)
-            {
-                // Type only: an SMTP error text can contain the recipient's address
-                _logger.LogError("Error sending email to {Count} recipients: {Error}", recipients.Count, ex.GetType().Name);
-                throw;
-            }
-            finally
-            {
-                await smtp.DisconnectAsync(true);
-            }
-        }
-
         private MimeMessage NewMessage(string to, string subject, string html)
         {
             var message = new MimeMessage();
@@ -112,17 +74,6 @@ namespace splitzy_dotnet.Services
 
         private const X509ChainStatusFlags RevocationUnknown =
             X509ChainStatusFlags.RevocationStatusUnknown | X509ChainStatusFlags.OfflineRevocation;
-
-        /// <summary>
-        /// A problem with one address only, that retrying won't fix: the server refused the recipient for good (5xx on
-        /// RCPT) or the address can't be parsed. Everything else (connection, auth, sender, message, 4xx) is not.
-        /// </summary>
-        public static bool IsRecipientRejection(Exception ex) => ex switch
-        {
-            ParseException => true,
-            SmtpCommandException { ErrorCode: SmtpErrorCode.RecipientNotAccepted } c => (int)c.StatusCode >= 500,
-            _ => false
-        };
 
         /// <summary>
         /// Soft-fail revocation, like browsers: the SMTP certificate is accepted when its only problem is that its

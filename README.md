@@ -102,7 +102,6 @@ feature/fix branch ──PR──▶ beta ──PR (promotion)──▶ main ─
 |----------|---------|---------|
 | **PR Build** (`pr-build.yml`) | Pull requests to `main` and `beta` | Branch policy (only `beta` → `main`), build and tests of backend and UI, end-to-end tests |
 | **Build and Deploy** (`build_and_deploy.yml`) | Push to `main` (production) or `beta` (beta environment), manual | Builds changed images on a self-hosted runner in the cluster, pushes them to Docker Hub and rolls them out with `kubectl set image` (rolled back if the rollout fails) |
-| **Uptime** (`uptime.yml`) | Every 5 minutes, manual | Owner-only outage alert from GitHub (see [outage alerts](deploy/k8s/README.md)) |
 | **Dependabot Manual Trigger** (`dependabot-manual.yml`) | Manual | Asks Dependabot to rebase or recreate its open pull requests |
 
 ## Security
@@ -126,7 +125,7 @@ A self-hosted k3s cluster, reached through a Cloudflare Tunnel: Cloudflare → `
 
 Self-hosted GitHub Actions runners in the cluster build the images and roll them out (see CI/CD above).
 
-**Outage alerts:** a watchdog CronJob emails verified users when Splitzy has been down for 5 minutes and again when it is back, and a GitHub workflow alerts the owner if the whole setup is unreachable. The watchdog can also tell the owner when RabbitMQ is down or an email failed for good. Details, apply steps and the test procedure: [`deploy/k8s/README.md`](deploy/k8s/README.md).
+**Outage alerts:** UptimeRobot checks the site, the API with its database, and the email and push queues from outside, and tells the owner. Details: [Outage alerts](Arch/outage-alerts.md).
 
 ### Beta
 - `beta` is the integration and test branch that every PR targets. Merging into it deploys to the beta environment
@@ -161,7 +160,7 @@ Self-hosted GitHub Actions runners in the cluster build the images and roll them
 
 **Issues & Bugs**: [GitHub Issues](https://github.com/Splitzzyy/Splitzy/issues)
 
-**Documentation**: [architecture](Arch/README.md), [API](backend/splitzy-dotnet/Readme.md), [web app](UI/README.md), [outage watchdog](deploy/k8s/README.md)
+**Documentation**: [architecture](Arch/README.md), [API](backend/splitzy-dotnet/Readme.md), [web app](UI/README.md), [stuck emails](deploy/k8s/README.md)
 
 ## License
 
