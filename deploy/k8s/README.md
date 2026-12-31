@@ -112,7 +112,7 @@ Turn it on:
    ```sh
    kubectl -n splitzy create secret generic splitzy-watchdog-settings --from-file=appsettings.Production.json=new.json --dry-run=client -o yaml | kubectl replace -f -
    ```
-5. Check the log of the next run: no line may start with `Owner check:`, except `queue <dlq>.push does not exist` while push is off.
+5. Check the log of the next run: no line may start with `Owner check:` or `Queue check:`.
 6. Delete `new.json` now, and `old.json` once everything works.
 
 To see an email without breaking anything, put one test message in the dead-letter queue as an administrator, and remove **only that message** afterwards.
@@ -145,8 +145,8 @@ kubectl -n splitzy logs job/<latest splitzy-watchdog job>
 | `could not refresh recipients; keeping N cached` | Postgres refused the query. Emails go to a stale list. |
 | `SendDown/SendUp sent to N recipients, M refused` | Emails sent. Refused addresses are skipped for good. |
 | `Owner check: RabbitMQ can't be reached (...)` | RabbitMQ is down, or `rabbitmq-from-watchdog`, `watchdog-egress` or the host name is wrong. `AuthenticationFailureException`: wrong user or password. |
-| `Owner check: can't look at queue ... (code 403)` | The RabbitMQ user has no permission for that queue. |
-| `Owner check: queue ... does not exist` | Normal for push while it is off. For the email queue, the name in the secret is wrong. |
+| `Queue check: can't count queue ... (code 403)` | The RabbitMQ user has no permission for that queue. |
+| `Queue check: can't count queue ... (code 404)` | The queue doesn't exist: the name in the secret is wrong. A missing push queue isn't logged, it is normal while push is off. |
 | `Owner check: could not email the owner` | Email is down or refused. It is tried again every minute. |
 | `Cannot load library libgssapi_krb5.so.2` | Harmless. Npgsql probes for Kerberos, and the API logs it too. |
 

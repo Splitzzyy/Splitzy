@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -337,7 +338,9 @@ namespace splitzy_dotnet.Application
             });
 
             services.AddHealthChecks()
-                    .AddDbContextCheck<SplitzyContext>("postgres");
+                    .AddDbContextCheck<SplitzyContext>("postgres")
+                    .AddCheck<QueueHealthCheck>(QueueHealthCheck.Name);
+            services.AddSingleton<QueueHealthCheck>(); // one for all requests: it keeps its last answer
 
             if (_env.IsDevelopment())
             {
@@ -466,7 +469,13 @@ namespace splitzy_dotnet.Application
                 app.UseMiniProfiler();
             }
 
-            app.MapHealthChecks("/health").DisableRateLimiting();
+            // Kubernetes asks /health, uptime monitors outside ask /api/health (nginx forwards only /api/*). The queues are
+            // apart: the site works without them, and restarting the API wouldn't help. The answers are one word, never cached.
+            var apiAndDatabase = new HealthCheckOptions { Predicate = check => check.Name != QueueHealthCheck.Name };
+            app.MapHealthChecks("/health", apiAndDatabase).DisableRateLimiting();
+            app.MapHealthChecks("/api/health", apiAndDatabase).RequireRateLimiting("global");
+            app.MapHealthChecks("/api/health/queues", new HealthCheckOptions { Predicate = check => check.Name == QueueHealthCheck.Name })
+                .RequireRateLimiting("global");
             app.MapControllers();
 
             if (string.IsNullOrWhiteSpace(_config["InviteLinks:Key"]))

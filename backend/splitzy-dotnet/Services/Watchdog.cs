@@ -340,7 +340,8 @@ namespace splitzy_dotnet.Services
             if (string.IsNullOrWhiteSpace(options.OwnerEmail))
                 return true;
 
-            var messaging = services.GetRequiredService<ISplitzyConfig>().Messaging;
+            var config = services.GetRequiredService<ISplitzyConfig>();
+            var messaging = config.Messaging;
             if (string.IsNullOrWhiteSpace(messaging.HostName) || string.IsNullOrWhiteSpace(messaging.DeadLetterQueue))
             {
                 logger.LogWarning("Owner check: off, MessagingService:HostName or MessagingService:DeadLetterQueue is not set");
@@ -349,7 +350,8 @@ namespace splitzy_dotnet.Services
 
             try
             {
-                return await new OwnerAlertRunner(token => OwnerAlertRunner.CheckBrokerAsync(messaging, logger, token),
+                return await new OwnerAlertRunner(
+                    token => QueueHealthCheck.CheckBrokerAsync(QueueHealthCheck.NewFactory(messaging), messaging, config.Push.Enabled, logger, token),
                     services.GetRequiredService<IEmailService>(), options.OwnerEmail.Trim(),
                     Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.StateFile))!, "owner-alerts.json"), logger)
                     .RunOnceAsync(DateTime.UtcNow, ct);

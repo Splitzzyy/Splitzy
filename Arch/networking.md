@@ -19,7 +19,7 @@ flowchart LR
 - **No open port.** `cloudflared` opens the connection to Cloudflare from inside.
 - **HTTPS ends at Cloudflare**, which also redirects HTTP. The tunnel is encrypted; behind it, nginx and the API speak plain HTTP inside the cluster.
 - **One domain.** nginx serves the web app and forwards `/api/*`. So the web app calls its own origin, and the app, the site and the links in emails share one address.
-- **`/health` stays inside.** nginx answers it with the web app's page. Kubernetes and the watchdog ask the API directly.
+- **`/health` stays inside.** nginx answers it with the web app's page. Kubernetes and the watchdog ask the API directly. From outside, uptime monitors ask `/api/health` and `/api/health/queues`, see [Logs and health](tech-choices.md#logs-and-health).
 
 ## What each hop does
 

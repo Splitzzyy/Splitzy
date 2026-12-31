@@ -1,9 +1,5 @@
 using System.Text.Json;
-using RabbitMQ.Client;
-using RabbitMQ.Client.Exceptions;
-using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Services.Interfaces;
-using splitzy_dotnet.Services.Push;
 using splitzy_dotnet.Templates;
 
 namespace splitzy_dotnet.Services
@@ -28,9 +24,6 @@ namespace splitzy_dotnet.Services
     }
 
     public enum OwnerAlertAction { None, SendProblem, SendOver }
-
-    /// <summary>What RabbitMQ answered. DeadLetters is null when they could not be counted.</summary>
-    public sealed record BrokerCheck(string? Error, long? DeadLetters);
 
     public sealed class OwnerAlertRunner(
         Func<CancellationToken, Task<BrokerCheck>> check, IEmailService mailer, string owner, string stateFile, ILogger logger)
@@ -121,56 +114,5 @@ namespace splitzy_dotnet.Services
         }
 
         private void Save(OwnerAlertState state) => WatchdogStateFile.Replace(stateFile, JsonSerializer.Serialize(state));
-
-        /// <summary>Connects and asks how many messages wait in the email and push dead-letter queues. Reads and changes nothing.</summary>
-        public static async Task<BrokerCheck> CheckBrokerAsync(MessagingSettings messaging, ILogger logger, CancellationToken ct)
-        {
-            try
-            {
-                return await CheckAsync().WaitAsync(TimeSpan.FromSeconds(12), ct);
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                return new BrokerCheck(ex.GetBaseException().GetType().Name, null); // type only: the text can name the user
-            }
-
-            async Task<BrokerCheck> CheckAsync()
-            {
-                var factory = new ConnectionFactory
-                {
-                    HostName = messaging.HostName,
-                    Port = messaging.Port,
-                    UserName = messaging.UserName,
-                    Password = messaging.Password,
-                    ClientProvidedName = "splitzy-watchdog",
-                    RequestedConnectionTimeout = TimeSpan.FromSeconds(5),
-                    ContinuationTimeout = TimeSpan.FromSeconds(5),
-                    AutomaticRecoveryEnabled = false
-                };
-                await using var connection = await factory.CreateConnectionAsync(ct);
-
-                long total = 0;
-                var unknown = false;
-                foreach (var queue in new[] { messaging.DeadLetterQueue, PushQueues.For(messaging).DeadLetterQueue })
-                {
-                    try
-                    {
-                        await using var channel = await connection.CreateChannelAsync(cancellationToken: ct); // an error closes it
-                        total += (await channel.QueueDeclarePassiveAsync(queue, ct)).MessageCount;
-                    }
-                    catch (OperationInterruptedException ex) when (ex.ShutdownReason?.ReplyCode == Constants.NotFound)
-                    {
-                        // Normal for push while it is off
-                        logger.LogInformation("Owner check: queue {Queue} does not exist", queue);
-                    }
-                    catch (OperationInterruptedException ex) when (connection.IsOpen)
-                    {
-                        logger.LogWarning("Owner check: can't look at queue {Queue} (code {Code})", queue, ex.ShutdownReason?.ReplyCode);
-                        unknown = true;
-                    }
-                }
-                return new BrokerCheck(null, unknown && total == 0 ? null : total);
-            }
-        }
     }
 }

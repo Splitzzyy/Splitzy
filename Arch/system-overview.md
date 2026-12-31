@@ -61,7 +61,7 @@ The order in `Startup.Configure` matters:
 |---|---|---|---|
 | `login` | IP | 5 | login, sign-up, reset, verification, changing the password, deleting the account |
 | `refresh` | IP | 30 | token refresh |
-| `global` | IP | 100 | the other auth endpoints, the minimum Android version |
+| `global` | IP | 100 | the other auth endpoints, the minimum Android version, `/api/health` and `/api/health/queues` |
 | `per-user` | user, else IP | 60 | everything else |
 
 They are counted in the memory of each API pod.
