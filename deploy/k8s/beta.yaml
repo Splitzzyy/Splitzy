@@ -1,0 +1,218 @@
+# The beta environment: branch `beta` at https://splitzy-beta.aarshiv.in, in its own namespace.
+# It shares only the PostgreSQL and RabbitMQ servers and the Cloudflare tunnel with production. The database, queues,
+# logins and keys are its own. Setup: deploy/k8s/beta.md.
+#
+# No secrets here. Created by hand in splitzy-beta: splitzy-appsettings, dockerhub.
+#
+# Don't apply this file as it is: the images are placeholders, see "Apply or update" in beta.md.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: splitzy-beta
+  labels:
+    pod-security.kubernetes.io/enforce: baseline
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: splitzy, namespace: splitzy-beta}
+automountServiceAccountToken: false
+imagePullSecrets: [{name: dockerhub}]
+---
+# ---------- API ----------
+apiVersion: v1
+kind: Service
+metadata:
+  name: splitzy-api
+  namespace: splitzy-beta
+  labels: {app.kubernetes.io/name: splitzy-api}
+spec:
+  selector: {app.kubernetes.io/name: splitzy-api}
+  ports: [{name: http, port: 8080, targetPort: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: splitzy-api
+  namespace: splitzy-beta
+  labels: {app.kubernetes.io/name: splitzy-api, app.kubernetes.io/part-of: splitzy-beta}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app.kubernetes.io/name: splitzy-api}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: splitzy-api, app.kubernetes.io/part-of: splitzy-beta}
+    spec:
+      serviceAccountName: splitzy
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1654         # "app" user of the .NET images
+        runAsGroup: 1654
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: api
+          image: docker.io/rghvgrv/splitzy-api:set-on-apply
+          ports: [{name: http, containerPort: 8080}]
+          # Migrations run before the API starts listening: allow up to 3 minutes
+          startupProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          # Liveness must not depend on Postgres, or a database restart would restart the API too
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests: {cpu: 50m, memory: 192Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - name: appsettings
+              mountPath: /app/appsettings.Production.json
+              subPath: appsettings.Production.json
+              readOnly: true
+      volumes:
+        - name: appsettings
+          secret: {secretName: splitzy-appsettings}
+---
+# ---------- Web UI (nginx) ----------
+apiVersion: v1
+kind: Service
+metadata:
+  name: splitzy-ui
+  namespace: splitzy-beta
+  labels: {app.kubernetes.io/name: splitzy-ui}
+spec:
+  selector: {app.kubernetes.io/name: splitzy-ui}
+  ports: [{name: http, port: 80, targetPort: 80}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: splitzy-ui
+  namespace: splitzy-beta
+  labels: {app.kubernetes.io/name: splitzy-ui, app.kubernetes.io/part-of: splitzy-beta}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: {app.kubernetes.io/name: splitzy-ui}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: splitzy-ui, app.kubernetes.io/part-of: splitzy-beta}
+    spec:
+      serviceAccountName: splitzy
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: nginx
+          image: docker.io/rghvgrv/splitzy-ui:set-on-apply
+          env:
+            # nginx's own resolver ignores DNS search domains: use the full service name
+            - {name: API_UPSTREAM, value: "http://splitzy-api.splitzy-beta.svc.cluster.local:8080"}
+            - {name: SITE_URL, value: "https://splitzy-beta.aarshiv.in"}
+          ports: [{name: http, containerPort: 80}]
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+---
+# ---------- Who may connect ----------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-ingress, namespace: splitzy-beta}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# The tunnel runs in production's namespace and serves both
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: ui-from-tunnel, namespace: splitzy-beta}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: splitzy-ui}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: splitzy}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: cloudflared}}
+      ports: [{protocol: TCP, port: 80}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: api-from-ui, namespace: splitzy-beta}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: splitzy-api}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app.kubernetes.io/name: splitzy-ui}}
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: postgres-from-beta, namespace: database}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: postgres}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: splitzy-beta}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: splitzy-api}}
+      ports: [{protocol: TCP, port: 5432}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: rabbitmq-from-beta, namespace: messaging}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: rabbitmq}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: splitzy-beta}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: splitzy-api}}
+      ports: [{protocol: TCP, port: 5672}]
+---
+# ---------- Deploy runner: production's "splitzy-deploy" rolls out beta too ----------
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: deployer, namespace: splitzy-beta}
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    resourceNames: [splitzy-api, splitzy-ui]
+    verbs: [get, patch]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets]
+    verbs: [list, watch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: splitzy-deployer, namespace: splitzy-beta}
+subjects:
+  - {kind: ServiceAccount, name: splitzy-deployer, namespace: arc-runners}
+roleRef: {kind: Role, name: deployer, apiGroup: rbac.authorization.k8s.io}
