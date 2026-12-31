@@ -196,7 +196,7 @@ It fills the window. Everything without the attribute `icon` comes below the car
 
 ```ts
 splitzService.show('Expense added', 'success');                      // 2.5 seconds, 'error' 5
-splitzService.show('Payment recorded', 'success', undefined, {       // 8 seconds, with Undo and Dismiss
+splitzService.show('You paid Riya ₹300.00', 'success', undefined, {       // 8 seconds, with Undo and Dismiss
   label: 'Undo', run: () => this.undo(settlementId)
 });
 ```

@@ -251,6 +251,9 @@ export class SettleupComponent implements OnInit, OnDestroy {
 
   private record(groupIds: number[], request: Observable<any>): void {
     const user = signedInUser();
+    const { from, to } = this.payment;
+    const amount = money(this.current ? this.typed! : Math.abs(this.net));
+    const paid = `${this.isMe(from) ? 'You' : from.name} paid ${this.isMe(to) ? 'you' : to.name} ${amount}`;
     this.saving = true;
     this.error = '';
     request.subscribe({
@@ -261,7 +264,7 @@ export class SettleupComponent implements OnInit, OnDestroy {
         if (signedInUser() !== user) return;
         const { settlementId: id, settlementIds: ids } = response ?? {}; // neither in an older API, which can't take it back
         const undo = ids ? this.splitzService.onTakeBackSettlements(this.idempotencyKeys.addTo({ settlementIds: ids })) : id ? this.splitzService.onTakeBackSettlement(id) : undefined;
-        this.splitzService.show('Payment recorded', 'success', undefined,
+        this.splitzService.show(paid, 'success', undefined,
           undo && { label: 'Undo', run: () => this.undo(undo, groupIds, user) });
       },
       error: error => {

@@ -21,7 +21,7 @@ test('two people record the same payment at once: one is refused', async ({ pers
     return form;
   }));
 
-  const recorded = [anna, ben].map(({ page }) => page.getByText('Payment recorded'));
+  const recorded = [anna.page.getByText('Ben paid you ₹320.00'), ben.page.getByText('You paid Anna ₹320.00')];
   const refused = forms.map(form => form.getByRole('alert').filter({ hasText: /^The balance has changed\. (Ben owes you|You owe Anna) nothing now\.$/ }));
   const outcome = await Promise.all([0, 1].map(async i => {
     await expect(recorded[i].or(refused[i])).toBeVisible();
@@ -52,7 +52,7 @@ test('part of a debt is paid from Home or the group page and taken back with Und
   await expectAccessible(page);
   await form.getByRole('button', { name: 'Record payment' }).click();
 
-  await page.getByText('Payment recorded').hover(); // it stays while the pointer is on it
+  await page.getByText('You paid Anna ₹400.25').hover(); // it stays while the pointer is on it
   await expect(annasRow).toContainText(`You owe ${rupees(500.25)}`);
   await anna.page.goto('/all-groups');
   await expect(anna.page.getByRole('main').getByRole('link', { name: 'Goa trip' })).toContainText(`You get ${rupees(1400.75)}`); // 1801 - 400.25
@@ -68,7 +68,7 @@ test('part of a debt is paid from Home or the group page and taken back with Und
     const got = await openPayment(anna.page, 'Ben pays you', 'Got paid');
     await got.getByLabel('Amount').fill('300.50');
     await got.getByRole('button', { name: 'Record payment' }).click();
-    await anna.page.getByText('Payment recorded').hover();
+    await anna.page.getByText('Ben paid you ₹300.50').hover();
     await expect(anna.page.getByRole('region', { name: 'Balances' })).toContainText(`Ben pays you${rupees(600)}`);
     await anna.page.getByRole('button', { name: 'Undo' }).click();
     await expect(anna.page.getByText('Payment taken back')).toBeVisible();
@@ -82,7 +82,7 @@ test('part of a debt is paid from Home or the group page and taken back with Und
     await expect(others).toContainText('Ben paid Anna, in Goa trip');
     await expectAccessible(cara.page);
     await others.getByRole('button', { name: 'Record payment' }).click();
-    await expect(cara.page.getByText('Payment recorded')).toBeVisible();
+    await expect(cara.page.getByText('Ben paid Anna ₹900.50')).toBeVisible();
     await expectBalances('Goa trip', [[anna, 900.50], [ben, 0], [cara, -900.50]]);
 
     await openGroup(cara.page, 'Goa trip');
@@ -123,7 +123,7 @@ test('everything with a person is settled across groups with one payment, and ta
   });
 
   await form.getByRole('button', { name: 'Settle everything' }).click();
-  await page.getByText('Payment recorded').hover(); // it stays while the pointer is on it
+  await page.getByText('You paid Anna ₹350.00').hover(); // it stays while the pointer is on it
   await expect(annasRow).toBeHidden();
   await anna.page.goto('/dashboard');
   await expect(anna.page.getByRole('region', { name: 'People' }).getByRole('listitem')).toHaveText([/Cara/]);
@@ -134,4 +134,21 @@ test('everything with a person is settled across groups with one payment, and ta
   await expect(annasRow).toContainText(`You owe ${rupees(350)}`);
   await expectBalances('Flat', flat(-500));
   await expectBalances('Goa', [[anna, -150], [ben, 150]]);
+
+  await test.step('Anna records from Home that Ben paid for everything, and takes it back', async () => {
+    await anna.page.goto('/dashboard');
+    const bensRow = anna.page.getByRole('region', { name: 'People' }).getByRole('listitem').filter({ hasText: 'Ben' });
+    await expect(bensRow).toContainText(/Owes you ₹350\.00\s*across 2 groups/);
+    await expectAccessible(anna.page);
+    await bensRow.getByRole('button', { name: 'Got paid' }).click();
+    const got = anna.page.getByRole('dialog', { name: 'Record payment' });
+    await expect(got.getByRole('region', { name: 'Settle everything with Ben' })).toContainText('Ben paid you, for 2 groups together');
+    await got.getByRole('button', { name: 'Settle everything' }).click();
+    await anna.page.getByText('Ben paid you ₹350.00').hover();
+    await expect(bensRow).toBeHidden();
+    await anna.page.getByRole('button', { name: 'Undo' }).click();
+    await expect(bensRow).toContainText(`Owes you ${rupees(350)}`);
+    await expectBalances('Flat', flat(-500));
+    await expectBalances('Goa', [[anna, -150], [ben, 150]]);
+  });
 });
