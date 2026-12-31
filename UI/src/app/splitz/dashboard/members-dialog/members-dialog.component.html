@@ -2,10 +2,10 @@
   @if (overview.canRename || overview.expenses?.length) {
     <div class="mb-6 flex flex-wrap gap-2.5">
       @if (overview.canRename) {
-        <button type="button" (click)="renaming = true" class="btn btn-outline btn-sm whitespace-nowrap max-lg:flex-auto"><app-icon name="pencil" [size]="18" />Rename group</button>
+        <button type="button" (click)="renaming = true" [disabled]="adding" class="btn btn-outline btn-sm whitespace-nowrap max-lg:flex-auto"><app-icon name="pencil" [size]="18" />Rename group</button>
       }
       @if (overview.expenses?.length) {
-        <button type="button" (click)="exportCsv()" class="btn btn-outline btn-sm whitespace-nowrap max-lg:flex-auto"><app-icon name="download" [size]="18" />Export CSV</button>
+        <button type="button" (click)="exportCsv()" class="btn btn-outline btn-sm whitespace-nowrap max-lg:flex-auto"><app-icon name="download" [size]="18" />Export expenses</button>
       }
     </div>
   }

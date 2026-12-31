@@ -386,6 +386,15 @@ describe('MembersDialogComponent', () => {
       expect(show).toHaveBeenCalledOnceWith('A group can have at most 100 members.', 'error', 5000);
     });
 
+    it('does not offer to rename the group meanwhile', () => {
+      open(overview(CREATOR));
+      type('riya@example.com');
+      find('form').dispatchEvent(new Event('submit'));
+      expect(button('Rename group').disabled).toBeTrue();
+      http.expectOne(ADD).flush({ addedUsers: [], invitedEmails: ['riya@example.com'] });
+      expect(button('Rename group').disabled).toBeFalse();
+    });
+
     it('offline: says so, and can be sent again', () => {
       spyOnProperty(navigator, 'onLine').and.returnValue(false);
       open(overview(MEMBER), link('one', false));
@@ -580,8 +589,8 @@ describe('MembersDialogComponent', () => {
     spyOn(HTMLAnchorElement.prototype, 'click').and.callFake(function (this: HTMLAnchorElement) { file = this.download; });
     const expenses = Array.from({ length: 300 }, (_, i) => ({ createdAt: '2026-12-15T10:00:00', name: `Chai ${i}`, amount: 100, paidBy: 'Ann', youOwe: 0, youLent: 50 }));
     open(overview({ ...MEMBER, expenses }));
-    expect(labels().slice(0, 2)).withContext('above the members, however many there are').toEqual(['Close', 'Export CSV']);
-    click('Export CSV');
+    expect(labels().slice(0, 2)).withContext('above the members, however many there are').toEqual(['Close', 'Export expenses']);
+    click('Export expenses');
     expect(file).toBe('Goa trip_Expenses.csv');
     expect((await blob!.text()).split('\n').length).toBe(301);
     await new Promise(resolve => setTimeout(resolve, 1100));
@@ -590,7 +599,7 @@ describe('MembersDialogComponent', () => {
 
   it('has nothing to export without expenses', () => {
     open(overview(MEMBER));
-    expect(labels()).not.toContain('Export CSV');
+    expect(labels()).not.toContain('Export expenses');
   });
 
   it('fits long names and addresses, in two columns from 1024px', () => {
@@ -606,7 +615,7 @@ describe('MembersDialogComponent', () => {
         .withContext(`cut off at ${width}px`).toEqual([]);
       const [invite, members] = [...dialog.querySelectorAll('h3')].map(h => h.getBoundingClientRect());
       expect(members.left > invite.right).withContext(`${width}px`).toBe(width >= 1024);
-      for (const name of ['Rename group', 'Export CSV']) {
+      for (const name of ['Rename group', 'Export expenses']) {
         const height = [...dialog.querySelectorAll('button')].find(b => squash(b.textContent) === name)!.getBoundingClientRect().height;
         expect(height).withContext(`${name} in one line at ${width}px`).toBe(44);
       }

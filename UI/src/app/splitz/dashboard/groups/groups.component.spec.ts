@@ -387,8 +387,11 @@ describe('GroupsComponent', () => {
 
     it('can be cleared with a button in the box, in every browser', async () => {
       await open(trip());
+      const room = () => getComputedStyle(box()).paddingRight;
       expect(buttons('Clear search')).toEqual([]);
+      expect(room()).withContext('for the hint').toBe('16px');
       search('fuel');
+      expect(room()).withContext('for the button').toBe('48px');
       press('Clear search');
       expect(names().length).toBe(3);
       expect(document.activeElement).toBe(box());
@@ -706,8 +709,6 @@ describe('GroupsComponent', () => {
         expect(title.width).withContext('room for the name').toBeGreaterThanOrEqual(width / 2);
         expect(details.left).toBeGreaterThanOrEqual(title.right);
         expect(Math.min(details.width, details.height)).toBeGreaterThanOrEqual(44);
-        const search = copy.querySelector('input')!;
-        expect(getComputedStyle(search).paddingRight).withContext('room for the hint, the button to clear is not there').toBe('16px');
         const [expenses, balances, spending] = ['expenses', 'balances', 'spending'].map(id => box(`[aria-labelledby=${id}-title]`));
         if (width < 1024) expect([balances.width, spending.width]).toEqual([0, 0]);
         else {

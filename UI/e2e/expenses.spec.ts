@@ -76,9 +76,10 @@ test('expenses split equally, by amount and with several payers', async ({ perso
   await test.step('export: all expenses, also during a search, with the keyboard', async () => {
     await (await section(page, 'Expenses')).getByLabel('Search expenses').fill('dinner');
     const details = await openMembers(page, 'Goa trip');
-    await details.getByRole('button', { name: 'Export CSV' }).focus();
+    await expectAccessible(page);
+    await details.getByRole('button', { name: 'Export expenses' }).focus();
     const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
-    expect(file.suggestedFilename()).toBe('Goa trip_Expenses.csv');
+    expect(file.suggestedFilename()).toMatch(/^Goa[ _]trip_Expenses\.csv$/); // WebKit on Linux replaces the space
     const [head, ...lines] = (await readFile(await file.path(), 'utf8')).split('\n');
     expect(head).toBe('\uFEFFDate,Expense Name,Amount,Paid By,You Owe,You Lent');
     expect(lines.map(line => line.replace(/^\d+\/\d+\/\d{4},/, '')).sort()).toEqual([
