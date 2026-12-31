@@ -7,6 +7,7 @@ import { environment } from '../../../environments/environment';
 import { GoogleScript } from '../signed-out/google-sign-in.component';
 import { savePendingInvite } from '../utils/pending-invite.util';
 import { LoginPageComponent } from './login-page.component';
+import { renderAtWidth } from '../../testing/render-at-width';
 
 const LOGIN = `${environment.apiBaseUrl}${environment.endpoints.LOGIN}`;
 const INVITE = 'abcdefghijklmnopqrs_-1';
@@ -131,6 +132,42 @@ describe('LoginPageComponent', () => {
     for (const path of ['/register', '/forgot-password']) {
       page.querySelector<HTMLAnchorElement>(`a[href="${path}"]`)!.click();
       expect(navigate.calls.mostRecent().args[0].toString()).toBe(path);
+    }
+  });
+
+  it('has the form on the left of the example from 1024px, and only the form below; screen readers get no example', () => {
+    expect(page.querySelector('app-receipt')!.getAttribute('aria-hidden')).toBe('true');
+    for (const width of [320, 1023, 1024, 1920]) {
+      const copy = renderAtWidth(page, width);
+      const [form, example] = ['main', 'aside'].map(name => copy.querySelector(name)!.getBoundingClientRect());
+      expect(example.width > 0).withContext(`${width}px`).toBe(width >= 1024);
+      if (example.width) expect(form.right).withContext(`${width}px`).toBeLessThanOrEqual(example.left);
+      expect(copy.documentElement.scrollWidth).withContext(`${width}px`).toBeLessThanOrEqual(width);
+      copy.defaultView!.frameElement!.remove();
+    }
+  });
+
+  it('shows another example on every page and every few seconds, not while the pointer is on it, and none for later once closed', () => {
+    const title = () => page.querySelector('app-receipt h3')!.textContent;
+    fixture.destroy();
+    jasmine.clock().install();
+    try {
+      const open = () => { fixture = TestBed.createComponent(LoginPageComponent); page = fixture.nativeElement; fixture.detectChanges(); };
+      const wait = () => { jasmine.clock().tick(6000); fixture.detectChanges(); return title(); };
+      open();
+      const first = title();
+      const aside = page.querySelector('aside')!;
+      aside.dispatchEvent(new Event('mouseenter'));
+      expect(wait()).toBe(first);
+      aside.dispatchEvent(new Event('mouseleave'));
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const second = wait();
+      expect(second === first).toBe(still);
+      fixture.destroy();
+      open();
+      expect([first, second]).not.toContain(title());
+    } finally {
+      jasmine.clock().uninstall();
     }
   });
 });

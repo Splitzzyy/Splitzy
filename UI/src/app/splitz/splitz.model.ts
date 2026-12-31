@@ -271,3 +271,9 @@ export enum ExpenseCategory {
     Personal = 10,
     Other = 11,
 }
+
+/** Someone the signed-in person shares a group with */
+export interface KnownPerson {
+    name: string;
+    email: string;
+}

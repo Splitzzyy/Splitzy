@@ -113,6 +113,8 @@ describe('HomePageComponent', () => {
         const box = part.getBoundingClientRect();
         if (box.width) expect(box.left >= left && box.right <= right).withContext(`${width}px: ${part.textContent}`).toBeTrue();
       }
+      const amount = picture.querySelector('app-receipt header p, app-receipt p')!;
+      expect(amount.scrollWidth).withContext(`${width}px: ${amount.textContent}`).toBeLessThanOrEqual(amount.clientWidth);
       copy.defaultView!.frameElement!.remove();
     }
   });

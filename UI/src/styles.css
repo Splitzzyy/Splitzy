@@ -20,7 +20,6 @@
   --mute: #4B564D;
   --line: #DDE4DD;
   --edge: #C0C9C0;
-  --field-edge: #707970;
   --brand: #006B58;
   --on-brand: #FFFFFF;
   --tint: #D0E8D7;
@@ -67,7 +66,6 @@
   --mute: #C0C9C0;
   --line: #323832;
   --edge: #4C564D;
-  --field-edge: #899389;
   --brand: #88D7AA;
   --on-brand: #003922;
   --tint: #354B3E;
@@ -103,7 +101,6 @@
   --color-mute: var(--mute);
   --color-line: var(--line);
   --color-edge: var(--edge);
-  --color-field-edge: var(--field-edge);
   --color-brand: var(--brand);
   --color-on-brand: var(--on-brand);
   --color-tint: var(--tint);
@@ -170,6 +167,57 @@
   .btn:disabled { color: var(--mute); filter: none; cursor: not-allowed; }
   .btn:disabled:not(.btn-text) { background: var(--track); border-color: transparent; }
   .btn[aria-busy="true"] { cursor: progress; }
+
+  /* The amount of a form: ₹ and the field in the middle, as wide as what is typed, and smaller when it gets long. In a @container.
+     --length is the number of characters */
+  .big-amount {
+    --shown: max(4, var(--length, 4));
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
+    width: fit-content;
+    max-width: 100%;
+    margin-inline: auto;
+    border-bottom: 2px solid var(--edge);
+    font-size: min(64px, 140cqw / (var(--shown) + 1));
+    line-height: 1.25;
+    font-weight: 700;
+    letter-spacing: -.03em;
+    font-variant-numeric: tabular-nums;
+  }
+  .big-amount:focus-within { border-color: var(--brand); }
+  .big-amount input { width: calc(var(--shown) * 1ch); min-width: 0; outline: none; }
+  .big-amount input::placeholder { color: var(--mute); }
+  /* A list to choose from: of a select, and suggestions */
+  .menu { padding: 8px; border: 1px solid var(--line); border-radius: 22px; background: var(--card); color: var(--ink); box-shadow: 0 8px 28px rgba(8,24,18,.16); }
+
+  @supports (field-sizing: content) { .big-amount input { width: auto; field-sizing: content; } } /* exactly in the middle */
+
+  /* The list of a select, in our look. Browsers without it show their own list. */
+  @supports (appearance: base-select) {
+    select, ::picker(select) { appearance: base-select; }
+    /* As high as one line, so that a long text ends before the arrow; Chrome can't end it with "…". The next lines are out of sight. */
+    select { position: relative; display: block; height: 44px; padding-block: 0; padding-right: 34px; border: 0; overflow: hidden; line-height: 44px; white-space: normal; word-break: break-all; }
+    select::picker-icon { content: ""; position: absolute; inset: 0 16px 4px auto; width: 8px; height: 8px; margin-block: auto; border: solid; border-width: 0 2px 2px 0; rotate: 45deg; }
+    ::picker(select) {
+      min-width: max(anchor-size(width), 230px);
+      max-width: min(340px, calc(100vw - 24px));
+      margin-block: 6px;
+      padding: 8px;
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      background: var(--card);
+      color: var(--ink);
+      box-shadow: 0 8px 28px rgba(8,24,18,.16);
+      font-weight: 500;
+    }
+    option { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 14px; border-radius: 14px; line-height: 1.5; white-space: normal; word-break: normal; overflow-wrap: anywhere; }
+    option:is(:hover, :focus-visible) { background: var(--track); outline: none; }
+    option:focus-visible { box-shadow: inset 0 0 0 2px var(--brand); }
+    option:checked { background: var(--tint); color: var(--on-tint); font-weight: 700; }
+    option:disabled { background: none; color: var(--mute); opacity: .5; }
+    option::checkmark { order: 1; margin-left: auto; content: "✓"; }
+  }
 }
 
 * {

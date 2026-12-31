@@ -58,7 +58,7 @@ describe('SpendingComponent', () => {
   });
 
   it('has the colors of the group, like the header of its page', () => {
-    for (const [name, note, bar] of [['Flat 302', 'housing', 'housing'], ['Goa trip', 'travel', 'travel'], ['Friends', 'on-tint', 'brand']]) {
+    for (const [name, note, bar] of [['Flat 302', 'housing', 'housing'], ['Goa trip', 'travel', 'travel']]) {
       render(YEAR, name);
       expect(page.querySelector('div > p + p span')!.className).withContext(name).toContain(`text-${note}`);
       expect(bars()[11].querySelectorAll('span')[1].className).withContext(name).toContain(`text-${bar}`);

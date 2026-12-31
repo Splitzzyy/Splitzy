@@ -8,13 +8,13 @@
   <form [formGroup]="loginForm" (ngSubmit)="onSubmit()" class="flex flex-col gap-5">
     <app-form-field [control]="loginForm.controls.email" name="email" label="Email" type="email" autocomplete="email" />
     <app-form-field [control]="loginForm.controls.password" name="password" label="Password" type="password" autocomplete="current-password">
-      <a routerLink="/forgot-password" class="-my-3 inline-flex min-h-11 items-center font-semibold text-brand underline">Forgot it?</a>
+      <a routerLink="/forgot-password" class="-my-3 inline-flex min-h-11 items-center font-semibold text-brand hover:underline">Forgot it?</a>
     </app-form-field>
     <button type="submit" class="btn btn-main" [attr.aria-busy]="isLoading">{{ isLoading ? 'Logging in' : 'Log in' }}</button>
   </form>
+  <p class="text-center text-mute">New here?
+    <a routerLink="/register" class="inline-block py-3 font-semibold text-brand underline">Create an account</a></p>
   <!-- In a new tab, so that what was typed stays -->
   <p class="text-center text-sm text-pretty text-mute">Continuing with Google creates an account if you have none. By creating one you agree to our <a routerLink="/terms" target="_blank" class="font-semibold text-brand underline">terms</a>.
     Our <a routerLink="/privacy" target="_blank" class="font-semibold text-brand underline">privacy page</a> says what we store.</p>
-  <p class="text-center text-mute">New here?
-    <a routerLink="/register" class="inline-block py-3 font-semibold text-brand underline">Create an account</a></p>
 </app-signed-out-page>

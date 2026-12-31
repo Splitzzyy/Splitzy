@@ -10,15 +10,15 @@ Use the names as Tailwind classes: `bg-card`, `text-owe`, `border-line`. In comp
 
 | Name | For |
 |---|---|
-| `bg` `card` `soft` | page, cards, inputs and row hover |
+| `bg` `card` `soft` | page, cards, row hover |
 | `ink` `mute` | text, secondary text |
-| `line` `edge` `field-edge` | dividers and card borders, outline buttons, input borders |
+| `line` `edge` | dividers and card borders, outline buttons |
 | `brand` `on-brand` | main button and links, text on it |
 | `tint` `on-tint` | active item, soft button |
 | `hero` `on-hero` `on-hero-2` | the first card on Home |
 | `get` `get-bg` / `owe` `owe-bg` | money you get / money you owe |
 | `err` `on-err` `err-bg` | errors, delete |
-| `track` `segment` `scrim` | bar background, selected option, behind dialogs |
+| `track` `segment` `scrim` | inputs, grey buttons (`btn bg-track text-ink`) and bar background, selected option, behind dialogs |
 | `food` `travel` `transport` `utilities` `housing`, each also with `-bg` | category colors, e.g. for a chart; `app-tile` uses them |
 
 Corners: `rounded-card` (26px), `rounded-field` (14px), `rounded-dialog` (32px), first card on Home `rounded-[26px_26px_64px_26px]`. People and icons are round.
@@ -27,7 +27,7 @@ Corners: `rounded-card` (26px), `rounded-field` (14px), `rounded-dialog` (32px),
 <section class="rounded-card border border-line bg-card p-5 text-[15px] text-ink">
   <h2 class="text-lg font-bold tracking-[-.03em]">People</h2>
   <label for="name" class="font-medium">Name</label>
-  <input id="name" class="h-[50px] w-full rounded-field border border-field-edge bg-soft px-4 aria-[invalid=true]:border-2 aria-[invalid=true]:border-err">
+  <input id="name" class="h-[50px] w-full rounded-field bg-track px-4 aria-[invalid=true]:border-2 aria-[invalid=true]:border-err">
 </section>
 ```
 
@@ -57,7 +57,7 @@ The font is Inter in the weights 400 to 800 (`font-normal` to `font-extrabold`),
 
 Always hidden from screen readers, so a button with only an icon needs an `aria-label`. Names, checked by the compiler:
 
-chevron-left, chevron-right, x, plus, house, activity, arrow-up, arrow-down, arrow-right, arrow-left-right, wallet, user-round, users, user-plus, search, search-x, utensils, luggage, car, zap, shopping-bag, receipt-text, cloud-off, link, unlink, refresh-cw, download, bell, check, circle-check, info, trash-2, pencil, log-out, copy, share-2, hand-coins, key-round, heart.
+chevron-left, chevron-right, x, plus, house, activity, arrow-up, arrow-down, arrow-right, arrow-left-right, calendar, wallet, user-round, users, user-plus, search, search-x, utensils, luggage, car, zap, shopping-bag, receipt-text, cloud-off, link, unlink, refresh-cw, download, bell, check, circle-check, info, trash-2, pencil, log-out, copy, share-2, hand-coins, key-round, heart.
 
 Another one: add its Lucide path to `src/app/shared/icons.ts`. All icons are in the first download, because the landing page is.
 
@@ -81,7 +81,7 @@ Another one: add its Lucide path to `src/app/shared/icons.ts`. All icons are in 
 | Uncategorized, Entertainment, Healthcare, Education, Personal, Other, missing or unknown | receipt-text | `tint` |
 | `'payment'` | arrow-left-right | `get` |
 
-Groups have no type, so their icon and colors come from the name, everywhere the same:
+Groups have no type, so their icon and colors come from the name, everywhere the same. A name without a known word gets the common icon and one of six colors:
 
 ```html
 <app-tile [look]="look(group.groupName)" />      <!-- readonly look = groupLook; from shared/group-look.ts -->
@@ -130,6 +130,10 @@ A card of at most `maxWidth` from 1024px, full screen below. It is open as long 
 ```
 
 - **Body and footer:** everything goes into the scrolling body, except the element with the attribute `footer`, which stays at the bottom. No such element, no footer. The footer is outside the `<form>`, so its button needs `form="id of the form"`; then Enter works too.
+- **Before the title:** an element with the attribute `lead`, such as an icon. Example: `members-dialog`.
+- **A large amount:** `big-amount` from `styles.css` keeps ₹ and the field in the middle and makes long amounts smaller. Examples: `settleup`, `expense-modal`.
+- **A choice from a list:** a plain `<select>`. `styles.css` gives its list our look; an option may start with an `<app-icon>`. Browsers that can't do that show their own list, without the icons.
+- **A date:** `<app-date-picker [max]="latestDate" [(value)]="date" />`, with days like "2026-12-12" from 2000 on. Example: `expense-modal`.
 - **Closing:** Escape, Back on Android, a click next to the card, the close button and `close()` send `(closed)` once. After saving, just set your flag to false; that doesn't send `(closed)`.
 - **`busy`:** while true none of these closes it. The button that was disabled gets the focus back when `busy` ends.
 - **`steady`:** while true, content that loads scrolls instead of making the card taller, so the buttons don't move away from under a click. Example: `expense-details`, while it asks about deleting.

@@ -9,12 +9,14 @@ const WORDS: [RegExp, ExpenseCategory][] = [
   [/lunch|dinner|food|\bmess\b|breakfast/i, ExpenseCategory.Food],
   [/\b(car|cab|ride|fuel)\b/i, ExpenseCategory.Transportation]
 ];
-const OTHER: Look = { icon: 'users', colors: 'bg-tint text-on-tint' };
+const COLORS = [ExpenseCategory.Food, ExpenseCategory.Travel, ExpenseCategory.Transportation, ExpenseCategory.Utilities, ExpenseCategory.Housing, ExpenseCategory.Shopping]
+  .map(category => LOOKS[category].colors);
 
-/** Icon and colors of a group. Groups have no type, so its name decides: <app-tile [look]="..." /> */
+/** Icon and colors of a group. Groups have no type, so its name decides, for a name without such a word by its letters: <app-tile [look]="..." /> */
 export function groupLook(name: string): Look {
   const category = WORDS.find(([words]) => words.test(name))?.[1];
-  return category ? LOOKS[category] : OTHER;
+  return category ? LOOKS[category]
+    : { icon: 'users', colors: COLORS[[...name].reduce((sum, letter) => sum + letter.codePointAt(0)!, 0) % COLORS.length] };
 }
 
 const money = new MoneyPipe();

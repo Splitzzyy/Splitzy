@@ -41,7 +41,9 @@ describe('AllGroupsComponent', () => {
   const button = (label: string) => all('button').find(b => text(b) === label)!;
   const click = (label: string) => { button(label).click(); fixture.detectChanges(); };
   const count = () => text(all('[role=status]')[0]);
+  const toggleSearch = () => { all('[aria-label="Find a group"]')[0].click(); fixture.detectChanges(); };
   const search = (value: string) => {
+    if (!all('input[type=search]').length) toggleSearch();
     const field = all('input[type=search]')[0] as HTMLInputElement;
     field.value = value;
     field.dispatchEvent(new Event('input'));
@@ -50,9 +52,9 @@ describe('AllGroupsComponent', () => {
 
   it('shows each group as one link, with members and balance in words', () => {
     answer(GOA, FLAT, LUNCH);
-    expect(cards()).toEqual(['Goa trip 4 members You get ₹5,950.00', 'Flat 302 1 member You owe ₹2,180.50', 'Office lunches 3 members Settled']);
+    expect(cards()).toEqual(['Goa trip 4 members You get ₹5,950.00', 'Flat 302 1 member You owe ₹2,180.50', 'Office lunches 3 members Settled ₹0.00']);
     expect(all('a').map(a => a.getAttribute('href'))).toEqual(['/group/7/1', '/group/7/2', '/group/7/3']);
-    expect(['.text-get', '.text-owe'].map(color => all(color).map(text))).toEqual([['You get ₹5,950.00'], ['You owe ₹2,180.50']]);
+    expect(all('a').map(a => /text-\w+/.exec(a.className)![0])).withContext('in the color of the group').toEqual(['text-travel', 'text-housing', 'text-food']);
   });
 
   it('leaves the members out with an API that does not send them', () => {
@@ -95,6 +97,18 @@ describe('AllGroupsComponent', () => {
       expect(document.activeElement).toBe(field);
     });
 
+    it('opens the field with the focus in it, and closing it ends the search', () => {
+      expect(all('input').length).toBe(0);
+      toggleSearch();
+      expect(document.activeElement).toBe(all('input[type=search]')[0]);
+      search('goa');
+      expect(names().length).toBe(2);
+      expect(all('[aria-label="Find a group"]')[0].getAttribute('aria-expanded')).toBe('true');
+      toggleSearch();
+      expect(all('input').length).toBe(0);
+      expect(names().length).toBe(4);
+    });
+
     it('keep the cards, so that typing stays fast with many groups', () => {
       const before = all('li');
       search('goa');
@@ -115,6 +129,14 @@ describe('AllGroupsComponent', () => {
     });
   });
 
+  it('keeps the focus after Clear search when only the filter was used', () => {
+    answer(LUNCH);
+    click('To settle');
+    click('Clear search');
+    expect(names()).toEqual(['Office lunches']);
+    expect(document.activeElement).toBe(all('[aria-label="Find a group"]')[0]);
+  });
+
   it('shows only how to start when there is no group', () => {
     answer();
     expect(text(fixture.nativeElement)).toContain('Start with a group');
@@ -122,6 +144,7 @@ describe('AllGroupsComponent', () => {
     expect(all('input').length).toBe(0);
     click('Create a group');
     expect(all('app-group-modal').length).toBe(1);
+    http.expectOne(`${environment.apiBaseUrl}/api/User/GetAllUsers`).flush([]);
   });
 
   it('shows grey blocks while loading, and can try again when that fails', () => {
@@ -140,13 +163,14 @@ describe('AllGroupsComponent', () => {
   it('creates a group once, also when the answer is lost and it is saved again', () => {
     answer(GOA);
     click('New group');
+    http.expectOne(`${environment.apiBaseUrl}/api/User/GetAllUsers`).flush([]);
     const name = all('#group-name')[0] as HTMLInputElement;
     const type = (value: string) => { name.value = value; name.dispatchEvent(new Event('input')); };
     type('Trip');
     expectSavedOnce(fixture, http, 'app-group-modal', `${environment.apiBaseUrl}${environment.endpoints.CREATE_GROUP}`, 'Create group', () => type('Trip 2'));
   });
 
-  for (const width of [360, 1024, 1920]) {
+  for (const width of [320, 360, 1024, 1920]) {
     it(`fits at ${width} px with a long name and a big amount`, () => {
       answer({ groupId: 9, groupName: 'Ladakh'.repeat(17).slice(0, 100), netBalance: -99999999.99, membersCount: 1000 }, GOA, FLAT, LUNCH);
       const doc = renderAtWidth(fixture.nativeElement, width);

@@ -6,7 +6,7 @@ import { HistoryRow, historyRow } from './expense-history';
 
 let count = 0;
 
-/** What happened to an expense, newest first. Open until the person closes it, and loads by itself. */
+/** What happened to an expense, newest first. Closed until the person opens it, and loads only then. */
 @Component({
   selector: 'app-expense-history',
   imports: [IconComponent],
@@ -31,7 +31,7 @@ let count = 0;
       </ol>
       }
       @if (failed()) { <p role="status" class="py-3">Couldn't load the history</p> }
-      @if (loading() && !rows()) { <p class="py-3 text-mute">Loading history</p> } <!-- not announced: nobody asked for it -->
+      @if (loading() && !rows()) { <p class="py-3 text-mute">Loading history</p> }
       @if (failed() || more()) {
       <button type="button" class="btn btn-outline btn-sm mt-3" [attr.aria-busy]="loading()" (click)="load(last)">{{ failed() ? 'Try again' : 'Show earlier' }}</button>
       }
@@ -49,7 +49,7 @@ export class ExpenseHistoryComponent implements OnChanges {
   private readonly element: ElementRef<HTMLElement> = inject(ElementRef);
 
   readonly listId = `expense-history-${++count}`;
-  readonly open = signal(true);
+  readonly open = signal(false);
   readonly rows = signal<HistoryRow[] | null>(null);
   readonly more = signal(false);
   readonly loading = signal(false);
@@ -70,7 +70,7 @@ export class ExpenseHistoryComponent implements OnChanges {
     if (this.expense.expenseId !== this.shownId) {
       this.shownId = this.expense.expenseId;
       this.rows.set(null);
-      this.open.set(true);
+      this.open.set(false);
     }
     if (this.open()) return this.load();
     this.rows.set(null); // loads when it is opened

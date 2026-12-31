@@ -116,6 +116,7 @@ describe('ExpenseDetailsComponent', () => {
     await answer();
     expect(text()).toContain('Your share₹965.00');
     expect(button('Edit expense')).toBeDefined();
+    button('History').click();
     http.expectOne(`${EXPENSE}/23/history`).error(new ProgressEvent('error'));
     fixture.detectChanges();
     expect(text()).toContain("Couldn't load the history");
@@ -126,6 +127,7 @@ describe('ExpenseDetailsComponent', () => {
   it('shows its history, also after a change', async () => {
     await answer();
     const added = { id: 1, type: 'added', user: { userId: 8, userName: 'Kabir' }, createdAt: null, name: 'Dinner', amount: 5, details: null, changes: null };
+    button('History').click();
     http.expectOne(`${EXPENSE}/23/history`).flush({ events: [added], more: false });
     fixture.detectChanges();
     expect(text(page.querySelector('app-expense-history'))).toContain('Kabir added this');
@@ -381,6 +383,8 @@ describe('ExpenseDetailsComponent', () => {
       expect(text()).toContain('Deleted by Kabir, Today');
       expect(text()).not.toContain('Your share');
       expect(list('Paid by')).toEqual(['Meera ₹3,860.00']);
+      button('History').click();
+      await refresh();
       expect(text()).toContain('Loading history');
       expect([button('Edit expense'), button('Delete')]).toEqual([undefined!, undefined!]);
       expect(button('Restore expense')).toBeDefined();

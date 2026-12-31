@@ -18,6 +18,17 @@ export async function createGroup(page: Page, name: string, emails: string[]): P
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
 }
 
+/** Through the calendar of the expense form, e.g. '2024-02-29' */
+export async function pickDate(form: Locator, date: string): Promise<void> {
+  const [year, month, day] = date.split('-').map(Number);
+  await form.getByRole('button', { name: /^Date, / }).click();
+  const calendar = form.getByRole('dialog', { name: 'Choose the date' });
+  await calendar.getByLabel('Year', { exact: true }).selectOption(String(year));
+  await calendar.getByLabel('Month', { exact: true }).selectOption(String(month - 1));
+  await calendar.getByRole('grid').getByText(String(day), { exact: true }).click();
+  await expect(calendar).toBeHidden();
+}
+
 export async function openGroup(page: Page, name: string): Promise<void> {
   await page.goto('/all-groups');
   await page.getByRole('main').getByRole('link', { name }).click();
@@ -63,8 +74,8 @@ export async function expectBalances(group: string, expected: [Person, number][]
     await page.goto('/all-groups');
     const card = page.getByRole('main').getByRole('link', { name: group });
     await expect(card).toContainText(`${expected.length} members`);
-    await expect(card).toContainText(balance > 0 ? `You get ${rupees(balance)}` : balance < 0 ? `You owe ${rupees(-balance)}` : 'Settled');
-    const [, word, amount] = /You (get|owe) ₹([\d,.]+)/.exec(await card.innerText()) ?? [];
+    await expect(card).toContainText(balance > 0 ? `You get ${rupees(balance)}` : balance < 0 ? `You owe ${rupees(-balance)}` : 'Settled', { useInnerText: true });
+    const [, word, amount] = /You (get|owe)\s+₹([\d,.]+)/.exec(await card.innerText()) ?? [];
     return word ? Math.round(Number(amount.replaceAll(',', '')) * 100) * (word === 'get' ? 1 : -1) : 0;
   }));
   expect(shown.reduce((sum, paise) => sum + paise, 0)).toBe(0);
