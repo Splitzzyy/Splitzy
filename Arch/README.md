@@ -20,6 +20,10 @@ New here? Read the [system overview](system-overview.md) and the [tech choices](
 | [Recent activity](recent-activity.md) (#203, #281, #288) | the activity feed: its rows, ids and paging |
 | [Outage alerts](outage-alerts.md) (OPS-4, OPS-5) | the watchdog that emails users, and the owner alerts |
 
+## Planned
+
+- [Paying by UPI](upi-payments.md): not built. How it would work, cost, personal data, security and what to test first.
+
 ## Past work
 
 - [Balance repair](balance-repair.md) (#200): why some groups' balances didn't net to zero, and the idempotent repair at startup.
