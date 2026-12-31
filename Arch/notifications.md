@@ -12,7 +12,7 @@ Code: `Services/RabbitMQProducer.cs`, `Services/BackgroundServices/`, `Services/
 | Added to a group by email | the added person; an invitation if they have no account | the added person, with an account |
 | Reminder | the person who owes | the person who owes |
 | Expense added, edited, deleted, restored | | everyone on it, before or after the change |
-| Payment recorded | | payer and receiver |
+| Payment recorded | | payer and receiver; one push with the net when it settles all groups with a person |
 
 Nobody gets a push about what they did themselves. Joining by link, leaving, renaming and taking back a payment send nothing.
 

@@ -1,5 +1,6 @@
 ﻿using splitzy_dotnet.DTO;
 using splitzy_dotnet.Extensions;
+using splitzy_dotnet.Models;
 
 public static class ExpenseSimplifier
 {
@@ -51,5 +52,31 @@ public static class ExpenseSimplifier
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// What each person owes the user (positive) or is owed by the user (negative) in each group, after
+    /// simplifying the group's debts. The sum per person is their net across all groups.
+    /// Needs the balances of every member of these groups.
+    /// </summary>
+    public static List<(int PersonId, int GroupId, decimal Amount)> DebtsWithEachPerson(int userId, IEnumerable<GroupBalance> balances)
+    {
+        var debts = new List<(int, int, decimal)>();
+
+        foreach (var group in balances.GroupBy(b => b.GroupId).OrderBy(g => g.Key))
+        {
+            // Sorted like the group page, so equal amounts are paired the same way
+            var netMap = new SortedDictionary<int, decimal>(group.ToDictionary(b => b.UserId, b => b.NetBalance));
+
+            foreach (var s in Simplify(netMap))
+            {
+                if (s.FromUser == userId)
+                    debts.Add((s.ToUser, group.Key, -s.Amount));
+                else if (s.ToUser == userId)
+                    debts.Add((s.FromUser, group.Key, s.Amount));
+            }
+        }
+
+        return debts;
     }
 }

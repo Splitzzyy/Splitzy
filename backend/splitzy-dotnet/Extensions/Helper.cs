@@ -134,8 +134,11 @@ namespace splitzy_dotnet.Extensions
         }
 
         /// <summary>The same lock on several groups, taken in the order of their ids.</summary>
-        public static Task LockGroupsAsync(this SplitzyContext db, List<int> groupIds) =>
-            db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM groups WHERE group_id = ANY({groupIds}) ORDER BY group_id FOR NO KEY UPDATE");
+        public static async Task LockGroupsAsync(this SplitzyContext db, List<int> groupIds)
+        {
+            if (db.Database.IsRelational())
+                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM groups WHERE group_id = ANY({groupIds}) ORDER BY group_id FOR NO KEY UPDATE");
+        }
 
         public static async Task LockUserAsync(this SplitzyContext db, int userId)
         {

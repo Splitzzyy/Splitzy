@@ -30,7 +30,7 @@ Not there yet: currency conversion (rupees only), splitting a receipt item by it
 - **🧮 In the Android app**: A calculator in the expense form, and splits by percentage
 - **📊 Smart Calculations**: Automatic calculation of who owes whom and how much, exact to the paisa
 - **🕘 History and Restore**: See who changed what in an expense, and bring back a deleted one
-- **💳 Settlement Tracking**: Record payments, in full or in part, and undo a mistake
+- **💳 Settlement Tracking**: Record payments, in full or in part, settle everything with a person across groups at once, and undo a mistake
 - **📈 Spending Overview**: What a group spends per month and category, and your share of it
 - **📱 Responsive Design**: Made for desktop and phone browsers, in light and dark
 - **🔐 Secure Authentication**: Email and password or Google sign-in. Change your password or delete your account at any time
