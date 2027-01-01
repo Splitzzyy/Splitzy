@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using splitzy_dotnet.Extensions;
 using splitzy_dotnet.Models;
 using System.Globalization;
 
@@ -32,8 +33,8 @@ namespace splitzy_dotnet.Services.Push
             var names = await db.Users
                 .Where(u => userIds.Contains(u.UserId))
                 .ToDictionaryAsync(u => u.UserId, u => u.Name, cancellationToken);
-            var groupName = pushEvent.GroupId is int groupId
-                ? await db.Groups.Where(g => g.GroupId == groupId).Select(g => g.Name).FirstOrDefaultAsync(cancellationToken)
+            var eventGroup = pushEvent.GroupId is int groupId
+                ? await db.Groups.Where(g => g.GroupId == groupId).Select(g => new { g.Name, g.Currency }).FirstOrDefaultAsync(cancellationToken)
                 : null;
 
             var retry = new List<int>();
@@ -41,7 +42,7 @@ namespace splitzy_dotnet.Services.Push
 
             foreach (var device in devices)
             {
-                var (title, body) = Text(pushEvent, device.UserId, names, groupName);
+                var (title, body) = Text(pushEvent, device.UserId, names, eventGroup?.Name, eventGroup?.Currency ?? pushEvent.Currency);
                 var data = new Dictionary<string, string>
                 {
                     ["eventId"] = pushEvent.EventId,
@@ -137,14 +138,14 @@ namespace splitzy_dotnet.Services.Push
 
         /// <summary>Title and body as the recipient sees them; the recipient is "you".</summary>
         public static (string Title, string Body) Text(
-            PushEvent pushEvent, int recipientId, IReadOnlyDictionary<int, string> names, string? groupName)
+            PushEvent pushEvent, int recipientId, IReadOnlyDictionary<int, string> names, string? groupName, string? currency = null)
         {
             string Name(int? userId) => userId == recipientId
                 ? "you"
                 : userId is int id && names.TryGetValue(id, out var name) ? name : "Someone";
 
             var amount = pushEvent.Amount is decimal value
-                ? "₹" + value.ToString("N2", CultureInfo.InvariantCulture)
+                ? Currency.Symbol(currency) + value.ToString("N2", CultureInfo.InvariantCulture)
                 : string.Empty;
             var actor = Name(pushEvent.ActorUserId);
             var group = groupName ?? "Splitzy";

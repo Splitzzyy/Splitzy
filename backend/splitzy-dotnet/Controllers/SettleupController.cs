@@ -114,8 +114,8 @@ namespace splitzy_dotnet.Controllers
         }
 
         /// <summary>
-        /// Settles everything between the caller and one person with one payment: records the full debt of every group they
-        /// share, each in its own direction, or nothing at all.
+        /// Settles everything between the caller and one person in one currency with one payment: records the full debt of every group in it
+        /// that they share, each in its own direction, or nothing at all.
         /// </summary>
         /// <returns>409 with the code BALANCE_CHANGED when the amount or its direction isn't the current net any more. It has
         /// the net and the debts per group as they are now, below 0 where the caller owes.</returns>
@@ -131,18 +131,22 @@ namespace splitzy_dotnet.Controllers
             if (dto.PaidByUserId == dto.PaidToUserId)
                 return BadRequest("Cannot settle with yourself");
 
+            var currency = dto.Currency ?? Currency.Default;
+            if (!Currency.IsKnown(currency))
+                return BadRequest("Unknown currency");
+
             var callerId = HttpContext.GetCurrentUserId();
             if (callerId != dto.PaidByUserId && callerId != dto.PaidToUserId)
                 return Forbid();
             var personId = callerId == dto.PaidByUserId ? dto.PaidToUserId : dto.PaidByUserId;
 
-            var shared = _context.Groups.Where(g =>
+            var shared = _context.Groups.Where(g => g.Currency == currency &&
                 g.GroupMembers.Any(gm => gm.UserId == callerId) && g.GroupMembers.Any(gm => gm.UserId == personId));
 
             // A group they come to share after this isn't part of the payment: the person hadn't seen it
             var locked = await shared.Select(g => g.GroupId).ToListAsync();
             if (locked.Count == 0)
-                return BalanceChanged(0, []);
+                return BalanceChanged(currency, 0, []);
 
             using var tx = await _context.Database.BeginTransactionAsync();
             await _context.LockGroupsAsync(locked);
@@ -158,7 +162,7 @@ namespace splitzy_dotnet.Controllers
             var debts = ExpenseSimplifier.DebtsWithEachPerson(callerId, balances.Values).Where(d => d.PersonId == personId).ToList();
             var net = debts.Sum(d => d.Amount);
             if (net != (callerId == dto.PaidByUserId ? -amount : amount))
-                return BalanceChanged(net, [.. debts.Select(d => new GroupAmount { GroupId = d.GroupId, GroupName = groupNames[d.GroupId], Amount = d.Amount })]);
+                return BalanceChanged(currency, net, [.. debts.Select(d => new GroupAmount { GroupId = d.GroupId, GroupName = groupNames[d.GroupId], Amount = d.Amount })]);
 
             var settlements = debts.Select(d =>
             {
@@ -176,6 +180,7 @@ namespace splitzy_dotnet.Controllers
                 ActorUserId = callerId,
                 RecipientUserIds = [personId],
                 Amount = amount,
+                Currency = currency,
                 PaidByUserId = dto.PaidByUserId,
                 PaidToUserId = dto.PaidToUserId
             });
@@ -185,15 +190,17 @@ namespace splitzy_dotnet.Controllers
                 success = true,
                 message = "Settlement successful",
                 amount,
+                currency,
                 settlementIds = settlements.Select(s => s.Id).ToList()
             });
         }
 
-        private ConflictObjectResult BalanceChanged(decimal balance, List<GroupAmount> groups) => Conflict(new
+        private ConflictObjectResult BalanceChanged(string currency, decimal balance, List<GroupAmount> groups) => Conflict(new
         {
             success = false,
             code = "BALANCE_CHANGED",
             message = "The balance has changed. Nothing was recorded.",
+            currency,
             balance,
             groups
         });

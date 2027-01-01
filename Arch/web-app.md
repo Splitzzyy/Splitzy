@@ -60,6 +60,7 @@ flowchart LR
 
 - **`SplitzService`** makes the API calls. Each one that changes balances, groups or members announces it on `changed$`.
 - **`DashboardStore`** keeps the dashboard's answer for the frame and all pages, and loads it again on `changed$`. The numbers come from the server: the app never adjusts a balance itself.
+- It also knows which currency Home shows: the one picked last in that browser, otherwise one the person owes in. A person's card says what else is open with them in another currency. People with one currency see no choice.
 - During a reload the last numbers stay on the screen. When someone signs in or out, everything is dropped.
 
 ## Saving once
@@ -82,7 +83,7 @@ flowchart LR
 
 ## Older APIs
 
-The web app goes out after the API, but it still has to work with the API before it, for example after a rollback. It asks `capabilities` before offering several payers or a date and note, and leaves out what an answer doesn't have.
+The web app goes out after the API, but it still has to work with the API before it, for example after a rollback. It asks `capabilities` before offering several payers or a date and note, and leaves out what an answer doesn't have. Amounts without a currency are in rupees.
 
 ## Privacy and security
 
@@ -92,7 +93,7 @@ The web app goes out after the API, but it still has to work with the API before
 
 ## What every change is measured by
 
-- Money is right to the paisa, and formatted the Indian way: ₹1,23,456.00.
+- Money is right to the paisa, and formatted the way of its currency: ₹1,23,456.00 but $123,456.00. The `money` pipe doesn't compile without a currency, so a dollar can't be shown as a rupee by accident.
 - Usable by keyboard and screen reader. The end-to-end tests run axe on the pages and dialogs they open, at 1366px and 412px.
 - The first download stays under 500 kB uncompressed; the build fails above it.
 

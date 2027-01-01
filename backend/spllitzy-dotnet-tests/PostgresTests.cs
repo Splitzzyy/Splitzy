@@ -649,7 +649,7 @@ namespace spllitzy_dotnet_tests
             var summary = ((OkObjectResult)(await Groups(db, ann).GetGroupSummary(group)).Result!).Value;
 
             Assert.That(JsonSerializer.Serialize(summary), Is.EqualTo(
-                $$"""{"GroupId":{{group}},"GroupName":"Trip","TotalMembers":2,"Usernames":["Ann","Bob"]""" +
+                $$"""{"GroupId":{{group}},"GroupName":"Trip","Currency":"INR","TotalMembers":2,"Usernames":["Ann","Bob"]""" +
                 ""","Expenses":[{"PaidBy":"Bob","PayerCount":2,"Name":"Dinner","Amount":90.00},{"PaidBy":"U0","PayerCount":1,"Name":"Taxi","Amount":12.50}]""" +
                 ""","Settlements":[{"PaidBy":"Bob","PaidTo":"U0","Amount":10.00,"CreatedAt":"2026-01-02T03:04:05"}]}"""));
             Assert.That(queries, Is.Not.Empty);

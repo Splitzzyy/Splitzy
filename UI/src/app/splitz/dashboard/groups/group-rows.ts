@@ -3,8 +3,6 @@ import { ActivityRow } from '../../recentactivity/activity-rows';
 import { GroupExpense, GroupOverview } from './group-overview';
 import { dayInIndia, expenseDay, fullDay, serverTime } from '../../utils/day-label.util';
 
-const money = (amount: number) => new MoneyPipe().transform(amount);
-
 /** For app-activity-row. The second line says who paid, not the group; `day` is a date like 2026-12-12 */
 export type GroupRow = ActivityRow & {
   createdAt: string;
@@ -16,11 +14,12 @@ export type GroupRow = ActivityRow & {
 export const searchable = (text: string) => text.toLowerCase().replaceAll(',', '');
 
 /** Expenses and payments of a group: the newest day first, within a day the one entered last. */
-export function groupRows({ expenses, settlements, members }: GroupOverview, me: number): GroupRow[] {
+export function groupRows({ expenses, settlements, members, currency }: GroupOverview, me: number): GroupRow[] {
   const myName = members.find(member => member.memberId === me)?.memberName;
   // The API sends only the payer's name. With two people of that name it can't be "You".
   const mine = members.filter(member => member.memberName === myName).length === 1 ? myName : undefined;
 
+  const money = (amount: number) => new MoneyPipe().transform(amount, currency);
   const nameOf = (id: number, name: string) => id === me ? 'You' : name;
 
   const rows = [
@@ -43,7 +42,7 @@ export function groupRows({ expenses, settlements, members }: GroupOverview, me:
   ];
   return rows.map(row => ({ row, time: serverTime(row.createdAt) || 0 })) // without a time: last, as GetGroupOverview has it
     .sort((a, b) => a.row.day === b.row.day ? b.time - a.time : a.row.day < b.row.day ? 1 : -1)
-    .map(({ row }) => ({ ...row, search: searchable(`${row.text} ${row.groupName} ${row.search}`) }));
+    .map(({ row }) => ({ ...row, currency, search: searchable(`${row.text} ${row.groupName} ${row.search}`) }));
 }
 
 /** What the expense means for the person, nothing when they aren't part of it. */

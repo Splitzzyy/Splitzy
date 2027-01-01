@@ -138,6 +138,18 @@ namespace splitzy_dotnet.Extensions
                 await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM groups WHERE group_id = {groupId} FOR NO KEY UPDATE");
         }
 
+        /// <summary>
+        /// Whether the group ever had an expense or a payment, also deleted ones: an expense can be restored, and ₹500 must
+        /// not come back as $500. From then on its currency is fixed. Call after locking the group to rely on it.
+        /// </summary>
+        public static async Task<bool> EverHadMoneyAsync(this SplitzyContext db, int groupId) =>
+            await db.Expenses.AnyAsync(e => e.GroupId == groupId)
+            || await db.Settlements.AnyAsync(s => s.GroupId == groupId)
+            || await db.ActivityLogs.AnyAsync(a => a.GroupId == groupId && MoneyActions.Contains(a.ActionType));
+
+        private static readonly string[] MoneyActions =
+            ["AddExpense", "UpdateExpense", "DeleteExpense", "RestoreExpense", "SettleUp", "UndoSettleUp"];
+
         /// <summary>The same lock on several groups, taken in the order of their ids.</summary>
         public static async Task LockGroupsAsync(this SplitzyContext db, List<int> groupIds)
         {

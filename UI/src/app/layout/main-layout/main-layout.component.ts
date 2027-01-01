@@ -119,6 +119,7 @@ export class MainLayoutComponent implements OnInit {
       },
       error: error => {
         this.saveError = apiErrorMessage(error, 'Could not add the expense. Please try again.');
+        if (error?.error?.code === 'CURRENCY_CHANGED') this.store.load(); // the form then shows the new one
         if (this.destroyRef.destroyed) this.splitzService.show(this.saveError, 'error');
       }
     });

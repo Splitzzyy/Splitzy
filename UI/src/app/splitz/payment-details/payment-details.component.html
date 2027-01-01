@@ -17,7 +17,7 @@
 }
 
 <ng-template #body>
-  <app-receipt class="mx-auto max-w-[420px]" [title]="row.text" [day]="payment.day" [amount]="row.amount!" category="payment">
+  <app-receipt class="mx-auto max-w-[420px]" [title]="row.text" [day]="payment.day" [amount]="row.amount!" [currency]="row.currency" category="payment">
     <dl>
       <div><dt>Group</dt><dd>
         @if (onGroupPage) {

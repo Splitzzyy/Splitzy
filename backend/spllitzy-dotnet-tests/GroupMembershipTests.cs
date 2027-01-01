@@ -343,7 +343,7 @@ namespace spllitzy_dotnet_tests
 
             Assert.That(status, Is.EqualTo(200));
             Assert.That(body.GetRawText(), Is.EqualTo(
-                """{"GroupName":"Trip","CreatorFirstName":"Ann","MemberCount":2,"AlreadyMember":false,"GroupId":null}"""));
+                """{"GroupName":"Trip","Currency":"INR","CreatorFirstName":"Ann","MemberCount":2,"AlreadyMember":false,"GroupId":null}"""));
 
             await ForgetCreatorAsync();
             Assert.That(Read(await Preview(_cara, token)).Body.GetProperty("CreatorFirstName").ValueKind, Is.EqualTo(JsonValueKind.Null));

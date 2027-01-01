@@ -25,7 +25,7 @@
           <span class="min-w-0 flex-1 truncate">{{ group.groupName }}</span>
           <span class="flex-none text-[13px] font-medium tabular-nums"
             [class]="group.netBalance > 0 ? 'text-get' : group.netBalance < 0 ? 'text-owe' : 'text-mute'">
-            {{ group.netBalance ? (group.netBalance | money:'signed') : 'Settled' }}</span>
+            {{ group.netBalance ? (group.netBalance | money:group.currency:'signed') : 'Settled' }}</span>
         </a>
       </li>
       } @empty {
@@ -72,7 +72,7 @@
 
 @defer (when form() === 'expense') {
 @if (form() === 'expense') {
-<app-expense-modal [groups]="groups()!" [currentUserId]="+userId!" addOrEdit="Add" [saving]="saving" [error]="saveError"
+<app-expense-modal [groups]="groups()!" [startCurrency]="current('/dashboard') && store.balances().length > 1 ? store.shown().currency : undefined" [currentUserId]="+userId!" addOrEdit="Add" [saving]="saving" [error]="saveError"
   (close)="open.set(null)" (save)="saveExpense($event)" />
 }
 } @error {

@@ -97,20 +97,24 @@ namespace splitzy_dotnet.Controllers
                     {
                         GroupId = gm.GroupId,
                         GroupName = gm.Group.Name,
+                        Currency = gm.Group.Currency,
                         JoinedAt = gm.JoinedAt
                     }).ToListAsync();
 
                 // What the user paid themselves, also as one of several payers
-                var totalPaid = await _context.ExpensePayers
+                var totalsPaid = await _context.ExpensePayers
                     .Where(p => p.UserId == currentUserId)
-                    .SumAsync(p => (decimal?)p.PaidAmount) ?? 0;
+                    .GroupBy(p => p.Expense.Group.Currency)
+                    .Select(g => new CurrencyAmount { Currency = g.Key, Amount = g.Sum(p => p.PaidAmount) })
+                    .ToListAsync();
 
                 var result = new UserGroupExpenseDTO
                 {
                     UserId = user.UserId,
                     UserName = user.Name,
                     Groups = groups,
-                    TotalPaid = totalPaid
+                    TotalPaid = totalsPaid.FirstOrDefault(t => t.Currency == Currency.Default)?.Amount ?? 0,
+                    TotalsPaid = [.. totalsPaid.OrderBy(t => Array.IndexOf(Currency.All, t.Currency))]
                 };
 
                 return Ok(result);

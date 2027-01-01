@@ -1,4 +1,5 @@
-﻿using System.ComponentModel.DataAnnotations;
+﻿using splitzy_dotnet.Extensions;
+using System.ComponentModel.DataAnnotations;
 
 namespace splitzy_dotnet.DTO
 {
@@ -12,7 +13,27 @@ namespace splitzy_dotnet.DTO
         public List<PersonAmount> OweTo { get; set; } = new();
         public List<PersonAmount> OwedFrom { get; set; } = new();
         public List<GroupSummary> GroupWiseSummary { get; set; } = new();
+        /// <summary>
+        /// The balances in every currency the caller has a group in, INR first. The fields above count INR groups only, for
+        /// clients that know no other currency; GroupWiseSummary has all groups.
+        /// </summary>
+        public List<CurrencyBalances> Currencies { get; set; } = new();
+        /// <summary>What a new group can have. Nothing to choose with only one.</summary>
+        public List<string> NewGroupCurrencies { get; set; } = new();
+        /// <summary>The one to start with: that of the group the caller joined or created last.</summary>
+        public string NewGroupCurrency { get; set; } = Currency.Default;
     }
+
+    public class CurrencyBalances
+    {
+        public string Currency { get; set; } = string.Empty;
+        public decimal TotalBalance { get; set; }
+        public decimal YouOwe { get; set; }
+        public decimal YouAreOwed { get; set; }
+        public List<PersonAmount> OweTo { get; set; } = new();
+        public List<PersonAmount> OwedFrom { get; set; } = new();
+    }
+
     public class PersonAmount
     {
         public int Id { get; set; }
@@ -33,6 +54,7 @@ namespace splitzy_dotnet.DTO
     {
         public int GroupId { get; set; }
         public string GroupName { get; set; } = string.Empty;
+        public string Currency { get; set; } = string.Empty;
         public decimal NetBalance { get; set; }
         /// <summary>Everyone in the group, including invited people who haven't signed up.</summary>
         public int MembersCount { get; set; }
@@ -131,6 +153,8 @@ namespace splitzy_dotnet.DTO
         public decimal Amount { get; set; }
         public int OwedUserId { get; set; }   // who owes money
         public int OwedToUserId { get; set; } // who will receive
+        /// <summary>Only the debt in this currency. Null: INR.</summary>
+        public string? Currency { get; set; }
     }
 
     public class AddUsersToGroupRequest

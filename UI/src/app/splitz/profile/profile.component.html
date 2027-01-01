@@ -144,7 +144,7 @@
         @for (group of openGroups; track group.groupId) {
         <li><a [routerLink]="['/group', profile.userId, group.groupId]"
             class="flex min-h-[50px] flex-wrap content-center items-center justify-between gap-x-4 rounded-lg font-medium underline outline-brand focus-visible:outline-3"><span class="min-w-0 py-1 wrap-anywhere">{{ group.name }}</span>
-            @if (group.balance) {<span class="ml-auto flex-none tabular-nums">{{ group.balance > 0 ? 'You get' : 'You owe' }} {{ abs(group.balance) | money }}</span>}</a></li>
+            @if (group.balance) {<span class="ml-auto flex-none tabular-nums">{{ group.balance > 0 ? 'You get' : 'You owe' }} {{ abs(group.balance) | money:group.currency }}</span>}</a></li>
         }
       </ul>
     </section>

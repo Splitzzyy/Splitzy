@@ -81,9 +81,9 @@ test('expenses split equally, by amount and with several payers', async ({ perso
     const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
     expect(file.suggestedFilename()).toMatch(/^Goa[ _]trip_Expenses\.csv$/); // WebKit on Linux replaces the space
     const [head, ...lines] = (await readFile(await file.path(), 'utf8')).split('\n');
-    expect(head).toBe('\uFEFFDate,Expense Name,Amount,Paid By,You Owe,You Lent');
+    expect(head).toBe('\uFEFFDate,Expense Name,Amount,Paid By,You Owe,You Lent,Currency');
     expect(lines.map(line => line.replace(/^\d+\/\d+\/\d{4},/, '')).sort()).toEqual([
-      '"Dinner",1000.2,"Anna",0,666.8', '"Fuel",900,"Anna +1",200,0', '"Hotel",2500.5,"Ben",1000,0']);
+      '"Dinner",1000.2,"Anna",0,666.8,INR', '"Fuel",900,"Anna +1",200,0,INR', '"Hotel",2500.5,"Ben",1000,0,INR']);
   });
 
   await test.step('spending by month, with the keyboard', async () => {

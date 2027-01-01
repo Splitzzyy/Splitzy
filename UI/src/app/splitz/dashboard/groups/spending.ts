@@ -1,3 +1,4 @@
+import { currencySymbol, RUPEES } from '../../../shared/money.pipe';
 import { ExpenseCategory } from '../../splitz.model';
 import { toPaise } from '../../utils/split-amounts.util';
 import { expenseDay, inIndia } from '../../utils/day-label.util';
@@ -61,8 +62,11 @@ function spent(expenses: GroupExpense[], sharesKnown: boolean): Spent {
   };
 }
 
-/** Above a bar: ₹960, ₹12.4k, ₹1.2L, ₹3Cr */
-export function shortMoney(amount: number): string {
-  const [unit, sign] = amount >= 9_995_000 ? [10_000_000, 'Cr'] : amount >= 99_950 ? [100_000, 'L'] : amount >= 999.5 ? [1000, 'k'] : [1, ''];
-  return '₹' + +(amount / unit).toFixed(sign ? 1 : 0) + sign;
+/** Above a bar: ₹960, ₹12.4k, ₹1.2L, ₹3Cr, or $124k and $1.2M. There is no room for a code like AED. */
+export function shortMoney(amount: number, currency: string | undefined): string {
+  const [unit, sign] = (currency ?? RUPEES) === RUPEES
+    ? amount >= 9_995_000 ? [10_000_000, 'Cr'] : amount >= 99_950 ? [100_000, 'L'] : amount >= 999.5 ? [1000, 'k'] : [1, '']
+    : amount >= 999_950 ? [1_000_000, 'M'] : amount >= 999.5 ? [1000, 'k'] : [1, ''];
+  const symbol = currencySymbol(currency);
+  return (symbol.length > 1 ? '' : symbol) + +(amount / unit).toFixed(sign ? 1 : 0) + sign;
 }

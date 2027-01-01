@@ -43,6 +43,8 @@ describe('activityRows', () => {
     ['leaving', { actor: 'You', action: 'left', expenseName: 'the group' }, { kind: 'other', text: 'You left Goa trip', groupName: '' }],
     ['removing someone', { action: 'removed', expenseName: 'Bob' }, { kind: 'other', text: 'Riya removed Bob from Goa trip', groupName: '' }],
     ['removing someone with a name like that', { action: 'removed', logType: 'RemoveMember', expenseName: 'a payment of 5' }, { kind: 'other', text: 'Riya removed a payment of 5 from Goa trip' }],
+    ['a new currency of a group', { action: 'updated', logType: 'ChangeCurrency', expenseName: 'the currency from GBP to EUR', currency: 'EUR' },
+      { kind: 'other', text: 'Riya changed the currency from GBP to EUR', groupName: 'Goa trip', icon: 'pencil', currency: 'EUR', expenseId: undefined }],
     ['renaming a group', { action: 'renamed', logType: 'RenameGroup', expenseName: '"Goa" to "Goa trip"' }, { kind: 'other', text: 'Riya renamed "Goa" to "Goa trip"', groupName: 'Goa trip', icon: 'pencil', expenseId: undefined }],
     ['an unknown action', { action: 'mergedgroup', expenseName: 'Goa 2027' }, { kind: 'other', text: 'Riya mergedgroup Goa 2027', groupName: 'Goa trip', expenseId: undefined }],
     ['an unknown action without a text', { action: 'archived', expenseName: '' }, { text: 'Riya archived' }]
@@ -93,6 +95,9 @@ describe('activityRows', () => {
   ] as [object, string][]) {
     it(`sums up an edit: ${note}`, () => expect(row({ action: 'updated', expenseId: 23, changes: { ...none, ...changes } }).note).toBe(note));
   }
+
+  it('sums up an edit in the currency of the group', () =>
+    expect(row({ action: 'updated', expenseId: 23, currency: 'USD', changes: { ...none, amount: { from: 20, to: 25.5 } } }).note).toBe('$20.00 to $25.50'));
 
   it('says the day, or that there is none', () => {
     expect(row({ createdAt: '2026-12-22T18:20:00' }).day).toBe('Yesterday');

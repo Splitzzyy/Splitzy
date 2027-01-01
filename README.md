@@ -17,7 +17,7 @@ Splitzy has no premium plan. These are often part of a paid one in other apps:
 | Spending graph | ✅ | ✅ |
 | Receipt scan: the text is read on the phone, the picture isn't sent to our server | – | ✅ |
 
-Not there yet: currency conversion (rupees only), splitting a receipt item by item, and a default split per group.
+Not there yet: currency conversion, splitting a receipt item by item, and a default split per group.
 
 ## Features
 

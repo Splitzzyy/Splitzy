@@ -62,6 +62,7 @@ export interface ExpenseDetails {
   splits: ExpensePart[];
   groupId?: number;
   groupName?: string;
+  currency?: string;
   createdAt?: string | null; // UTC without Z
   /** The day it counts for, like 2026-12-12. Read it with expenseDay() */
   expenseDate?: string | null;
@@ -111,6 +112,7 @@ export interface ActivityItem {
   groupName: string;
   createdAt: string | null; // UTC without Z
   impact: { type: 'get_back' | 'owe' | 'info'; amount: number };
+  currency?: string; // of the group
   groupId?: number | null;
   expenseId?: number | null;
   /** Of the row of a deletion, when the expense can still be opened: expenseId is null then */
@@ -155,8 +157,8 @@ export interface SettleUpRequest {
   paidToUserId: number;
   amount: number;
 }
-/** Everything between two people, in all groups they share: `amount` is the net that Home shows. */
-export type SettlePersonRequest = Omit<SettleUpRequest, 'groupId'>;
+/** Everything between two people, in all groups of a currency they share: `amount` is the net that Home shows. */
+export type SettlePersonRequest = Omit<SettleUpRequest, 'groupId'> & { currency?: string };
 /** `from` owes `to` this much in a group: what the settle-up form opens with. */
 export interface Debt {
   groupId: number;
@@ -164,6 +166,7 @@ export interface Debt {
   from: { id: number; name: string };
   to: { id: number; name: string };
   amount: number;
+  currency?: string;
 }
 /** Someone's balance in a group, one of `userSummaries` in GetGroupOverview: below 0 they owe, above 0 they are owed. */
 export interface MemberBalance {
@@ -191,6 +194,7 @@ export interface InvitePreview {
   memberCount: number;
   alreadyMember: boolean;
   groupId: number | null;
+  currency?: string;
 }
 
 export interface JoinedGroup {
@@ -220,8 +224,10 @@ export interface ReminderRequest {
   owedUserId: number;
   owedToUserId: number;
   amount: number;
+  /** The groups it is about; without it those in rupees */
+  currency?: string;
 }
-/** Someone who owes the signed-in person, or is owed by them, over all groups. */
+/** Someone who owes the signed-in person, or is owed by them, over all groups of a currency. */
 export interface PersonAmount {
   name: string;
   amount: number;
@@ -236,17 +242,27 @@ export interface GroupSummary {
   netBalance: number;
   /** Missing in an older API */
   membersCount?: number;
+  currency?: string;
 }
-/** Balances and groups of the signed-in person, see DashboardStore. */
-export interface Dashboard {
-  userId: number;
-  userName: string;
+interface Balances {
   totalBalance: number;
   youOwe: number;
   youAreOwed: number;
   oweTo: PersonAmount[];
   owedFrom: PersonAmount[];
+}
+/** What is open in all groups of one currency. Currencies are never added together. */
+export type CurrencyBalances = Balances & { currency: string };
+/** Groups of the signed-in person and, only of those in rupees, the balances. See DashboardStore. */
+export interface Dashboard extends Balances {
+  userId: number;
+  userName: string;
   groupWiseSummary: GroupSummary[];
+  /** Of every currency the person has a group in. Missing in an older API, like the next two */
+  currencies?: CurrencyBalances[];
+  /** What a new group can have, and what to start with */
+  newGroupCurrencies?: string[];
+  newGroupCurrency?: string;
 }
 export interface SplitMember {
   id: number;

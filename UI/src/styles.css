@@ -179,7 +179,7 @@
     max-width: 100%;
     margin-inline: auto;
     border-bottom: 2px solid var(--edge);
-    font-size: min(64px, 140cqw / (var(--shown) + 1));
+    font-size: min(64px, 140cqw / (var(--shown) + var(--symbol, 1)));
     line-height: 1.25;
     font-weight: 700;
     letter-spacing: -.03em;

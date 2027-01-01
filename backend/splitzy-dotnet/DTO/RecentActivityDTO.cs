@@ -6,6 +6,8 @@
         public string Action { get; set; } = "added"; // or "updated"
         public string ExpenseName { get; set; } = string.Empty;
         public string GroupName { get; set; } = string.Empty;
+        /// <summary>Of every amount in the row.</summary>
+        public string Currency { get; set; } = string.Empty;
         public DateTime? CreatedAt { get; set; }
         public ActivityImpact Impact { get; set; }
         /// <summary>Group of the row, for opening it from the feed.</summary>

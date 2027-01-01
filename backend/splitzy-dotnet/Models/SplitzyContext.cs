@@ -384,9 +384,14 @@ public partial class SplitzyContext : DbContext
         {
             entity.HasKey(e => e.GroupId).HasName("groups_pkey");
 
-            entity.ToTable("groups");
+            entity.ToTable("groups", t => t.HasCheckConstraint("groups_currency_code", "currency ~ '^[A-Z]{3}$'"));
 
             entity.HasIndex(e => e.CreatedByUserId, "ix_groups_created_by_user_id");
+
+            entity.Property(e => e.Currency)
+                .HasMaxLength(3)
+                .HasDefaultValue("INR")
+                .HasColumnName("currency");
 
             entity.Property(e => e.GroupId).HasColumnName("group_id");
             entity.Property(e => e.CreatedByUserId).HasColumnName("created_by_user_id");

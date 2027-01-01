@@ -183,7 +183,7 @@ describe('DashboardComponent', () => {
   });
 
   describe('Settle up', () => {
-    const debt = { groupId: 2, groupName: 'Flat 302', amount: 2180.5, from: ME, to: { id: 8, name: 'Riya' } };
+    const debt = { groupId: 2, groupName: 'Flat 302', currency: 'INR', amount: 2180.5, from: ME, to: { id: 8, name: 'Riya' } };
 
     it('opens the form with this person, group and amount, and updates Home once after the payment', () => {
       answer();
@@ -226,7 +226,7 @@ describe('DashboardComponent', () => {
       });
       click('Settle up');
       expect(form()!.debts).toEqual([{ ...debt, amount: 2000 }, { ...debt, groupId: 3, groupName: 'Office lunches', amount: 200 },
-        { groupId: 1, groupName: 'Goa trip', amount: 19.5, from: { id: 8, name: 'Riya' }, to: ME }]);
+        { groupId: 1, groupName: 'Goa trip', currency: 'INR', amount: 19.5, from: { id: 8, name: 'Riya' }, to: ME }]);
       expect(text(page.querySelector('app-settleup'))).toContain('Settle everything with Riya ₹2,180.50 You pay Riya, for 3 groups together Or settle only one group Flat 302 You owe Riya ₹2,000.00 Office lunches');
       all('app-settleup li button', page)[1].click();
       fixture.detectChanges();
@@ -239,7 +239,7 @@ describe('DashboardComponent', () => {
       expect(text(page.querySelector('app-settleup'))).toContain('Settle everything with Dev ₹3,810.00 Dev paid you, for 2 groups together Or settle only one group');
       form()!.saveAll();
       const sent = http.expectOne(environment.apiBaseUrl + '/api/Settleup/settle-person');
-      expect(sent.request.body).toEqual({ paidByUserId: 9, paidToUserId: 7, amount: 3810 });
+      expect(sent.request.body).toEqual({ paidByUserId: 9, paidToUserId: 7, amount: 3810, currency: 'INR' });
       sent.flush({ settlementIds: [5, 6] });
       expect(show.calls.mostRecent().args[0]).toBe('Dev paid you ₹3,810.00');
       answer({ ...NORMAL, owedFrom: [KABIR, MEERA] });
@@ -312,7 +312,7 @@ describe('DashboardComponent', () => {
       expect(state('Dev')).toEqual(['Sending', false]);
       press('Dev');
       const sent = http.expectOne(REMIND);
-      expect(sent.request.body).toEqual({ owedUserId: 9, owedToUserId: 7, amount: 3810 });
+      expect(sent.request.body).toEqual({ owedUserId: 9, owedToUserId: 7, amount: 3810, currency: 'INR' });
       sent.flush({ success: true, amount: 3810 });
       fixture.detectChanges();
       expect(show.calls.allArgs()).toEqual([['Reminder sent to Dev', 'success']]);
@@ -631,5 +631,106 @@ describe('DashboardComponent', () => {
         }
       });
     }
+  });
+
+  describe('with groups in several currencies', () => {
+    const NEW_YORK = { groupId: 4, groupName: 'New York trip', netBalance: -136, currency: 'USD' };
+    const BOSTON = { groupId: 5, groupName: 'Boston trip', netBalance: 50, currency: 'USD' };
+    const DUBAI = { groupId: 6, groupName: 'Dubai', netBalance: 385, currency: 'AED' };
+    const ZURICH = { groupId: 7, groupName: 'Paris', netBalance: 0, currency: 'EUR' };
+    const none = { totalBalance: 0, youOwe: 0, youAreOwed: 0, oweTo: [], owedFrom: [] };
+    const RUPEES = { currency: 'INR', totalBalance: 5950, youOwe: 0, youAreOwed: 5950, oweTo: [], owedFrom: [DEV] };
+    const DOLLARS = { currency: 'USD', totalBalance: -86, youOwe: 86, youAreOwed: 0, owedFrom: [],
+      oweTo: [{ ...RIYA, amount: 86, groups: [{ groupId: 4, groupName: 'New York trip', amount: -136 }, { groupId: 5, groupName: 'Boston trip', amount: 50 }] }] };
+    const DIRHAM = { currency: 'AED', totalBalance: 385, youOwe: 0, youAreOwed: 385, oweTo: [], owedFrom: [{ ...MEERA, amount: 385, groups: [{ groupId: 6, groupName: 'Dubai', amount: 385 }] }] };
+    const MIXED = {
+      ...NORMAL, ...RUPEES, groupWiseSummary: [{ ...GOA, currency: 'INR' }, NEW_YORK, BOSTON, DUBAI, ZURICH],
+      currencies: [RUPEES, DOLLARS, DIRHAM, { currency: 'EUR', ...none }]
+    };
+    const choices = () => all('[aria-label=Currency] button').map(b => text(b) + (b.ariaPressed === 'true' ? ' *' : ''));
+
+    it('shows one at a time, first one you owe in, and marks that in the others', () => {
+      answer(MIXED);
+      expect(choices()).withContext('not EUR: nothing is open there').toEqual(['INR', 'USD *', 'AED']);
+      expect(cards()).toEqual(['Overall, you owe $86.00 Across your USD groups', 'You owe $86.00 to 1 person', "You're owed $0.00 by nobody"]);
+      expect(rows('People')).toEqual(['R Riya You owe $86.00 across 2 groups Settle up']);
+      expect(rows('Groups')).withContext('all of them').toEqual(['Goa trip You get ₹5,950.00', 'New York trip You owe $136.00', 'Boston trip You get $50.00', 'Dubai You get AED 385.00', 'Paris Settled']);
+
+      click('INR');
+      expect(choices()).toEqual(['INR *', 'USD you owe', 'AED']);
+      expect(cards()[0]).toBe("Overall, you're owed ₹5,950.00 Across your INR groups");
+      expect(rows('People')).toEqual(['D Dev Owes you ₹3,810.00 across 2 groups Got paid Remind']);
+    });
+
+    it('opens with the one picked last, until nothing is open there', () => {
+      localStorage.setItem('homeCurrency', 'INR');
+      answer(MIXED);
+      click('AED');
+      expect(localStorage.getItem('homeCurrency')).toBe('AED');
+      TestBed.inject(SplitzService).paymentChanged.next(1);
+      answer(MIXED);
+      expect(choices()).toEqual(['INR', 'USD you owe', 'AED *']);
+      TestBed.inject(SplitzService).paymentChanged.next(6);
+      answer({ ...MIXED, groupWiseSummary: [{ ...GOA, currency: 'INR' }, NEW_YORK, BOSTON, { ...DUBAI, netBalance: 0 }], currencies: [RUPEES, DOLLARS, { currency: 'AED', ...none }] });
+      expect(choices()).toEqual(['INR', 'USD *']);
+    });
+
+    it('has nothing to choose when only one is open, or none', () => {
+      answer({ ...MIXED, groupWiseSummary: [{ ...GOA, currency: 'INR', netBalance: 0 }, NEW_YORK, BOSTON], currencies: [{ currency: 'INR', ...none }, DOLLARS] });
+      expect(choices()).toEqual([]);
+      expect(cards()[0]).toBe('Overall, you owe $86.00 Across all your groups');
+      TestBed.inject(SplitzService).paymentChanged.next(4);
+      answer({ ...SETTLED, groupWiseSummary: [{ ...NEW_YORK, netBalance: 0 }], currencies: [{ currency: 'USD', ...none }] });
+      expect(cards()[0]).toBe("You're all settled $0.00 Across all your groups");
+    });
+
+    it('says what else is open with a person, in which direction, and goes there', async () => {
+      const owes = (person: { id: number; name: string }, amount: number) => ({ ...person, amount, groups: [] });
+      answer({ ...MIXED, currencies: [
+        { ...RUPEES, oweTo: [owes(RIYA, 2180.5)], youOwe: 2180.5 },
+        { ...DOLLARS, owedFrom: [owes(MEERA, 50)] },
+        { ...DIRHAM, owedFrom: [owes(MEERA, 385), owes(RIYA, 99999999.99)] }
+      ] });
+      click('INR');
+      expect(rows('People')).toEqual(['R Riya You owe ₹2,180.50 Also $86.00 in USD Owes you AED 99,999,999.99 Settle up', 'D Dev Owes you ₹3,810.00 across 2 groups Got paid Remind']);
+      for (const width of [320, 1024]) {
+        const doc = renderAtWidth(page, width);
+        for (const e of doc.querySelectorAll('[aria-labelledby=people-title] li, [aria-labelledby=people-title] li *')) {
+          if (getComputedStyle(e).display !== 'inline' && e.clientWidth) expect(e.scrollWidth).withContext(`${text(e)} at ${width}px`).toBeLessThanOrEqual(e.clientWidth + 1);
+        }
+        for (const button of doc.querySelectorAll('[aria-labelledby=people-title] li button')) expect(button.getBoundingClientRect().height).withContext(text(button)).toBeGreaterThanOrEqual(44);
+        doc.defaultView!.frameElement!.remove();
+      }
+
+      click('Also $86.00 in USD');
+      await fixture.whenStable();
+      expect(choices()).toEqual(['INR you owe', 'USD *', 'AED']);
+      expect(rows('People')).toEqual(['R Riya You owe $86.00 across 2 groups Also ₹2,180.50 in INR Owes you AED 99,999,999.99 Settle up', 'M Meera Owes you $50.00 Also AED 385.00 Got paid Remind']);
+      expect(text(document.activeElement)).toBe('Settle up');
+      expect(document.activeElement!.getAttribute('aria-describedby')).toBe('person-8');
+    });
+
+    it('settles and reminds in the one shown', () => {
+      answer(MIXED);
+      click('Settle up');
+      expect(text(page.querySelector('app-settleup'))).toContain('Settle everything in USD with Riya $86.00');
+      form()!.saveAll();
+      const sent = http.expectOne(environment.apiBaseUrl + '/api/Settleup/settle-person');
+      expect(sent.request.body).toEqual({ paidByUserId: 7, paidToUserId: 8, amount: 86, currency: 'USD' });
+      form()!.close.emit();
+      fixture.detectChanges();
+      click('AED');
+      click('Remind');
+      expect(http.expectOne(REMIND).request.body).toEqual({ owedUserId: 10, owedToUserId: 7, amount: 385, currency: 'AED' });
+    });
+
+    it('starts an expense in a group with the currency shown, not in the last group', async () => {
+      localStorage.setItem('lastGroupId', '1');
+      answer(MIXED);
+      const expenseForm = () => fixture.debugElement.query(By.directive(ExpenseModalComponent))?.componentInstance as ExpenseModalComponent | undefined;
+      click('Add expense');
+      await until(() => (fixture.detectChanges(), !!expenseForm()), 3000);
+      expect(expenseForm()!.groupId).toBe(4);
+    });
   });
 });

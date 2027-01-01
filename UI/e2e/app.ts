@@ -5,11 +5,12 @@ export const rupees = (amount: number) =>
   '₹' + new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
 
 /** From the groups page. It ends on the page of the new group. */
-export async function createGroup(page: Page, name: string, emails: string[]): Promise<void> {
+export async function createGroup(page: Page, name: string, emails: string[], currency = 'INR'): Promise<void> {
   await page.goto('/all-groups');
   await page.getByRole('main').getByRole('button', { name: /^(New|Create a) group$/ }).click();
   const form = page.getByRole('dialog', { name: 'New group' });
   await form.getByLabel('Group name').fill(name);
+  await form.getByLabel('Currency').selectOption(currency);
   for (const email of emails) {
     await form.getByLabel('Add people by email').fill(email);
     await form.getByRole('button', { name: 'Add', exact: true }).click();

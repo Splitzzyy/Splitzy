@@ -40,12 +40,12 @@ export class BalancesComponent {
     };
     const fallback = "The reminder wasn't sent. Please try again.";
     set('sending');
-    this.splitzService.sendReminder({ owedUserId: id, owedToUserId: this.me(), amount }).subscribe({
+    this.splitzService.sendReminder({ owedUserId: id, owedToUserId: this.me(), amount, currency: this.overview().currency }).subscribe({
       next: answer => {
         if (!answer?.success) return refused(answer?.message || fallback);
         set('sent');
-        // The server adds up all groups the two share, so it can be another amount than here
-        this.splitzService.show(`Reminder sent to ${fromName}` + (answer.amount ? ` for ${new MoneyPipe().transform(answer.amount)}` : ''), 'success', 4000);
+        // The server adds up all groups of this currency the two share, so it can be another amount than here
+        this.splitzService.show(`Reminder sent to ${fromName}` + (answer.amount ? ` for ${new MoneyPipe().transform(answer.amount, this.overview().currency)}` : ''), 'success', 4000);
       },
       error: error => refused(apiErrorMessage(error, fallback))
     });

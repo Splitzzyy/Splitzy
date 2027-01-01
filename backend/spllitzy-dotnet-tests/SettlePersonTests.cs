@@ -179,7 +179,7 @@ namespace spllitzy_dotnet_tests
             Assert.That(result, Is.TypeOf<ConflictObjectResult>());
             var sign = caller == Ann ? 1 : -1; // as the caller sees it on Home
             Assert.That(Json(result).GetRawText(), Is.EqualTo(
-                $$"""{"success":false,"code":"BALANCE_CHANGED","message":"The balance has changed. Nothing was recorded.","balance":{{-300 * sign}},"groups":[{"groupId":{{flat}},"groupName":"Flat","amount":{{-500 * sign}}},{"groupId":{{goa}},"groupName":"Goa","amount":{{200 * sign}}}]}"""));
+                $$"""{"success":false,"code":"BALANCE_CHANGED","message":"The balance has changed. Nothing was recorded.","currency":"INR","balance":{{-300 * sign}},"groups":[{"groupId":{{flat}},"groupName":"Flat","amount":{{-500 * sign}}},{"groupId":{{goa}},"groupName":"Goa","amount":{{200 * sign}}}]}"""));
             await AssertNothingChangedAsync(before);
         }
 

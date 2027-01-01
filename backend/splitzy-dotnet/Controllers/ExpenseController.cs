@@ -61,6 +61,10 @@ namespace splitzy_dotnet.Controllers
             if (!memberIds.Contains(callerId))
                 return Forbid();
 
+            // $500 must not be saved as €500 when the currency was changed while the form was open
+            if (dto.Currency != null && !await _context.Groups.AnyAsync(g => g.GroupId == dto.GroupId && g.Currency == dto.Currency))
+                return Conflict(new { success = false, code = "CURRENCY_CHANGED", message = "The currency of this group has changed. Check the amount and try again." });
+
             if (!memberIds.Contains(dto.PaidByUserId))
                 return BadRequest("Payer must be a member");
 
@@ -494,6 +498,7 @@ namespace splitzy_dotnet.Controllers
 
                 GroupId = expense.GroupId,
                 GroupName = expense.Group.Name,
+                Currency = expense.Group.Currency,
                 CreatedAt = expense.CreatedAt,
                 ExpenseDate = Expense.DayOf(expense.ExpenseDate, expense.CreatedAt),
                 Note = expense.Note,
@@ -519,7 +524,7 @@ namespace splitzy_dotnet.Controllers
             var last = await _context.ActivityLogs
                 .Where(a => a.ExpenseRef == expenseId && !_context.Expenses.Any(e => e.ExpenseId == expenseId))
                 .OrderByDescending(a => a.Id)
-                .Select(a => new { a.CreatedAt, By = new PaidByDto { UserId = a.UserId, UserName = a.User.Name }, a.GroupId, GroupName = a.Group.Name,
+                .Select(a => new { a.CreatedAt, By = new PaidByDto { UserId = a.UserId, UserName = a.User.Name }, a.GroupId, GroupName = a.Group.Name, a.Group.Currency,
                     Details = a.ActionType == "DeleteExpense" ? a.Details : null })
                 .FirstOrDefaultAsync();
 
@@ -554,6 +559,7 @@ namespace splitzy_dotnet.Controllers
                     Payments = [.. state.Payers.OrderBy(p => p.Key).Select(p => Part(p.Key, p.Value))],
                     GroupId = last.GroupId,
                     GroupName = last.GroupName,
+                    Currency = last.Currency,
                     CreatedAt = state.Date,
                     ExpenseDate = Expense.DayOf(state.ExpenseDate, state.Date),
                     Note = state.Note,

@@ -7,7 +7,7 @@ import { DialogComponent } from '../../../shared/dialog.component';
 import { groupLook } from '../../../shared/group-look';
 import { IconComponent } from '../../../shared/icon.component';
 import { MessagePageComponent } from '../../../shared/message-page.component';
-import { MoneyPipe } from '../../../shared/money.pipe';
+import { currencyName, MoneyPipe } from '../../../shared/money.pipe';
 import { SplitzService } from '../../services/splitz.service';
 import { Debt } from '../../splitz.model';
 import { ExpenseDetailsComponent } from '../../expense-details/expense-details.component';
@@ -21,6 +21,7 @@ import { ExpenseModalComponent } from '../expense-modal/expense-modal.component'
 import { MembersDialogComponent } from '../members-dialog/members-dialog.component';
 import { SettleupComponent } from '../settleup/settleup.component';
 import { BalancesComponent } from './balances.component';
+import { ChangeCurrencyComponent } from './change-currency.component';
 import { GroupDebt, GroupOverview } from './group-overview';
 import { GroupRow, groupRows, searchable } from './group-rows';
 import { SpendingComponent } from './spending.component';
@@ -34,7 +35,7 @@ type Tab = typeof TABS[number]['id'];
 @Component({
   selector: 'app-groups',
   // The details and the three forms are only used in @defer, so they are loaded when first opened
-  imports: [ActivityRowComponent, BalancesComponent, DialogComponent, ExpenseDetailsComponent, ExpenseModalComponent, IconComponent, MembersDialogComponent, MessagePageComponent, MoneyPipe, NgTemplateOutlet, PaymentDetailsComponent, RouterLink, SettleupComponent, SpendingComponent],
+  imports: [ActivityRowComponent, BalancesComponent, ChangeCurrencyComponent, DialogComponent, ExpenseDetailsComponent, ExpenseModalComponent, IconComponent, MembersDialogComponent, MessagePageComponent, MoneyPipe, NgTemplateOutlet, PaymentDetailsComponent, RouterLink, SettleupComponent, SpendingComponent],
   providers: [ExpenseDetailsStore],
   templateUrl: './groups.component.html'
 })
@@ -113,6 +114,8 @@ export class GroupsComponent {
   readonly saving = signal(false);
   readonly saveError = signal('');
   readonly showMembers = signal(false);
+  readonly changingCurrency = signal(false);
+  readonly currencyName = currencyName;
   /** The debt to settle, or 'any' to choose the people in the form */
   readonly settling = signal<Debt | 'any' | null>(null);
 
@@ -192,7 +195,7 @@ export class GroupsComponent {
 
   settle(debt: GroupDebt | null): void {
     this.settling.set(debt ? {
-      groupId: this.groupId, groupName: this.overview()!.name, amount: debt.amount,
+      groupId: this.groupId, groupName: this.overview()!.name, currency: this.overview()!.currency, amount: debt.amount,
       from: { id: debt.fromUserId, name: debt.fromName }, to: { id: debt.toUserId, name: debt.toName }
     } : 'any');
   }
@@ -226,6 +229,7 @@ export class GroupsComponent {
       },
       error: error => {
         this.saveError.set(apiErrorMessage(error, 'Could not add the expense. Please try again.'));
+        if (error?.error?.code === 'CURRENCY_CHANGED') this.reload.next(); // the form then shows the new one
         if (this.destroyRef.destroyed) this.splitzService.show(this.saveError(), 'error');
       }
     });
@@ -236,5 +240,6 @@ export class GroupsComponent {
     this.adding.set(false);
     this.settling.set(null);
     this.showMembers.set(false);
+    this.changingCurrency.set(false);
   }
 }
