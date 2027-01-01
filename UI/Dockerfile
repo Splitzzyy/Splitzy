@@ -21,7 +21,7 @@ RUN rm /etc/nginx/conf.d/default.conf
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
     API_UPSTREAM=http://splitzy-api:8080 \
-    SITE_URL=https://splitzy.aarshiv.in
+    SITE_URL=https://splitzy.bytego.app
 
 # Copy built Angular files
 COPY --from=builder /app/dist/splitz1/ /usr/share/nginx/html
