@@ -2,7 +2,7 @@
 
 **Please don't report security problems in a public issue or pull request.**
 
-Write to [info.splitzy@gmail.com](mailto:info.splitzy@gmail.com) with:
+Write to [support@bytego.app](mailto:support@bytego.app) with:
 - what you found, and what somebody could do with it
 - the steps to see it, or a small example
 
