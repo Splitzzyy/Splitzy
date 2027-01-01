@@ -257,6 +257,20 @@ namespace spllitzy_dotnet_tests
             Assert.That(log.Entries.Single().Text, Does.Match("^Error sending email: [A-Za-z]+$"));
         }
 
+        [TestCase(null, "from@example.com")] // Gmail: settings without a user name keep working
+        [TestCase("", "from@example.com")]
+        [TestCase("resend", "resend")]
+        public void EmailLogin_IsTheUserName_OrElseTheAddress(string? userName, string login)
+        {
+            var email = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Email:Address"] = "from@example.com",
+                ["Email:UserName"] = userName,
+            }).Build().GetSection("Email").Get<EmailSettings>()!;
+            Assert.That(email.Login, Is.EqualTo(login));
+            Assert.That(email.Address, Is.EqualTo("from@example.com"), "the sender stays the address");
+        }
+
         // ---------- #215: no exception text in responses ----------
 
         [Test]
