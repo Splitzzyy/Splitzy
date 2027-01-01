@@ -119,6 +119,11 @@ describe('HomePageComponent', () => {
     }
   });
 
+  it('says in the footer that Splitzy is a ByteGo product', () => {
+    open();
+    expect(page.querySelector('footer')!.textContent).toContain('Splitzy is a ByteGo product');
+  });
+
   it('sends people who are signed in to their dashboard, and nobody else', () => {
     open();
     expect(navigate).not.toHaveBeenCalled();
