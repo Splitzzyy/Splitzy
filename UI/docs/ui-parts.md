@@ -10,24 +10,24 @@ Use the names as Tailwind classes: `bg-card`, `text-owe`, `border-line`. In comp
 
 | Name | For |
 |---|---|
-| `bg` `card` `soft` | page, cards, inputs and row hover |
+| `bg` `card` `soft` | page, cards, row hover |
 | `ink` `mute` | text, secondary text |
-| `line` `edge` `field-edge` | dividers and card borders, outline buttons, input borders |
+| `line` `edge` | dividers and card borders, outline buttons |
 | `brand` `on-brand` | main button and links, text on it |
 | `tint` `on-tint` | active item, soft button |
-| `hero` `on-hero` `on-hero-2` | balance card |
+| `hero` `on-hero` `on-hero-2` | the first card on Home |
 | `get` `get-bg` / `owe` `owe-bg` | money you get / money you owe |
 | `err` `on-err` `err-bg` | errors, delete |
-| `track` `segment` `bar` `scrim` | bar background, selected option, chart bars, behind dialogs |
+| `track` `segment` `scrim` | inputs, grey buttons (`btn bg-track text-ink`) and bar background, selected option, behind dialogs |
 | `food` `travel` `transport` `utilities` `housing`, each also with `-bg` | category colors, e.g. for a chart; `app-tile` uses them |
 
-Corners: `rounded-card` (26px), `rounded-field` (14px), `rounded-dialog` (32px), balance card `rounded-[26px_26px_64px_26px]`.
+Corners: `rounded-card` (26px), `rounded-field` (14px), `rounded-dialog` (32px), first card on Home `rounded-[26px_26px_64px_26px]`. People and icons are round.
 
 ```html
 <section class="rounded-card border border-line bg-card p-5 text-[15px] text-ink">
   <h2 class="text-lg font-bold tracking-[-.03em]">People</h2>
   <label for="name" class="font-medium">Name</label>
-  <input id="name" class="h-[50px] w-full rounded-field border border-field-edge bg-soft px-4 aria-[invalid=true]:border-2 aria-[invalid=true]:border-err">
+  <input id="name" class="h-[50px] w-full rounded-field bg-track px-4 aria-[invalid=true]:border-2 aria-[invalid=true]:border-err">
 </section>
 ```
 
@@ -57,7 +57,7 @@ The font is Inter in the weights 400 to 800 (`font-normal` to `font-extrabold`),
 
 Always hidden from screen readers, so a button with only an icon needs an `aria-label`. Names, checked by the compiler:
 
-chevron-left, chevron-right, x, plus, house, activity, arrow-up, arrow-down, arrow-right, arrow-left-right, wallet, user-round, users, user-plus, search, search-x, utensils, luggage, car, zap, shopping-bag, receipt-text, cloud-off, link, unlink, refresh-cw, download, bell, check, circle-check, info, trash-2, pencil, log-out, copy, share-2, hand-coins, key-round, heart.
+chevron-left, chevron-right, x, plus, house, activity, arrow-up, arrow-down, arrow-right, arrow-left-right, calendar, wallet, user-round, users, user-plus, search, search-x, utensils, luggage, car, zap, shopping-bag, receipt-text, cloud-off, link, unlink, refresh-cw, download, bell, check, circle-check, info, trash-2, pencil, log-out, copy, share-2, hand-coins, key-round, heart.
 
 Another one: add its Lucide path to `src/app/shared/icons.ts`. All icons are in the first download, because the landing page is.
 
@@ -81,11 +81,13 @@ Another one: add its Lucide path to `src/app/shared/icons.ts`. All icons are in 
 | Uncategorized, Entertainment, Healthcare, Education, Personal, Other, missing or unknown | receipt-text | `tint` |
 | `'payment'` | arrow-left-right | `get` |
 
-Groups have no type, so their icon and colors come from the name, everywhere the same:
+Groups have no type, so their icon and colors come from the name, everywhere the same. A name without a known word gets the common icon and one of six colors:
 
 ```html
 <app-tile [look]="look(group.groupName)" />      <!-- readonly look = groupLook; from shared/group-look.ts -->
 ```
+
+The header of a group and its spending have the same colors. For a bar or a dot: `strongColor(groupLook(name))` with `bg-current`, from `shared/tile.component.ts`.
 
 `groupBalance(group.netBalance)` from the same file gives the words and the color: "You get ₹5,950.00", "You owe ₹2,180.50" or "Settled". `<app-start-with-group (create)="..." />` is what someone without a group sees.
 
@@ -128,9 +130,13 @@ A card of at most `maxWidth` from 1024px, full screen below. It is open as long 
 ```
 
 - **Body and footer:** everything goes into the scrolling body, except the element with the attribute `footer`, which stays at the bottom. No such element, no footer. The footer is outside the `<form>`, so its button needs `form="id of the form"`; then Enter works too.
+- **Before the title:** an element with the attribute `lead`, such as an icon. Example: `members-dialog`.
+- **A large amount:** `big-amount` from `styles.css` keeps ₹ and the field in the middle and makes long amounts smaller. Examples: `settleup`, `expense-modal`.
+- **A choice from a list:** a plain `<select>`. `styles.css` gives its list our look; an option may start with an `<app-icon>`. Browsers that can't do that show their own list, without the icons.
+- **A date:** `<app-date-picker [max]="latestDate" [(value)]="date" />`, with days like "2026-12-12" from 2000 on. Example: `expense-modal`.
 - **Closing:** Escape, Back on Android, a click next to the card, the close button and `close()` send `(closed)` once. After saving, just set your flag to false; that doesn't send `(closed)`.
 - **`busy`:** while true none of these closes it. The button that was disabled gets the focus back when `busy` ends.
-- **`steady`:** while true, content that loads scrolls instead of making the card taller, so the buttons don't move away from under a click. Example: `expense-details`, while it asks about deleting.
+- **`steady`:** while true, content that loads scrolls instead of making the card taller, so the buttons don't move away from under a click. Example: `expense-details`, while it asks about deleting or shows the history.
 - **Focus** starts on the element with `autofocus`, otherwise on the close button, and returns to what opened the dialog.
 - **Errors** belong into the dialog, with `role="alert"`. A toast is shown above it, below the title, but it can't be clicked and isn't read out while the dialog is open.
 - **A question:** `small` makes it a box in the middle at every width, without a close button: put `autofocus` on the safe button. It can be shown over another `app-dialog`; Escape closes only the box. While the box is busy, make the dialog behind it busy too, otherwise Escape closes that one. Example: `members-dialog`.
@@ -164,6 +170,12 @@ providers: [ExpenseDetailsStore],  // of the page: keeps what was opened until s
 
 It loads, edits and deletes by itself. Reload your own data on `changed$` as usual, there is no output for an edit. `group` is only needed with an older API; with its `members` Edit opens without a request. On the page of the group itself add `[onGroupPage]="true"`, so that the group's name closes the details instead of leading there.
 
+A row with `row.payment` opens a payment instead: `<app-payment-details [row]="row" [group]="row" (close)="..." (undone)="..." />`, with the same `[panel]` and `[onGroupPage]`. It shows what the row has and loads nothing. `target(row)` says what a row opens, "expense=23" or "payment=5".
+
+From 1024px an expense has tabs: Receipt, History, and People when more than 5 share it. Below that the history follows the receipt.
+
+Both look like a receipt to tear off, `app-receipt`: `<app-receipt title="Dinner" day="Thu 31 Dec 2026" [amount]="400" [category]="1">`. The category gives it its icon and colors, "payment" those of a payment. Plain `<dl>`, `<section>` and `<ul>` in it get the look of its lines; they need no classes.
+
 In a list without days as headings, `showDay` on the row shows the day before the group; Home does that, with `getRecentActivity(false, 4)`.
 
 `dayLabel(serverTime)` from `utils/day-label.util.ts` gives "Today", "Yesterday", "Sat 12 Dec" or "Sat 13 Dec 2025", in India's calendar. Don't use `new Date(...)` on a server time: it has no `Z`.
@@ -196,7 +208,7 @@ It fills the window. Everything without the attribute `icon` comes below the car
 
 ```ts
 splitzService.show('Expense added', 'success');                      // 2.5 seconds, 'error' 5
-splitzService.show('Payment recorded', 'success', undefined, {       // 8 seconds, with Undo and Dismiss
+splitzService.show('You paid Riya ₹300.00', 'success', undefined, {       // 8 seconds, with Undo and Dismiss
   label: 'Undo', run: () => this.undo(settlementId)
 });
 ```

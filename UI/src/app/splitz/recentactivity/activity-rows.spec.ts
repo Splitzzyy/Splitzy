@@ -1,5 +1,5 @@
 import { ActivityItem } from '../splitz.model';
-import { ActivityRow, activityRows } from './activity-rows';
+import { ActivityRow, activityRows, target, targetSelector } from './activity-rows';
 
 describe('activityRows', () => {
   const now = Date.parse('2026-12-23T08:30:00Z');
@@ -10,14 +10,14 @@ describe('activityRows', () => {
 
   for (const [name, item, expected] of [
     ['an expense with a share', { expenseId: 23, category: 1, yourShare: 965, impact: { type: 'owe', amount: 965 } },
-      { kind: 'expense', text: 'Dinner', paid: 'Riya paid', groupName: 'Goa trip', label: 'Your share', amount: 965, color: 'text-ink', expenseId: 23, category: 1 }],
+      { kind: 'expense', text: 'Dinner', paid: 'Riya paid', groupName: 'Goa trip', label: 'Your share', amount: 965, sign: -1, expenseId: 23, category: 1 }],
     ['an expense paid for others', { actor: 'You', expenseId: 23, yourShare: 100, impact: { type: 'get_back', amount: 9300 } },
-      { text: 'Dinner', paid: 'You paid', label: 'You lent', amount: 9300, color: 'text-get' }],
+      { text: 'Dinner', paid: 'You paid', label: 'You lent', amount: 9300, sign: 1 }],
     ['one of several payers who still owes', { expenseId: 23, yourShare: 300, impact: { type: 'owe', amount: 200 } }, { label: 'Your share', amount: 300 }],
     ['an expense only for yourself', { expenseId: 23, yourShare: 50, impact: { type: 'get_back', amount: 0 } }, { label: 'Your share', amount: 50 }],
     ['an expense of others', { expenseId: 23, yourShare: 0, impact: { type: 'get_back', amount: 0 } }, { text: 'Dinner', label: undefined, amount: undefined }],
-    ['an older API, you owe', { expenseId: 23, impact: { type: 'owe', amount: 965 } }, { label: 'You borrowed', amount: 965, color: 'text-ink', category: undefined }],
-    ['an older API, you lent', { expenseId: 23, impact: { type: 'get_back', amount: 965 } }, { label: 'You lent', amount: 965, color: 'text-get' }],
+    ['an older API, you owe', { expenseId: 23, impact: { type: 'owe', amount: 965 } }, { label: 'You borrowed', amount: 965, sign: -1, category: undefined }],
+    ['an older API, you lent', { expenseId: 23, impact: { type: 'get_back', amount: 965 } }, { label: 'You lent', amount: 965, sign: 1 }],
     ['an older API, nothing for you', { expenseId: 23, impact: { type: 'get_back', amount: 0 } }, { label: undefined, amount: undefined }],
     ['the log of a deleted expense', { expenseId: null }, { kind: 'expense', text: 'Riya added "Dinner"', paid: undefined, expenseId: undefined, amount: undefined }],
     ['an edit', { action: 'updated', expenseId: 23, category: 3 }, { kind: 'expense', text: 'Riya edited "Dinner"', groupName: 'Goa trip', expenseId: 23, category: 3 }],
@@ -50,6 +50,21 @@ describe('activityRows', () => {
     it(name, () => Object.entries(expected).forEach(([key, value]) =>
       expect(row(item)[key as keyof ActivityRow]).withContext(key).toEqual(value)));
   }
+
+  it('has the details of a payment, as far as the API sends them', () => {
+    const payment = (more: Partial<ActivityItem>) => row({ actor: 'You', action: 'settleup', settlementId: 4, paidToName: 'Kabir', ...more }).payment;
+    expect(payment({ recordedByName: 'Riya' }))
+      .toEqual({ settlementId: 4, from: 'You', to: 'Kabir', recordedBy: 'Riya', day: 'Wed 23 Dec 2026' });
+    expect(payment({ recordedByName: null })!.recordedBy).toBeUndefined();
+    expect([payment({ settlementId: undefined }), payment({ paidToName: undefined })]).withContext('an older API').toEqual([undefined, undefined]);
+  });
+
+  it('says what a row opens', () => {
+    expect(target(row({ expenseId: 23 }))).toBe('expense=23');
+    expect(target(row({ action: 'settleup', settlementId: 4, paidToName: 'Kabir' }))).toBe('payment=4');
+    expect(target(row({ action: 'left' }))).toBeUndefined();
+    expect(targetSelector('payment=4')).toBe('[data-payment="4"]');
+  });
 
   it('opens a deleted expense from its deletion, when the API has kept it', () => {
     expect(row({ action: 'deleted', expenseId: null, deletedExpenseId: 23 })).toEqual(jasmine.objectContaining({ expenseId: 23, deleted: true }));

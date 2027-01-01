@@ -6,7 +6,7 @@ import { AvatarComponent } from './avatar.component';
 import { IconComponent } from './icon.component';
 import { ICONS } from './icons';
 import { groupLook } from './group-look';
-import { Look, TileComponent } from './tile.component';
+import { Look, lookOf, LOOKS, strongColor, TileComponent } from './tile.component';
 
 @Component({
   imports: [AvatarComponent, IconComponent, TileComponent],
@@ -67,6 +67,20 @@ describe('icon, tile and avatar', () => {
     const color = trip.tile().color;
     expect(color).toBe(render({ category: ExpenseCategory.Travel }).tile().color);
     expect(render({ look: groupLook('Family') }).path()).toBe(ICONS['users']);
+  });
+
+  it('gives groups without a known word different colors, the same one each time', () => {
+    const names = ['Testing', 'Ladakh', 'Family', 'Badminton', 'Cousins', 'अनु', '😀', ''];
+    const colors = names.map(name => groupLook(name).colors);
+    expect(names.map(name => groupLook(name).colors)).toEqual(colors);
+    expect(colors[0]).not.toBe(colors[1]);
+    expect(new Set(colors).size).toBeGreaterThan(3);
+    for (const name of names) expect(render({ look: groupLook(name) }).tile().backgroundColor).withContext(name).not.toBe('rgba(0, 0, 0, 0)');
+  });
+
+  it('has a strong color for bars and dots, never the nearly black one of the common look', () => {
+    expect([strongColor(groupLook('Goa trip')), strongColor(lookOf(null)), strongColor(lookOf(ExpenseCategory.Shopping))]).toEqual(['text-travel', 'text-brand', 'text-brand']);
+    for (const look of Object.values(LOOKS)) expect(strongColor(look)).toMatch(/^text-/);
   });
 
   it('shows the first letter, also of names in other scripts', () => {

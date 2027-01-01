@@ -1,7 +1,7 @@
 import { MoneyPipe } from '../../../shared/money.pipe';
 import { ActivityRow } from '../../recentactivity/activity-rows';
 import { GroupExpense, GroupOverview } from './group-overview';
-import { dayInIndia, expenseDay, serverTime } from '../../utils/day-label.util';
+import { dayInIndia, expenseDay, fullDay, serverTime } from '../../utils/day-label.util';
 
 const money = (amount: number) => new MoneyPipe().transform(amount);
 
@@ -21,17 +21,24 @@ export function groupRows({ expenses, settlements, members }: GroupOverview, me:
   // The API sends only the payer's name. With two people of that name it can't be "You".
   const mine = members.filter(member => member.memberName === myName).length === 1 ? myName : undefined;
 
+  const nameOf = (id: number, name: string) => id === me ? 'You' : name;
+
   const rows = [
     ...expenses.map((expense): GroupRow => ({
       key: `expense ${expense.expenseId}`, kind: 'expense', day: expenseDay(expense), createdAt: expense.createdAt, expenseId: expense.expenseId,
-      category: expense.category, text: expense.name, color: 'text-ink', search: expense.paidBy,
+      category: expense.category, text: expense.name, search: expense.paidBy,
       groupName: `${expense.paidBy === mine ? 'You' : expense.paidBy}${expense.payerCount! > 1 ? ` +${expense.payerCount! - 1}` : ''} paid ${money(expense.amount)}`,
       ...share(expense)
     })),
     ...settlements.map((payment): GroupRow => ({
       key: `payment ${payment.settlementId}`, kind: 'payment', day: dayInIndia(serverTime(payment.createdAt)), createdAt: payment.createdAt, category: 'payment',
       text: `${payment.paidByUserId === me ? 'You' : payment.paidByName} paid ${payment.paidToUserId === me ? 'you' : payment.paidToName}`,
-      groupName: 'Payment', amount: payment.amount, color: 'text-mute', search: `${payment.paidByName} ${payment.paidToName} ${money(payment.amount)}`
+      payment: {
+        settlementId: payment.settlementId, day: fullDay(payment.createdAt),
+        from: nameOf(payment.paidByUserId, payment.paidByName), to: nameOf(payment.paidToUserId, payment.paidToName),
+        recordedBy: payment.recordedByUserId && payment.recordedByName ? nameOf(payment.recordedByUserId, payment.recordedByName) : undefined
+      },
+      groupName: 'Payment', amount: payment.amount, search: `${payment.paidByName} ${payment.paidToName} ${money(payment.amount)}`
     }))
   ];
   return rows.map(row => ({ row, time: serverTime(row.createdAt) || 0 })) // without a time: last, as GetGroupOverview has it
@@ -41,8 +48,8 @@ export function groupRows({ expenses, settlements, members }: GroupOverview, me:
 
 /** What the expense means for the person, nothing when they aren't part of it. */
 function share({ youOwe, youLent, yourShare }: GroupExpense): Partial<GroupRow> {
-  if (youLent) return { label: 'You lent', amount: youLent, color: 'text-get' };
-  if (yourShare) return { label: 'Your share', amount: yourShare };
+  if (youLent) return { label: 'You lent', amount: youLent, sign: 1 };
+  if (yourShare) return { label: 'Your share', amount: yourShare, sign: -1 };
   // An older API sends only the share minus what the person paid themselves
-  return yourShare == null && youOwe ? { label: 'You borrowed', amount: youOwe } : {};
+  return yourShare == null && youOwe ? { label: 'You borrowed', amount: youOwe, sign: -1 } : {};
 }

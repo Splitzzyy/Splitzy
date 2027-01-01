@@ -549,7 +549,7 @@ namespace spllitzy_dotnet_tests
                 Assert.That(Status(await Account(db, cara.UserId).GetProfile()), Is.EqualTo(401), "another replica may still accept the token");
                 Assert.That(Status(await Account(db, cara.UserId).UpdateProfile(new UpdateProfileRequest { Name = "Back" })), Is.EqualTo(401));
                 Assert.That(Status(await Delete(db, cara.UserId)), Is.EqualTo(401));
-                Assert.That(await db.Users.AnyAsync(u => u.UserId == cara.UserId && (u.IsRegistered || u.IsEmailVerified)), Is.False, "the watchdog emails only these");
+                Assert.That(await db.Users.AnyAsync(u => u.UserId == cara.UserId && (u.IsRegistered || u.IsEmailVerified)), Is.False, "it no longer counts as somebody's account");
             }
             _producer.Verify(p => p.SendMessageAsync(It.IsAny<EmailMessage>()), Times.Never);
             await AssertDeletedAsync(cara.UserId);

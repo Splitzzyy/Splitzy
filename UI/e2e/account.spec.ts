@@ -51,7 +51,7 @@ test('sign up, verify, log in and create a group with two people', async ({ page
   await form.getByRole('button', { name: 'Create group' }).click();
 
   await expect(page.getByRole('heading', { name: 'Goa trip', level: 1 })).toBeVisible();
-  await expect(page.getByRole('button', { name: '3 members' })).toBeVisible();
+  await expect(page.getByText('3 members', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Ready for the first expense' })).toBeVisible();
   await expectAccessible(page);
 });
@@ -61,7 +61,7 @@ test('after logging out and in as someone else nothing of the first person is le
   await createGroup(anna.page, 'Secret surprise', []);
   const page = anna.page;
   await page.goto('/profile');
-  await expect(page.getByLabel('Email')).toHaveValue(anna.email);
+  await expect(page.getByRole('region', { name: 'Email' })).toContainText(anna.email);
   await expectAccessible(page);
   const annasId = await page.evaluate(() => localStorage.getItem('userId'));
 
@@ -83,5 +83,5 @@ test('after logging out and in as someone else nothing of the first person is le
       await expect(page.locator('body')).not.toContainText(/Annalena|Secret surprise/);
     });
   }
-  await expect(page.getByLabel('Email')).toHaveValue(ben.email);
+  await expect(page.getByRole('region', { name: 'Email' })).toContainText(ben.email);
 });

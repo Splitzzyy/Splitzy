@@ -29,7 +29,7 @@ namespace splitzy_dotnet.Services.Push
 
         public List<int> RecipientUserIds { get; set; } = [];
 
-        /// <summary>The group it happened in; null for reminders, which cover every shared group.</summary>
+        /// <summary>The group it happened in; null for reminders and payments that cover every shared group.</summary>
         public int? GroupId { get; set; }
 
         public int? ExpenseId { get; set; }

@@ -1,23 +1,23 @@
-<div class="flex flex-col gap-3.5 rounded-card border border-line bg-card px-4 pt-3 pb-[18px]">
+<div class="flex flex-col gap-3.5 rounded-card border border-line bg-card px-[18px] pt-3 pb-5">
   <div>
-    <div class="flex items-center justify-between gap-3">
+    <div class="flex items-center justify-between gap-2">
       <h3 class="text-mute">{{ title() }}</h3>
       <button type="button" class="btn btn-text btn-sm" (click)="toggleYear()">{{ yearButton }}</button>
     </div>
-    <p class="text-[30px] leading-tight font-semibold tracking-[-.02em] tabular-nums wrap-anywhere">{{ shown().amount | money }}</p>
-    <p class="flex flex-wrap justify-between gap-x-3 text-[13px] text-mute">
-      <span>{{ note() }}</span>
+    <p class="text-[clamp(34px,3.2vw,42px)] leading-tight font-bold tracking-[-.045em] tabular-nums wrap-anywhere">{{ shown().amount | money }}</p>
+    <p class="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px] text-mute">
+      <span class="rounded-full px-3 py-1 font-semibold" [class]="look().colors">{{ note() }}</span>
       @if (shown().share !== undefined) {<span class="tabular-nums">Your share {{ shown().share | money }}</span>}
     </p>
   </div>
 
-  <div role="group" [attr.aria-label]="'Spending by month, ' + spending().year" class="-mx-1 grid grid-cols-12 text-[11px] leading-5 tracking-[-.02em] text-mute">
+  <div role="group" [attr.aria-label]="'Spending by month, ' + spending().year" class="-mx-1 mt-2 grid grid-cols-12 text-[11px] leading-5 tracking-[-.02em] text-mute">
     @for (bar of bars(); track bar.month) {
     <button type="button" [attr.aria-pressed]="bar.chosen" [attr.aria-label]="bar.label" [title]="bar.label" (click)="choose(bar.month)"
-      class="group flex h-[172px] min-w-0 cursor-pointer flex-col items-center justify-end rounded-lg focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-brand aria-pressed:font-bold aria-pressed:text-ink">
+      class="group flex h-[194px] min-w-0 cursor-pointer flex-col items-center justify-end rounded-lg focus-visible:outline-3 focus-visible:-outline-offset-2 focus-visible:outline-brand aria-pressed:font-bold aria-pressed:text-ink">
       <span class="font-semibold whitespace-nowrap tabular-nums" [class.pb-4]="bar.raised">{{ bar.value }} </span>
-      <span class="w-[62%] max-w-6 rounded-t-md bg-bar group-hover:brightness-90 group-aria-pressed:bg-brand" [style.height.px]="bar.height"></span>
-      <span class="w-full border-t border-edge pt-1.5">{{ bar.name }}</span>
+      <span class="w-[74%] max-w-8 rounded-t-lg rounded-b-[3px]" [class]="bar.height ? color() + ' bg-current opacity-45 group-hover:opacity-70 group-aria-pressed:opacity-100' : 'bg-line'" [style.height.px]="bar.height || 4"></span>
+      <span class="w-full pt-1.5">{{ bar.name }}</span>
     </button>
     }
   </div>
@@ -28,10 +28,11 @@
     <li class="flex items-center gap-3">
       <app-tile [category]="item.category" />
       <div class="min-w-0 flex-1">
-        <div class="flex items-center justify-between gap-3">
-          <span class="font-semibold">{{ item.name }}</span><span class="tabular-nums">{{ item.amount | money }}</span>
+        <div class="flex items-center justify-between gap-2">
+          <span class="min-w-0 flex-1 truncate font-semibold">{{ item.name }}</span><span class="font-semibold tabular-nums">{{ item.amount | money }}</span>
+          <span class="-ml-1 w-10 flex-none text-right text-[13px] text-mute tabular-nums">{{ item.percent }}</span>
         </div>
-        <div class="mt-1.5 h-2.5 overflow-hidden rounded-full bg-track" [class]="item.color"><div class="h-full rounded-full bg-current" [style.width.%]="item.width"></div></div>
+        <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-track" [class]="item.color"><div class="h-full rounded-full bg-current" [style.width.%]="item.width"></div></div>
       </div>
     </li>
     }

@@ -1,11 +1,12 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { afterNextRender, Component, ElementRef, EventEmitter, inject, Injector, Input, OnDestroy, OnInit, Output, ViewChild } from '@angular/core';
-import { finalize, tap } from 'rxjs';
+import { finalize, Observable, tap } from 'rxjs';
 import { AvatarComponent } from '../../../shared/avatar.component';
 import { DialogComponent } from '../../../shared/dialog.component';
 import { IconComponent } from '../../../shared/icon.component';
 import { MoneyPipe } from '../../../shared/money.pipe';
 import { SplitzService } from '../../services/splitz.service';
-import { Debt, MemberBalance } from '../../splitz.model';
+import { Debt, MemberBalance, PersonAmount } from '../../splitz.model';
 import { apiErrorMessage } from '../../utils/api-error.util';
 import { IdempotencyKeys } from '../../utils/idempotency.util';
 
@@ -14,14 +15,20 @@ const money = (paise: number) => new MoneyPipe().transform(paise / 100);
 /** Read each time: another tab may have signed in as someone else, and requests use that session */
 const signedInUser = () => localStorage.getItem('userId');
 
+/** The debts with a person in each group, first where `me` owes: what the form takes as `debts`. */
+export const debtsWith = (person: Debt['to'], me: Debt['from'], groups: NonNullable<PersonAmount['groups']>): Debt[] =>
+  [...groups].sort((a, b) => a.amount - b.amount).map(({ groupId, groupName, amount }) => ({
+    groupId, groupName, amount: Math.abs(amount), from: amount < 0 ? me : person, to: amount < 0 ? person : me
+  }));
+
 /**
- * Records a payment, and takes it back with Undo in the toast. Give it one `debt`, or `debts` with the same person in
- * several groups to ask for the group first, or only the `group` (an API without `debts`) to start with the two selects.
+ * Records a payment, and takes it back with Undo in the toast. Give it one `debt`, or `debts` between the signed-in person
+ * and one other in several groups to offer settling all of them at once or one, or only the `group` (an API without `debts`) to start with the two selects.
  * It reads its inputs once, when it opens.
  */
 @Component({
   selector: 'app-settleup',
-  imports: [AvatarComponent, DialogComponent, IconComponent, MoneyPipe],
+  imports: [AvatarComponent, DialogComponent, IconComponent, MoneyPipe, NgTemplateOutlet],
   templateUrl: './settleup.component.html'
 })
 export class SettleupComponent implements OnInit, OnDestroy {
@@ -70,18 +77,20 @@ export class SettleupComponent implements OnInit, OnDestroy {
   // ===== Texts =====
 
   get title(): string {
-    return this.isMe((this.current ?? this.debts[0])?.from) ? 'Settle up' : 'Record payment';
+    return (this.current ? this.isMe(this.current.from) : !this.group && this.net <= 0) ? 'Settle up' : 'Record payment';
   }
 
   get line(): string {
-    const { from, to, groupName } = this.current!;
-    return (this.isMe(from) ? `You pay ${to.name}` : `${from.name} paid ${this.isMe(to) ? 'you' : to.name}`) + `, in ${groupName}`;
+    const { from, to } = this.payment;
+    return (this.isMe(from) ? `You pay ${to.name}` : `${from.name} paid ${this.isMe(to) ? 'you' : to.name}`)
+      + (this.current ? `, in ${this.current.groupName}` : `, for ${this.debts.length} groups together`);
   }
 
   get hint(): string {
-    const { from, to } = this.current!;
+    const { from, to } = this.payment;
     return this.isMe(from)
       ? `Pay ${to.name} your usual way first. Splitzy records the payment, it doesn't move money.`
+      : this.all ? 'Record this once you have received all of it. For a part, choose a group.'
       : `Record what ${this.isMe(to) ? 'you' : to.name} actually received. It can be part of the amount.`;
   }
 
@@ -100,6 +109,23 @@ export class SettleupComponent implements OnInit, OnDestroy {
       return this.capped ? `${this.isMe(to) ? 'You' : to.name} will still be owed ${left}` : `${this.isMe(from) ? 'You' : from.name} will still owe ${left}`;
     }
     return 'This settles everything ' + (this.isMe(from) ? `with ${to.name}` : this.isMe(to) ? `with ${from.name}` : 'between them');
+  }
+
+  /** Everything can be settled at once: several groups, and together they don't cancel out */
+  get all(): boolean {
+    return !this.current && this.debts.length > 1 && !!this.net;
+  }
+
+  /** All `debts` together in paise, below 0 when the signed-in person owes */
+  get net(): number {
+    return this.debts.reduce((sum, debt) => sum + (this.isMe(debt.from) ? -1 : 1) * paise(debt.amount), 0);
+  }
+
+  /** Who pays whom: in the one group, or for all of them */
+  get payment(): Pick<Debt, 'from' | 'to'> {
+    if (this.current) return this.current;
+    const [{ from, to }] = this.debts;
+    return this.isMe(from) === this.net < 0 ? { from, to } : { from: to, to: from };
   }
 
   private get changedText(): string {
@@ -212,28 +238,46 @@ export class SettleupComponent implements OnInit, OnDestroy {
   save(): void {
     if (this.saving || this.loading || !this.valid) return;
     const { groupId, from, to } = this.current!;
+    this.record([groupId], this.splitzService.onSettleExpense(this.idempotencyKeys.addTo(
+      { groupId, paidByUserId: from.id, paidToUserId: to.id, amount: this.typed! / 100 })));
+  }
+
+  /** The debts of all groups with one payment: the API records all of them or none */
+  saveAll(): void {
+    if (this.saving || !this.all) return;
+    const { from, to } = this.payment;
+    this.record(this.debts.map(debt => debt.groupId), this.splitzService.onSettlePerson(this.idempotencyKeys.addTo(
+      { paidByUserId: from.id, paidToUserId: to.id, amount: Math.abs(this.net) / 100 })));
+  }
+
+  private record(groupIds: number[], request: Observable<any>): void {
     const user = signedInUser();
+    const { from, to } = this.payment;
+    const amount = money(this.current ? this.typed! : Math.abs(this.net));
+    const paid = `${this.isMe(from) ? 'You' : from.name} paid ${this.isMe(to) ? 'you' : to.name} ${amount}`;
     this.saving = true;
     this.error = '';
-    this.splitzService.onSettleExpense(this.idempotencyKeys.addTo(
-      { groupId, paidByUserId: from.id, paidToUserId: to.id, amount: this.typed! / 100 })).subscribe({
+    request.subscribe({
       next: response => {
         this.saving = false;
-        this.balancesChanged(groupId);
+        this.balancesChanged(groupIds);
         this.close.emit();
         if (signedInUser() !== user) return;
-        const id = response?.settlementId; // missing in an older API, which can't take it back
-        this.splitzService.show('Payment recorded', 'success', undefined,
-          id ? { label: 'Undo', run: () => this.undo(id, groupId, user) } : undefined);
+        const { settlementId: id, settlementIds: ids } = response ?? {}; // neither in an older API, which can't take it back
+        const undo = ids ? this.splitzService.onTakeBackSettlements(this.idempotencyKeys.addTo({ settlementIds: ids })) : id ? this.splitzService.onTakeBackSettlement(id) : undefined;
+        this.splitzService.show(paid, 'success', undefined,
+          undo && { label: 'Undo', run: () => this.undo(undo, groupIds, user) });
       },
       error: error => {
         if (this.destroyed) {
           this.saving = false;
-          if (signedInUser() === user) this.splitzService.show(apiErrorMessage(error, "The payment wasn't confirmed. Check the group."), 'error', 5000);
+          if (signedInUser() === user) this.splitzService.show(apiErrorMessage(error, `The payment wasn't confirmed. ${this.check(groupIds)}`), 'error', 5000);
           return;
         }
         const message = apiErrorMessage(error, "The payment wasn't confirmed. Try again, it won't be recorded twice.");
-        if (error?.status === 400) this.checkBalance(message);
+        const { code, groups } = error?.error ?? {};
+        if (code === 'BALANCE_CHANGED' && groups) this.showNewDebts(groups);
+        else if (error?.status === 400 && this.current) this.checkBalance(message);
         else this.fail(message);
       }
     });
@@ -242,6 +286,25 @@ export class SettleupComponent implements OnInit, OnDestroy {
   private fail(message: string): void {
     this.saving = false;
     this.error = message;
+  }
+
+  private check(groupIds: number[]): string {
+    return groupIds.length > 1 ? 'Check your groups.' : 'Check the group.';
+  }
+
+  /** What is owed in each group changed since the form was opened. Nothing is sent until the person confirms the new amount. */
+  private showNewDebts(groups: NonNullable<PersonAmount['groups']>): void {
+    const [{ from, to }] = this.debts;
+    const [me, person] = this.isMe(from) ? [from, to] : [to, from];
+    this.debts = debtsWith(person, me, groups);
+    if (this.debts.length === 1) this.open(this.debts[0]);
+    const amount = money(Math.abs(this.net));
+    this.fail('The balance has changed. ' + (
+      this.net < 0 ? `You owe ${person.name} ${amount} now.`
+        : this.net > 0 ? `${person.name} owes you ${amount} now.`
+          : this.debts.length ? `You and ${person.name} owe each other the same now.` : `You owe ${person.name} nothing now.`));
+    this.changed.emit();
+    this.focusCard();
   }
 
   /** The API refused the payment: probably someone else changed the balance meanwhile */
@@ -260,7 +323,7 @@ export class SettleupComponent implements OnInit, OnDestroy {
         if (wasFull) this.useFull(); // an amount the person typed stays
         this.fail(this.changedText);
         if (!this.limit) this.choosingPeople = false;
-        this.balancesChanged(groupId);
+        this.balancesChanged([groupId]);
         this.focusCard();
       },
       error: () => this.fail(refusal)
@@ -268,16 +331,16 @@ export class SettleupComponent implements OnInit, OnDestroy {
   }
 
   /** From the toast, when this form is closed and perhaps another page is open */
-  private undo(settlementId: number, groupId: number, user: string | null): void {
+  private undo(request: Observable<unknown>, groupIds: number[], user: string | null): void {
     if (signedInUser() !== user) return;
-    this.splitzService.onTakeBackSettlement(settlementId).pipe(finalize(() => this.balancesChanged(groupId))).subscribe({
+    request.pipe(finalize(() => this.balancesChanged(groupIds))).subscribe({
       next: () => this.splitzService.show('Payment taken back', 'success'),
-      error: error => this.splitzService.show(apiErrorMessage(error, "Undo wasn't confirmed. Check the group."), 'error', 5000)
+      error: error => this.splitzService.show(apiErrorMessage(error, `Undo wasn't confirmed. ${this.check(groupIds)}`), 'error', 5000)
     });
   }
 
-  private balancesChanged(groupId: number): void {
-    if (this.destroyed) this.splitzService.paymentChanged.next(groupId);
+  private balancesChanged(groupIds: number[]): void {
+    if (this.destroyed) groupIds.forEach(groupId => this.splitzService.paymentChanged.next(groupId));
     else this.changed.emit();
   }
 }

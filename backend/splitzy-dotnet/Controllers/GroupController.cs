@@ -565,12 +565,13 @@ namespace splitzy_dotnet.Controllers
                         PaidByUserId = s.PaidBy,
                         PaidToUserId = s.PaidTo,
                         Amount = Math.Round(s.Amount, 2),
-                        s.CreatedAt
+                        s.CreatedAt,
+                        RecordedByUserId = s.RecordedBy
                     })
                     .ToListAsync();
 
                 await AddMissingNamesAsync(userNameMap, expenses.Select(e => e.PaidByUserId).Concat(balances.Keys)
-                    .Concat(settlements.SelectMany(s => new[] { s.PaidByUserId, s.PaidToUserId })));
+                    .Concat(settlements.SelectMany(s => new[] { s.PaidByUserId, s.PaidToUserId, s.RecordedByUserId ?? s.PaidByUserId })));
 
                 // What the caller paid minus their share: positive means they lent, negative means they owe
                 var expenseList = expenses.Select(e => new
@@ -619,7 +620,9 @@ namespace splitzy_dotnet.Controllers
                     s.PaidToUserId,
                     PaidToName = userNameMap[s.PaidToUserId],
                     s.Amount,
-                    s.CreatedAt
+                    s.CreatedAt,
+                    s.RecordedByUserId,
+                    RecordedByName = s.RecordedByUserId is { } recorder ? userNameMap[recorder] : null
                 }).ToList();
 
                 return Ok(new

@@ -81,7 +81,7 @@ namespace splitzy_dotnet.Controllers
 
             var groupNames = groupMemberships.ToDictionary(gm => gm.GroupId, gm => gm.GroupName);
 
-            foreach (var debts in DebtsWithEachPerson(userId, allGroupBalances).GroupBy(d => d.PersonId))
+            foreach (var debts in ExpenseSimplifier.DebtsWithEachPerson(userId, allGroupBalances).GroupBy(d => d.PersonId))
             {
                 var net = debts.Sum(d => d.Amount);
                 if (net == 0)
@@ -122,33 +122,6 @@ namespace splitzy_dotnet.Controllers
                 GroupWiseSummary = groupWiseSummary
             });
         }
-
-        /// <summary>
-        /// What each person owes the user (positive) or is owed by the user (negative) in each group, after
-        /// simplifying the group's debts. The sum per person is their net across all groups.
-        /// </summary>
-        /// <param name="balances">Balances of every member of the user's groups.</param>
-        private static List<(int PersonId, int GroupId, decimal Amount)> DebtsWithEachPerson(int userId, IEnumerable<GroupBalance> balances)
-        {
-            var debts = new List<(int, int, decimal)>();
-
-            foreach (var group in balances.GroupBy(b => b.GroupId).OrderBy(g => g.Key))
-            {
-                // Sorted like the group page, so equal amounts are paired the same way
-                var netMap = new SortedDictionary<int, decimal>(group.ToDictionary(b => b.UserId, b => b.NetBalance));
-
-                foreach (var s in ExpenseSimplifier.Simplify(netMap))
-                {
-                    if (s.FromUser == userId)
-                        debts.Add((s.ToUser, group.Key, -s.Amount));
-                    else if (s.ToUser == userId)
-                        debts.Add((s.FromUser, group.Key, s.Amount));
-                }
-            }
-
-            return debts;
-        }
-
 
         /// <summary>
         /// Gets recent activity (expenses, payments and logs) for a specific user, newest first. If there is more, the last
@@ -388,7 +361,9 @@ namespace splitzy_dotnet.Controllers
                         s.CreatedAt,
                         GroupName = s.Group.Name,
                         PaidByName = s.PaidByNavigation.Name,
-                        PaidToName = s.PaidToNavigation.Name
+                        PaidToName = s.PaidToNavigation.Name,
+                        s.RecordedBy,
+                        RecordedByName = s.RecordedByNavigation!.Name
                     })
                     .ToListAsync();
 
@@ -403,7 +378,8 @@ namespace splitzy_dotnet.Controllers
                     Impact = new ActivityImpact { Type = "info", Amount = p.Amount },
                     GroupId = p.GroupId,
                     SettlementId = p.Id,
-                    PaidToName = p.PaidTo == userId ? "You" : p.PaidToName
+                    PaidToName = p.PaidTo == userId ? "You" : p.PaidToName,
+                    RecordedByName = p.RecordedBy == userId ? "You" : p.RecordedByName
                 }));
 
                 var sortedActivities = activities
@@ -510,7 +486,7 @@ namespace splitzy_dotnet.Controllers
                 .Where(b => groupIds.Contains(b.GroupId))
                 .ToListAsync();
 
-            var amountOwed = DebtsWithEachPerson(userId, balances).Where(d => d.PersonId == request.OwedUserId).Sum(d => d.Amount);
+            var amountOwed = ExpenseSimplifier.DebtsWithEachPerson(userId, balances).Where(d => d.PersonId == request.OwedUserId).Sum(d => d.Amount);
 
             if (amountOwed <= 0)
                 return BadRequest(new { success = false, message = "This person does not owe you anything" });

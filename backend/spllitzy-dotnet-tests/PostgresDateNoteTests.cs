@@ -82,6 +82,39 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task SettlementRecorderMigration_KeepsThePayments_AndLetsAnOlderApiWriteThem()
+        {
+            var name = _name + "_recorder";
+            await ExecuteAsync(_server, $"CREATE DATABASE {name}");
+            var connection = new NpgsqlConnectionStringBuilder(_server) { Database = name, Pooling = false }.ConnectionString;
+            try
+            {
+                await using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(connection).Options);
+                var migrations = db.Database.GetMigrations().ToList();
+                var ours = migrations.Single(m => m.EndsWith("_AddSettlementRecorder"));
+                var migrator = db.GetService<IMigrator>();
+                await migrator.MigrateAsync(migrations[migrations.IndexOf(ours) - 1]);
+
+                const string insert = "INSERT INTO settlements (id, group_id, paid_by, paid_to, amount, created_at) VALUES ";
+                await ExecuteAsync(connection, $"""
+                    INSERT INTO users (user_id, name, email, created_at, is_email_verified, is_registered)
+                        VALUES (1, 'Asha', 'asha@x.in', now(), true, true), (2, 'Ben', 'ben@x.in', now(), true, true);
+                    INSERT INTO groups (group_id, name) VALUES (1, 'Trip');
+                    {insert} (5, 1, 1, 2, 10, '2026-01-01');
+                    """);
+
+                await migrator.MigrateAsync(ours);
+                await ExecuteAsync(connection, insert + "(6, 1, 2, 1, 7.5, now())"); // an old pod
+                Assert.That(await db.Settlements.OrderBy(s => s.Id).Select(s => new { s.Id, s.PaidBy, s.Amount, s.RecordedBy }).ToListAsync(),
+                    Is.EqualTo(new[] { new { Id = 5, PaidBy = 1, Amount = 10m, RecordedBy = (int?)null }, new { Id = 6, PaidBy = 2, Amount = 7.5m, RecordedBy = (int?)null } }));
+            }
+            finally
+            {
+                await ExecuteAsync(_server, $"DROP DATABASE {name} WITH (FORCE)");
+            }
+        }
+
+        [Test]
         public async Task DateAndNote_AreKeptUnlessSent_AndTheNoteCanBeCleared()
         {
             var (group, asha, _, _) = await SeedThreeAsync();

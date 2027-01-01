@@ -30,7 +30,7 @@ Not there yet: currency conversion (rupees only), splitting a receipt item by it
 - **🧮 In the Android app**: A calculator in the expense form, and splits by percentage
 - **📊 Smart Calculations**: Automatic calculation of who owes whom and how much, exact to the paisa
 - **🕘 History and Restore**: See who changed what in an expense, and bring back a deleted one
-- **💳 Settlement Tracking**: Record payments, in full or in part, and undo a mistake
+- **💳 Settlement Tracking**: Record payments, in full or in part, settle everything with a person across groups at once, and undo a mistake
 - **📈 Spending Overview**: What a group spends per month and category, and your share of it
 - **📱 Responsive Design**: Made for desktop and phone browsers, in light and dark
 - **🔐 Secure Authentication**: Email and password or Google sign-in. Change your password or delete your account at any time
@@ -101,8 +101,7 @@ feature/fix branch ──PR──▶ beta ──PR (promotion)──▶ main ─
 | Pipeline | Trigger | Purpose |
 |----------|---------|---------|
 | **PR Build** (`pr-build.yml`) | Pull requests to `main` and `beta` | Branch policy (only `beta` → `main`), build and tests of backend and UI, end-to-end tests |
-| **Build and Deploy** (`build_and_deploy.yml`) | Push to `main`, manual | Builds changed images on a self-hosted runner in the cluster, pushes them to Docker Hub and rolls them out with `kubectl set image` (rolled back if the rollout fails) |
-| **Uptime** (`uptime.yml`) | Every 5 minutes, manual | Owner-only outage alert from GitHub (see [outage alerts](deploy/k8s/README.md)) |
+| **Build and Deploy** (`build_and_deploy.yml`) | Push to `main` (production) or `beta` (beta environment), manual | Builds changed images on a self-hosted runner in the cluster, pushes them to Docker Hub and rolls them out with `kubectl set image` (rolled back if the rollout fails) |
 | **Dependabot Manual Trigger** (`dependabot-manual.yml`) | Manual | Asks Dependabot to rebase or recreate its open pull requests |
 
 ## Security
@@ -126,10 +125,10 @@ A self-hosted k3s cluster, reached through a Cloudflare Tunnel: Cloudflare → `
 
 Self-hosted GitHub Actions runners in the cluster build the images and roll them out (see CI/CD above).
 
-**Outage alerts:** a watchdog CronJob emails verified users when Splitzy has been down for 5 minutes and again when it is back, and a GitHub workflow alerts the owner if the whole setup is unreachable. The watchdog can also tell the owner when RabbitMQ is down or an email failed for good. Details, apply steps and the test procedure: [`deploy/k8s/README.md`](deploy/k8s/README.md).
+**Outage alerts:** UptimeRobot checks the site, the API with its database, and the email and push queues from outside, and tells the owner. Details: [Outage alerts](Arch/outage-alerts.md).
 
 ### Beta
-- `beta` is the integration and test branch that every PR targets; there is no deployed beta site
+- `beta` is the integration and test branch that every PR targets. Merging into it deploys to the beta environment
 - Promotion is a `beta` → `main` PR; merging it deploys to production
 - Back up the production database before a promotion with migrations: the API applies them at startup
 - To go back to an older release, roll back the code and leave the database as it is. Never run a migration's `Down` on production: it can delete the expense history for good. See [Rolling back](Arch/system-overview.md#rolling-back)
@@ -161,7 +160,7 @@ Self-hosted GitHub Actions runners in the cluster build the images and roll them
 
 **Issues & Bugs**: [GitHub Issues](https://github.com/Splitzzyy/Splitzy/issues)
 
-**Documentation**: [architecture](Arch/README.md), [API](backend/splitzy-dotnet/Readme.md), [web app](UI/README.md), [outage watchdog](deploy/k8s/README.md)
+**Documentation**: [architecture](Arch/README.md), [API](backend/splitzy-dotnet/Readme.md), [web app](UI/README.md), [stuck emails](deploy/k8s/README.md)
 
 ## License
 

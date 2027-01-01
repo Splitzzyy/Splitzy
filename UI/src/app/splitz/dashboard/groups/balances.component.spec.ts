@@ -44,7 +44,7 @@ describe('BalancesComponent', () => {
   it('shows what you owe first, then what you get, then debts between others, each with its button', () => {
     const [others, get, owe] = [debt(8, 9, 1), debt(9, 7, 2.5), debt(7, 10, 2180.5)];
     render([others, get, owe]);
-    expect(lines()).toEqual(['RYou pay Riya₹2,180.50Settle up', 'MMeera pays you₹2.50RemindGot paid', 'DDev pays Meera₹1.00Record payment']);
+    expect(lines()).toEqual(['RYou pay Riya₹2,180.50Settle up', 'MMeera pays you₹2.50Got paidRemind', 'DDev pays Meera₹1.00Record payment']);
     ['Settle up', 'Got paid', 'Record payment'].forEach(press);
     expect(paid).toEqual([owe, get, others]);
   });

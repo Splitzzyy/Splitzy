@@ -295,6 +295,32 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task RecentActivity_Payments_SayWhoRecordedThem()
+        {
+            var (me, friend, groupId) = await SeedGroupAsync();
+            var bob = TestHelper.CreateTestUser("bob@example.com", "Bob");
+            _context.Add(bob);
+            await _context.SaveChangesAsync();
+            _context.Add(TestHelper.CreateTestGroupMember(groupId, bob.UserId));
+            await _context.SaveChangesAsync();
+            await AddExpenseAsync(groupId, bob.UserId, friend, "Taxi"); // Friend owes Bob 50
+            await SettleAsync(friend, groupId, friend, bob.UserId, 1m); // the payer
+            await SettleAsync(bob.UserId, groupId, friend, bob.UserId, 2m); // the receiver
+            await SettleAsync(me, groupId, friend, bob.UserId, 3m); // neither
+            _context.Add(new Settlement { GroupId = groupId, PaidBy = friend, PaidTo = bob.UserId, Amount = 4m, CreatedAt = new DateTime(2025, 1, 1) }); // from before it was stored
+            await _context.SaveChangesAsync();
+
+            async Task<IEnumerable<(decimal, string?)>> RecordersAsync(int caller)
+            {
+                TestHelper.SetCaller(_controller, caller);
+                return (await RecentAsync()).Where(a => a.Action == "settleup").Select(p => (p.Impact.Amount, p.RecordedByName));
+            }
+
+            Assert.That(await RecordersAsync(me), Is.EqualTo(new[] { (3m, "You"), (2m, "Bob"), (1m, "Friend"), (4m, null) }));
+            Assert.That(await RecordersAsync(bob.UserId), Is.EqualTo(new[] { (3m, "Me"), (2m, "You"), (1m, "Friend"), (4m, null) }));
+        }
+
+        [Test]
         public async Task RecentActivity_PaymentsOfOtherGroups_DoNotAppear()
         {
             var (me, friend, groupId) = await SeedGroupAsync();

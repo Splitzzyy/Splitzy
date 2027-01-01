@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
-import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { environment } from '../../../../environments/environment';
@@ -21,8 +21,10 @@ describe('GroupModalComponent', () => {
   const dashboardUrl = `${environment.apiBaseUrl}${environment.endpoints.DASHBOARD}`;
   let fixture: ComponentFixture<PageComponent>;
   let http: HttpTestingController;
+  let people: TestRequest;
   let navigate: jasmine.Spy;
   let show: jasmine.Spy;
+  const PEOPLE = [['Riya Shah', 'riya@example.com'], ['Ananya Nair', 'ananya@example.com'], ['Dev', 'dev@example.com'], ['Riya', 'r2@work.in']].map(([name, email]) => ({ name, email }));
 
   beforeEach(() => {
     localStorage.setItem('userId', '7');
@@ -37,6 +39,7 @@ describe('GroupModalComponent', () => {
     show = spyOn(TestBed.inject(SplitzService), 'show');
     fixture = TestBed.createComponent(PageComponent);
     refresh();
+    people = http.expectOne(`${environment.apiBaseUrl}/api/User/GetAllUsers`);
   });
 
   afterEach(() => {
@@ -50,7 +53,7 @@ describe('GroupModalComponent', () => {
   };
   const all = (selector: string) => [...fixture.nativeElement.querySelectorAll(selector)] as HTMLElement[];
   const text = (element?: HTMLElement) => element?.textContent!.replace(/\s+/g, ' ').trim();
-  const button = (label: string) => all('button').find(b => (b.ariaLabel ?? text(b)) === label) as HTMLButtonElement;
+  const button = (label: string) => all('button').find(b => (b.ariaLabel ?? [...b.childNodes].filter(node => node.nodeName !== 'APP-AVATAR').map(node => node.textContent).join('').replace(/\s+/g, ' ').trim()) === label) as HTMLButtonElement;
   const click = (label: string) => { button(label).click(); refresh(); };
   const nameField = () => all('#group-name')[0] as HTMLInputElement;
   const emailField = () => all('#group-email')[0] as HTMLInputElement;
@@ -277,6 +280,62 @@ describe('GroupModalComponent', () => {
       fixture.destroy();
       sent.error(new ProgressEvent('error'));
       expect(show.calls.allArgs()).toEqual([["The group wasn't confirmed. Check your groups.", 'error', 5000]]);
+    });
+  });
+
+  describe('people from other groups', () => {
+    const suggested = () => all('[aria-labelledby=group-people] button').map(b => {
+      const seen = b.cloneNode(true) as HTMLElement;
+      seen.querySelector('app-avatar')!.remove();
+      return text(seen);
+    });
+
+    it('are suggested, added with one press, and offered again once removed', () => {
+      expect(suggested()).toEqual([]);
+      people.flush(PEOPLE);
+      for (const typed of ['', 'e', 'ex', ' ex ']) {
+        type(emailField(), typed);
+        expect(suggested()).withContext(`fewer than three characters: "${typed}"`).toEqual([]);
+      }
+      type(emailField(), 'exa');
+      expect(suggested()).withContext('by name, without oneself').toEqual(['Add Dev dev@example.com', 'Add Riya Shah riya@example.com']);
+      click('Add Dev dev@example.com');
+      expect(emails()).toEqual(['Dev dev@example.com']);
+      expect([emailField().value, suggested()]).toEqual(['', []]);
+      expect(document.activeElement).withContext('its button is gone').toBe(all('ul')[0]);
+      type(nameField(), 'Goa trip');
+      type(emailField(), 'dev');
+      expect(suggested()).withContext('already on the list').toEqual([]);
+      click('Remove dev@example.com');
+      expect(suggested()).toEqual(['Add Dev dev@example.com']);
+      type(emailField(), 'riya');
+      click('Add Riya r2@work.in');
+      expect(create().request.body).toEqual({ groupName: 'Goa trip', userEmails: ['r2@work.in'] });
+    });
+
+    it('are found by name and address while typing, and what was typed is replaced', () => {
+      people.flush(PEOPLE);
+      type(emailField(), ' RIYA');
+      expect(suggested()).toEqual(['Add Riya r2@work.in', 'Add Riya Shah riya@example.com']);
+      type(emailField(), 'work');
+      click('Add Riya r2@work.in');
+      expect([emails(), emailField().value]).toEqual([['Riya r2@work.in'], '']);
+      type(emailField(), 'nobody');
+      expect(all('#group-people')).toEqual([]);
+    });
+
+    it('are at most six at a time', () => {
+      people.flush(Array.from({ length: 30 }, (_, i) => ({ name: `P${i}`, email: `p${i}@example.com` })));
+      type(emailField(), 'example');
+      expect(suggested().length).toBe(6);
+    });
+
+    it('are left out when they cannot be loaded', () => {
+      people.flush('', { status: 500, statusText: 'Error' });
+      type(emailField(), 'riya');
+      expect(suggested()).toEqual([]);
+      add('riya@example.com');
+      expect(emails()).toEqual(['riya@example.com']);
     });
   });
 });

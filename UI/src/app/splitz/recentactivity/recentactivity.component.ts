@@ -7,24 +7,25 @@ import { MainLayoutComponent } from '../../layout/main-layout/main-layout.compon
 import { IconComponent } from '../../shared/icon.component';
 import { ExpenseDetailsComponent } from '../expense-details/expense-details.component';
 import { ExpenseDetailsStore } from '../expense-details/expense-details.store';
+import { PaymentDetailsComponent } from '../payment-details/payment-details.component';
 import { SplitzService } from '../services/splitz.service';
 import { ActivityItem } from '../splitz.model';
 import { ActivityRowComponent } from './activity-row.component';
-import { ActivityRow, activityRows, rowKey } from './activity-rows';
+import { ActivityRow, activityRows, rowKey, target, targetSelector } from './activity-rows';
 
 const AT_ONCE = 5;
 const PAGE = 50;
 /** So many are loaded again after a change: the API allows 60 requests a minute, for everything the person does */
 const MOST_PAGES = 4;
-const isLive = (row: ActivityRow) => !!row.expenseId && !row.deleted;
+const isLive = (row: ActivityRow) => !!target(row) && !row.deleted;
 
 /**
- * What happened in all groups. The open expense is in the address (?expense=23): from 1280px in a panel next to the
+ * What happened in all groups. The open expense or payment is in the address (?expense=23): from 1280px in a panel next to the
  * list, which starts with the first one without changing the address, below that in a dialog.
  */
 @Component({
   selector: 'app-recentactivity',
-  imports: [ActivityRowComponent, ExpenseDetailsComponent, IconComponent],
+  imports: [ActivityRowComponent, ExpenseDetailsComponent, IconComponent, PaymentDetailsComponent],
   providers: [ExpenseDetailsStore],
   templateUrl: './recentactivity.component.html'
 })
@@ -78,22 +79,25 @@ export class RecentactivityComponent {
   private readonly media = matchMedia('(min-width: 80rem)'); // Tailwind's xl
   readonly wide = signal(this.media.matches);
 
-  private readonly inAddress = signal<number | null>(null);
-  /** The first expense that isn't deleted, and the same one for as long as it is in the list */
-  private readonly first = signal<number | null>(null);
+  readonly target = target;
+  private readonly inAddress = signal<string | null>(null);
+  /** The first one that isn't deleted, and the same one for as long as it is in the list */
+  private readonly first = signal<string | null>(null);
   /** With the close button, until another one is opened */
   private readonly closed = signal(false);
-  readonly open = computed(() => this.closed() ? null : this.inAddress() ?? (this.wide() ? this.first() : null));
-  /** An older API doesn't send the group with the details */
-  readonly openRow = computed(() => this.rows()?.find(row => row.expenseId === this.open()));
+  readonly open = computed(() => this.closed() ? null : this.known(this.inAddress()) ?? (this.wide() ? this.first() : null));
+  readonly openExpense = computed(() => Number(this.open()?.match(/^expense=(\d+)$/)?.[1]) || null);
+  /** Has all of a payment. Of an expense only the group, which an older API doesn't send with the details. */
+  readonly openRow = computed(() => this.rowOf(this.open()));
 
-  @ViewChild(ExpenseDetailsComponent) private details?: ExpenseDetailsComponent;
+  @ViewChild('details') private details?: ExpenseDetailsComponent | PaymentDetailsComponent;
   /** The row that was clicked: an expense has more rows when it was edited */
   private opener?: HTMLElement;
 
   constructor() {
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(query => {
-      this.inAddress.set(Number(query.get('expense')) || null);
+      const kind = ['payment', 'expense'].find(kind => Number(query.get(kind)));
+      this.inAddress.set(kind ? `${kind}=${Number(query.get(kind))}` : null);
       if (this.inAddress()) this.closed.set(false);
     });
 
@@ -176,9 +180,9 @@ export class RecentactivityComponent {
     });
   }
 
-  async show(expenseId: number, opener: HTMLElement): Promise<void> {
+  async show(what: string, opener: HTMLElement): Promise<void> {
     this.opener = opener;
-    const shown = await this.goTo(expenseId);
+    const shown = await this.goTo(what);
     if (shown !== false && this.wide()) this.afterRender(() => this.details?.focus()); // a dialog takes the focus itself
   }
 
@@ -195,17 +199,26 @@ export class RecentactivityComponent {
   private setRows(rows: ActivityRow[]): void {
     this.rows.set(rows);
     const live = rows.filter(isLive);
-    if (!live.some(row => row.expenseId === this.first())) this.first.set(live[0]?.expenseId ?? null);
+    if (!live.some(row => target(row) === this.first())) this.first.set(live.map(target)[0] ?? null);
   }
 
-  /** The new list is on its way; until then its rows are taken out here, and its older deletions stay. */
-  onDeleted(expenseId: number): void {
+  private rowOf(what: string | null): ActivityRow | undefined {
+    return this.rows()?.find(row => target(row) === what);
+  }
+
+  /** An expense is loaded from the API, a payment has to be in the list */
+  private known(what: string | null): string | null {
+    return what?.startsWith('payment') && !this.rowOf(what) ? null : what;
+  }
+
+  /** Deleted, or taken back. The new list is on its way; until then its rows are taken out here, and older deletions of an expense stay. */
+  onGone(what: string): void {
     const rows = this.rows() ?? [];
-    const others = rows.filter(row => row.expenseId !== expenseId || row.deletion)
-      .map(row => row.expenseId === expenseId ? { ...row, deleted: true } : row);
-    const at = rows.findIndex(row => row.expenseId === expenseId);
-    const next = (others.slice(Math.max(at, 0)).find(isLive) ?? others.filter(isLive).at(-1))?.expenseId;
-    const wasOpen = this.open() === expenseId;
+    const others = rows.filter(row => target(row) !== what || row.deletion)
+      .map(row => target(row) === what ? { ...row, deleted: true } : row);
+    const at = rows.findIndex(row => target(row) === what);
+    const next = target(others.slice(Math.max(at, 0)).find(isLive) ?? others.filter(isLive).at(-1) ?? {});
+    const wasOpen = this.open() === what;
     this.setRows(others);
     if (!wasOpen) return;
     if (!this.wide() || !next) return this.close(next);
@@ -214,11 +227,11 @@ export class RecentactivityComponent {
     this.focusRow(next);
   }
 
-  /** One step in the history for all expenses opened one after the other, so that Back closes them. */
-  private goTo(expenseId: number): Promise<boolean> {
+  /** One step in the history for all that are opened one after the other, so that Back closes them. */
+  private goTo(what: string): Promise<boolean> {
     const replaceUrl = !!this.inAddress();
     return this.router.navigate([], {
-      relativeTo: this.route, queryParams: { expense: expenseId }, replaceUrl, state: { fromList: !replaceUrl || this.cameFromList() }
+      relativeTo: this.route, queryParams: Object.fromEntries([what.split('=')]), replaceUrl, state: { fromList: !replaceUrl || this.cameFromList() }
     });
   }
 
@@ -226,9 +239,9 @@ export class RecentactivityComponent {
     return !!(this.location.getState() as { fromList?: boolean } | null)?.fromList;
   }
 
-  private focusRow(expenseId?: number | null): void {
+  private focusRow(what?: string | null): void {
     this.afterRender(() => {
-      const rows = [...this.page.querySelectorAll<HTMLElement>(`[data-expense="${expenseId}"]`)];
+      const rows = what ? [...this.page.querySelectorAll<HTMLElement>(targetSelector(what))] : [];
       (rows.find(row => row === this.opener) ?? rows[0] ?? this.page.querySelector<HTMLElement>('h1'))?.focus();
     });
   }

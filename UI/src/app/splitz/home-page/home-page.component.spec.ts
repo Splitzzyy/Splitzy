@@ -40,7 +40,7 @@ describe('HomePageComponent', () => {
 
   it('shows what others charge for, and that scanning is only in the Android app', () => {
     open();
-    const cards = [...page.querySelectorAll('h3')].map(h => [h.textContent!.trim(), h.nextElementSibling!.textContent!.trim()]);
+    const cards = [...page.querySelectorAll('h3:not([role=img] *)')].map(h => [h.textContent!.trim(), h.nextElementSibling!.textContent!.trim()]);
     expect(cards.map(([title]) => title)).toEqual([
       'Add as many as you like', 'Find any expense in a group', 'See where the money goes', 'Scan a receipt',
       'Smart simplify', 'Smart categorisation',
@@ -77,7 +77,7 @@ describe('HomePageComponent', () => {
 
   it('has one h1, and headings in order', () => {
     open();
-    const levels = [...page.querySelectorAll('h1, h2, h3, h4, h5, h6')].map(h => +h.tagName[1]);
+    const levels = [...page.querySelectorAll(':is(h1, h2, h3, h4, h5, h6):not([role=img] *)')].map(h => +h.tagName[1]);
     expect(levels.filter(level => level === 1).length).toBe(1);
     expect(levels[0]).toBe(1);
     levels.forEach((level, i) => expect(level).toBeLessThanOrEqual((levels[i - 1] ?? 0) + 1));
@@ -85,11 +85,15 @@ describe('HomePageComponent', () => {
 
   it('shows an example that adds up', () => {
     open();
-    const amounts = [...page.querySelector('[role=img]')!.textContent!.matchAll(/₹([\d,.]+\d)/g)].map(m => +m[1].replace(/,/g, ''));
-    const [spent, hotel, dinner, scooter, fuel, back] = amounts;
-    expect(amounts.length).toBe(6);
-    expect(hotel + dinner + scooter + fuel).toBe(spent);
-    expect(hotel - spent / 4).toBe(back);
+    const picture = page.querySelector('[role=img]')!;
+    const amounts = (text: string) => [...text.matchAll(/₹([\d,.]+\d)/g)].map(m => +m[1].replace(/,/g, ''));
+    const [dinner, scooter, hotel, ...more] = amounts(picture.textContent!);
+    const [shares, [lent, fuel, back]] = [more.slice(0, 4), more.slice(4)];
+    expect(more.length).toBe(7);
+    expect(shares).toEqual(Array(4).fill(hotel / 4));
+    expect(hotel - shares[0]).toBe(lent);
+    expect(hotel - (hotel + dinner + scooter + fuel) / 4).toBe(back);
+    expect(amounts(picture.ariaLabel!)).withContext('for screen readers').toEqual([hotel, back]);
   });
 
   it('does not scroll sideways on a phone, although the card is turned', () => {
@@ -103,6 +107,14 @@ describe('HomePageComponent', () => {
         expect(edge).withContext(`${width}px: ${card.querySelector('h3')!.textContent}`).toBeLessThanOrEqual(width - 20);
         for (const part of card.querySelectorAll('*')) expect(part.getBoundingClientRect().right).withContext(`${width}px: ${part.textContent}`).toBeLessThanOrEqual(edge - 16);
       }
+      const picture = copy.querySelector('[role=img]')!;
+      const { left, right } = picture.getBoundingClientRect();
+      for (const part of picture.querySelectorAll('*')) {
+        const box = part.getBoundingClientRect();
+        if (box.width) expect(box.left >= left && box.right <= right).withContext(`${width}px: ${part.textContent}`).toBeTrue();
+      }
+      const amount = picture.querySelector('app-receipt header p, app-receipt p')!;
+      expect(amount.scrollWidth).withContext(`${width}px: ${amount.textContent}`).toBeLessThanOrEqual(amount.clientWidth);
       copy.defaultView!.frameElement!.remove();
     }
   });

@@ -495,6 +495,7 @@ public partial class SplitzyContext : DbContext
             entity.Property(e => e.GroupId).HasColumnName("group_id");
             entity.Property(e => e.PaidBy).HasColumnName("paid_by");
             entity.Property(e => e.PaidTo).HasColumnName("paid_to");
+            entity.Property(e => e.RecordedBy).HasColumnName("recorded_by");
 
             entity.HasOne(d => d.Group).WithMany(p => p.Settlements)
                 .HasForeignKey(d => d.GroupId)
@@ -512,6 +513,12 @@ public partial class SplitzyContext : DbContext
                 .HasForeignKey(d => d.PaidTo)
                 .OnDelete(DeleteBehavior.Restrict)
                 .HasConstraintName("settlements_paid_to_fkey");
+
+            entity.HasOne(d => d.RecordedByNavigation)
+                .WithMany()
+                .HasForeignKey(d => d.RecordedBy)
+                .OnDelete(DeleteBehavior.SetNull)
+                .HasConstraintName("settlements_recorded_by_fkey");
         });
 
         modelBuilder.Entity<User>(entity =>

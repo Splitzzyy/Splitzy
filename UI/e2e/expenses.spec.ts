@@ -1,4 +1,5 @@
-import { createGroup, expectBalances, newExpense, openGroup, rupees, save, section } from './app';
+import { readFile } from 'node:fs/promises';
+import { createGroup, expectBalances, newExpense, openGroup, openMembers, pickDate, rupees, save, section } from './app';
 import { DATABASE, sql } from './database';
 import { expect, expectAccessible, test } from './fixtures';
 
@@ -72,6 +73,19 @@ test('expenses split equally, by amount and with several payers', async ({ perso
     await expect(search).toBeFocused();
   });
 
+  await test.step('export: all expenses, also during a search, with the keyboard', async () => {
+    await (await section(page, 'Expenses')).getByLabel('Search expenses').fill('dinner');
+    const details = await openMembers(page, 'Goa trip');
+    await expectAccessible(page);
+    await details.getByRole('button', { name: 'Export expenses' }).focus();
+    const [file] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Enter')]);
+    expect(file.suggestedFilename()).toMatch(/^Goa[ _]trip_Expenses\.csv$/); // WebKit on Linux replaces the space
+    const [head, ...lines] = (await readFile(await file.path(), 'utf8')).split('\n');
+    expect(head).toBe('\uFEFFDate,Expense Name,Amount,Paid By,You Owe,You Lent');
+    expect(lines.map(line => line.replace(/^\d+\/\d+\/\d{4},/, '')).sort()).toEqual([
+      '"Dinner",1000.2,"Anna",0,666.8', '"Fuel",900,"Anna +1",200,0', '"Hotel",2500.5,"Ben",1000,0']);
+  });
+
   await test.step('spending by month, with the keyboard', async () => {
     // Dinner goes to another month of this year, whatever today is
     const now = new Intl.DateTimeFormat('en', { timeZone: 'Asia/Kolkata', year: 'numeric', month: 'numeric' }).formatToParts();
@@ -140,7 +154,7 @@ test('an expense gets another date and a note, and keeps them after Undo', async
   const [day, label, before, beforeLabel] = ['2024-02-29', 'Thu 29 Feb 2024', '2023-12-31', 'Sun 31 Dec 2023'];
   await createGroup(page, 'Goa trip', [ben.email]);
   const form = await newExpense(page, 'Boat', '500');
-  await form.getByLabel('Date').fill(day);
+  await pickDate(form, day);
   await form.getByLabel('Note').fill('Paid in cash\n<b>Ben</b> has the bill');
   await expectAccessible(page);
   await save(page, form);
@@ -156,11 +170,12 @@ test('an expense gets another date and a note, and keeps them after Undo', async
 
   await details.getByRole('button', { name: 'Edit expense' }).click();
   const edit = page.getByRole('dialog', { name: 'Edit expense' });
-  await expect(edit.getByLabel('Date')).toHaveValue(day);
-  await edit.getByLabel('Date').fill(before);
+  await expect(edit.getByRole('button', { name: `Date, ${label}` })).toBeVisible();
+  await pickDate(edit, before);
   await edit.getByLabel('Note').fill('');
   await edit.getByRole('button', { name: 'Save changes' }).click();
   await expect(edit).toBeHidden();
+  await details.getByRole('button', { name: 'History' }).click();
   const last = details.locator('app-expense-history').getByRole('listitem').first();
   await expect(last).toContainText(`Date: ${label} to ${beforeLabel}`);
   await expect(last).toContainText('Note removed');
@@ -194,6 +209,7 @@ test('the buttons of the question about deleting stay in place when the history 
 
   await (await section(page, 'Expenses')).getByRole('button', { name: /Dinner/ }).click();
   const details = page.getByRole('dialog', { name: 'Expense', exact: true });
+  await details.getByRole('button', { name: 'History' }).click();
   await details.getByRole('button', { name: 'Delete' }).click();
   const [keep, confirm] = ['Keep it', 'Delete expense'].map(name => details.getByRole('button', { name }));
   await expect(keep).toBeFocused();

@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { afterNextRender, Component, computed, DestroyRef, ElementRef, EventEmitter, inject, Injector, Input, OnChanges, Output, signal, SimpleChanges, ViewChild } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, ElementRef, EventEmitter, inject, Injector, Input, OnChanges, Output, signal, SimpleChanges, viewChild, ViewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { catchError, filter, finalize, map, merge, of, Subject, Subscription, switchMap, takeUntil } from 'rxjs';
@@ -7,7 +7,7 @@ import { AvatarComponent } from '../../shared/avatar.component';
 import { DialogComponent } from '../../shared/dialog.component';
 import { IconComponent } from '../../shared/icon.component';
 import { MoneyPipe } from '../../shared/money.pipe';
-import { TileComponent } from '../../shared/tile.component';
+import { ReceiptComponent } from '../../shared/receipt.component';
 import { ExpenseModalComponent } from '../dashboard/expense-modal/expense-modal.component';
 import { SplitzService } from '../services/splitz.service';
 import { ExpenseCategory, ExpenseDetails } from '../splitz.model';
@@ -19,6 +19,8 @@ import { ExpenseDetailsStore } from './expense-details.store';
 import { ExpenseHistoryComponent } from './expense-history.component';
 import { showRestored, undoDelete } from './undo-delete';
 
+type Tab = 'Receipt' | 'People' | 'History';
+
 /**
  * Everything about one expense, with Edit and Delete, or Restore when it is deleted. Brings its own dialog, or with `panel` a card for the page. The
  * page provides ExpenseDetailsStore. After an edit it reloads by itself, and SplitzService.changed$ tells everyone else.
@@ -26,7 +28,7 @@ import { showRestored, undoDelete } from './undo-delete';
 @Component({
   selector: 'app-expense-details',
   // The form is only used in @defer, so it is loaded when first opened
-  imports: [AvatarComponent, DialogComponent, ExpenseModalComponent, ExpenseHistoryComponent, IconComponent, MoneyPipe, NgTemplateOutlet, RouterLink, TileComponent],
+  imports: [AvatarComponent, DialogComponent, ExpenseModalComponent, ExpenseHistoryComponent, IconComponent, MoneyPipe, NgTemplateOutlet, ReceiptComponent, RouterLink],
   host: { class: 'contents' },
   templateUrl: './expense-details.component.html'
 })
@@ -72,24 +74,36 @@ export class ExpenseDetailsComponent implements OnChanges {
   /** The page is gone or the person signed out: an answer that arrives now does nothing here */
   private left = false;
 
-  readonly day = computed(() => plainDayLabel(expenseDay(this.expense() ?? {})));
+  readonly day = computed(() => plainDayLabel(expenseDay(this.expense() ?? {}), 0)); // with the year, never "Today"
   readonly deletedDay = computed(() => dayLabel(this.expense()?.deletedAt));
   readonly category = computed(() => ExpenseCategory[this.expense()?.category ?? -1]);
   readonly payers = computed(() => {
     const { payments, paidBy, amount } = this.expense()!;
     return payments?.length ? payments : [{ ...paidBy, amount }];
   });
-  readonly splitTitle = computed(() => {
+  /** In paise, between the largest and the smallest share. Equal shares can differ by one. */
+  private readonly difference = computed(() => {
     const shares = this.expense()!.splits.map(share => toPaise(share.amount));
-    // Equal shares can differ by one paisa
-    return Math.max(...shares) - Math.min(...shares) > 1 ? 'Split by amount' : `Split equally, ${shares.length} ${shares.length === 1 ? 'person' : 'people'}`;
+    return Math.max(...shares) - Math.min(...shares);
   });
+  readonly splitTitle = computed(() => {
+    const people = this.expense()!.splits.length;
+    return this.difference() > 1 ? 'Split by amount' : `Split equally, ${people} ${people === 1 ? 'person' : 'people'}`;
+  });
+  readonly each = computed(() => this.difference() > 1 ? `${this.expense()!.splits.length} people`
+    : `${this.difference() ? 'about ' : ''}${new MoneyPipe().transform(this.expense()!.splits[0].amount)} each`);
+  /** Too many people for the receipt: they have a tab */
+  readonly crowded = computed(() => this.expense()!.splits.length > 5);
+  readonly tabs = computed((): Tab[] => this.crowded() ? ['Receipt', 'People', 'History'] : ['Receipt', 'History']);
+  private readonly peopleShown = signal(false);
+  private readonly history = viewChild(ExpenseHistoryComponent);
+  readonly shownTab = computed((): Tab => this.history()?.open() ? 'History' : this.peopleShown() && this.crowded() ? 'People' : 'Receipt');
   /** What it means for the person; no amount when they aren't part of it */
   readonly mine = computed(() => {
     const share = this.expense()!.splits.find(part => part.userId === this.me)?.amount;
     const lent = (toPaise(this.payers().find(part => part.userId === this.me)?.amount ?? 0) - toPaise(share ?? 0)) / 100;
     return lent > 0 ? { lent: true, text: 'You lent', amount: lent }
-      : share == null ? { text: "You're not part of this expense" } : { text: 'Your share is', amount: share };
+      : share == null ? { text: "You're not part of this expense" } : { text: 'Your share', amount: share };
   });
 
   constructor() {
@@ -118,6 +132,7 @@ export class ExpenseDetailsComponent implements OnChanges {
   ngOnChanges({ expenseId }: SimpleChanges): void {
     if (!expenseId) return;
     this.people?.unsubscribe();
+    this.peopleShown.set(false);
     this.expense.set(null);
     this.failure.set(null);
     this.asking.set(false);
@@ -147,6 +162,22 @@ export class ExpenseDetailsComponent implements OnChanges {
 
   nameOf(person: { userId: number; userName: string | null }): string {
     return person.userId === this.me ? 'You' : person.userName || 'Someone';
+  }
+
+  show(tab: Tab, content: HTMLElement): void {
+    if (this.shownTab() === tab) return;
+    this.peopleShown.set(tab === 'People');
+    const history = this.history()!;
+    if (history.open() !== (tab === 'History')) history.toggle();
+    content.parentElement!.scrollTop = 0;
+    content.querySelector<HTMLElement>(`[data-tab=${tab}]`)!.focus(); // the line in the receipt is gone now
+  }
+
+  /** What a tab shows. Hidden it keeps its place, as far as the window has room: the window must not change its height under the pointer.
+   * The pixels are all that is not the tab, in a window without room for it: margin, title, padding, tabs, gap and buttons.
+   * Dialog: 40 + 68 + 36 + 54 + 6 + 94. Panel: 64 + 44 + 32 + 54 + 6 + 50. */
+  pane(shown: boolean): string {
+    return 'lg:[grid-area:2/1]' + (shown ? '' : ' lg:invisible lg:overflow-hidden ' + (this.panel ? 'lg:max-h-[calc(100dvh-250px)]' : 'lg:max-h-[calc(100dvh-298px)]'));
   }
 
   /** For a page that opened it as a panel; a dialog takes the focus itself. */

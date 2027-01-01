@@ -30,7 +30,8 @@ test('someone new joins by invite link in a second browser session', async ({ pe
   await expect(page.getByRole('heading', { name: 'Ladakh', level: 1 })).toBeVisible();
 
   await anna.page.reload();
-  await anna.page.getByRole('button', { name: '3 members' }).click();
+  await expect(anna.page.getByText('3 members', { exact: true })).toBeVisible();
+  await openMembers(anna.page, 'Ladakh');
   await expect(anna.page.getByRole('dialog', { name: 'Ladakh' }).getByRole('listitem').filter({ hasText: email })).toContainText('Cara');
 });
 
@@ -114,7 +115,7 @@ test('remove, leave and delete are refused with open balances and work after set
     await expect(form.getByLabel('Amount')).toHaveValue('100.00');
     await expectAccessible(page);
     await form.getByRole('button', { name: 'Record payment' }).click();
-    await expect(page.getByText('Payment recorded')).toBeVisible();
+    await expect(page.getByText('You paid Anna ₹100.00')).toBeVisible();
   }
   await expectBalances('Kerala', [[anna, 0], [ben, 0], [cara, 0]]);
 
@@ -138,4 +139,25 @@ test('remove, leave and delete are refused with open balances and work after set
     await page.goto('/all-groups');
     await expect(page.getByRole('heading', { name: 'Start with a group' })).toBeVisible();
   }
+});
+
+test('someone from an earlier group is suggested for a new one', async ({ person }) => {
+  const [anna, ben] = await Promise.all([person('Anna'), person('Ben')]);
+  const { page } = anna;
+  await createGroup(page, 'Goa trip', [ben.email]);
+  await page.goto('/all-groups');
+  await page.getByRole('main').getByRole('button', { name: 'New group' }).click();
+  const form = page.getByRole('dialog', { name: 'New group' });
+  await form.getByLabel('Group name').fill('Flat 302');
+  await expect(form.getByText('From your other groups')).toHaveCount(0);
+  await form.getByLabel('Add people by email').fill('ben');
+  await expectAccessible(page);
+  await form.getByRole('button', { name: `Add Ben ${ben.email}` }).click();
+  await expect(form.getByRole('listitem').filter({ hasText: 'Ben' })).toContainText(ben.email);
+  await expectAccessible(page);
+  await form.getByRole('button', { name: 'Create group' }).click();
+  await expect(page.getByRole('main').getByRole('heading', { level: 1, name: 'Flat 302' })).toBeVisible();
+
+  await ben.page.goto('/all-groups');
+  await expect(ben.page.getByRole('main').getByRole('link', { name: /Flat 302/ })).toBeVisible();
 });

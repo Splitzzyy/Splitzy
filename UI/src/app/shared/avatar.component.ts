@@ -7,7 +7,7 @@ const TINTS = ['bg-avatar-0', 'bg-avatar-1', 'bg-avatar-2', 'bg-avatar-3', 'bg-a
   selector: 'app-avatar',
   host: {
     'aria-hidden': 'true',
-    '[class]': '"inline-flex flex-none items-center justify-center rounded-field font-semibold text-on-avatar " + tint',
+    '[class]': '"inline-flex flex-none items-center justify-center rounded-full font-semibold text-on-avatar " + tint',
     '[style.width.px]': 'size', '[style.height.px]': 'size'
   },
   template: `{{ letter }}`

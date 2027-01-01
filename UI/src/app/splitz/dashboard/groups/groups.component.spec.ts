@@ -15,6 +15,7 @@ import { FILLS_PAGE } from '../../services/api-availability.service';
 import { DashboardStore } from '../../services/dashboard.store';
 import { SplitzService } from '../../services/splitz.service';
 import { ExpenseDetailsComponent } from '../../expense-details/expense-details.component';
+import { PaymentDetailsComponent } from '../../payment-details/payment-details.component';
 import { ExpenseModalComponent } from '../expense-modal/expense-modal.component';
 import { MembersDialogComponent } from '../members-dialog/members-dialog.component';
 import { SettleupComponent } from '../settleup/settleup.component';
@@ -95,6 +96,7 @@ describe('GroupsComponent', () => {
   it('shows the balance, the expenses, who pays whom and the spending', async () => {
     await open();
     expect(text('h1')).toBe('Trip');
+    expect(text('h1 + p')).toBe('2 members');
     expect(text()).toContain('You owe₹100.00');
     expect(text('ul')).toContain('Expense 1');
     expect(text('app-group-balances')).toContain('You pay P8₹100.00');
@@ -182,6 +184,31 @@ describe('GroupsComponent', () => {
   });
 
   describe('loading', () => {
+    it('does not move the page when the name arrives', async () => {
+      await open(null);
+      const heights = () => [360, 1024].map(width => {
+        const copy = renderAtWidth(page(), width);
+        const height = copy.querySelector('app-groups > div > div')!.getBoundingClientRect().height;
+        copy.defaultView!.frameElement!.remove();
+        return height;
+      });
+      const before = heights();
+      http.expectOne(OVERVIEW).flush(group());
+      refresh();
+      expect(heights()).toEqual(before);
+    });
+
+    it('the icons on the color of the group have its text color on a phone', async () => {
+      await open();
+      for (const [width, same] of [[412, true], [1024, false]] as const) {
+        const copy = renderAtWidth(page(), width);
+        const color = (selector: string) => copy.defaultView!.getComputedStyle(copy.querySelector(selector)!).color;
+        expect(color('[aria-label=Back]')).toBe(color('h1'));
+        expect(color('[aria-label="Group details"]') === color('h1')).withContext(`${width}px, from 1024px a white button`).toBe(same);
+        copy.defaultView!.frameElement!.remove();
+      }
+    });
+
     it('asks once, without a limit', async () => {
       await open(null);
       const request = http.expectOne(r => r.url === OVERVIEW);
@@ -372,8 +399,11 @@ describe('GroupsComponent', () => {
 
     it('can be cleared with a button in the box, in every browser', async () => {
       await open(trip());
+      const room = () => getComputedStyle(box()).paddingRight;
       expect(buttons('Clear search')).toEqual([]);
+      expect(room()).withContext('for the hint').toBe('16px');
       search('fuel');
+      expect(room()).withContext('for the button').toBe('48px');
       press('Clear search');
       expect(names().length).toBe(3);
       expect(document.activeElement).toBe(box());
@@ -560,10 +590,24 @@ describe('GroupsComponent', () => {
       });
     }
 
-    it('a payment is not a button', async () => {
-      await open(group({ settlements: [{ settlementId: 1, paidByUserId: 8, paidByName: 'Bob', paidToUserId: 7, paidToName: 'Me', amount: 5, createdAt: '2026-01-01T00:00:00' }] }));
-      const row = [...page().querySelectorAll('li[data-row]')].find(li => li.textContent!.includes('Bob paid you'))!;
-      expect(row.querySelector('button')).toBeNull();
+    it('a payment opens too, and undoing it reloads the group once and goes to the next row', async () => {
+      const payment = { settlementId: 4, paidByUserId: 8, paidByName: 'Bob', paidToUserId: 7, paidToName: 'Me', amount: 5, createdAt: '2099-01-01T00:00:00', recordedByUserId: 7, recordedByName: 'Me' };
+      await open(group({ expenses: [expense(1)], settlements: [payment] }));
+      page().querySelector<HTMLElement>('[data-payment="4"]')!.click();
+      await opened(PaymentDetailsComponent);
+      expect(text('app-payment-details dl')).toMatch(/Group\s*Trip.*Recorded by\s*You/);
+      press('Close');
+      expect((await focused(), document.activeElement as HTMLElement).dataset['payment']).toBe('4');
+
+      page().querySelector<HTMLElement>('[data-payment="4"]')!.click();
+      await opened(PaymentDetailsComponent);
+      press('Undo');
+      press('Undo payment');
+      http.expectOne(request => request.method === 'DELETE' && request.url.endsWith('/api/Settleup/4')).flush({});
+      refresh();
+      expect(dialog(PaymentDetailsComponent)).toBeUndefined();
+      await reloaded(group({ expenses: [expense(1)] }));
+      expect(await focused()).toBe('1');
     });
   });
 
@@ -641,7 +685,7 @@ describe('GroupsComponent', () => {
   describe('the members dialog', () => {
     beforeEach(async () => {
       await open();
-      press('2 members');
+      press('Group details');
       await opened(MembersDialogComponent);
       http.match(r => r.url.includes('invite-link'));
     });
@@ -656,7 +700,7 @@ describe('GroupsComponent', () => {
       http.expectOne(r => r.url.includes(environment.endpoints.ADDUSERTOGROUP)).flush({});
       await reloaded(group({ membersCount: 3, members: [...group().members, { memberId: 9, memberName: 'Cara', memberEmail: '' }] }));
       expect(text('app-members-dialog')).toContain('Cara');
-      expect(buttons('3 members').length).toBe(1);
+      expect(text('h1 + p')).toBe('3 members');
     });
 
     it('does not ask for a group that was just left, while the next page is loaded', async () => {
@@ -676,7 +720,7 @@ describe('GroupsComponent', () => {
     });
   });
 
-  for (const width of [360, 412, 1023, 1024, 1299, 1300, 1920]) {
+  for (const width of [320, 360, 412, 1023, 1024, 1299, 1300, 1920]) {
     it(`fits ${width}px, with long names and large amounts`, async () => {
       const long = 'Venkatanarasimharajuvaripeta'.repeat(2);
       await open(group({
@@ -687,6 +731,10 @@ describe('GroupsComponent', () => {
       try {
         const box = (selector: string) => copy.querySelector(selector)!.getBoundingClientRect();
         expect(copy.documentElement.scrollWidth).withContext('no sideways scrolling').toBeLessThanOrEqual(width);
+        const [title, details] = [box('h1'), box('[aria-label="Group details"]')];
+        expect(title.width).withContext('room for the name').toBeGreaterThanOrEqual(width / 2);
+        expect(details.left).toBeGreaterThanOrEqual(title.right);
+        expect(Math.min(details.width, details.height)).toBeGreaterThanOrEqual(44);
         const [expenses, balances, spending] = ['expenses', 'balances', 'spending'].map(id => box(`[aria-labelledby=${id}-title]`));
         if (width < 1024) expect([balances.width, spending.width]).toEqual([0, 0]);
         else {

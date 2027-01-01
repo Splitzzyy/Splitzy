@@ -1,10 +1,18 @@
 <app-dialog [title]="title" [busy]="saving" (closed)="close.emit()" #dialog>
   @if (!current && debts.length > 1) {
-  <h3 class="mb-3 font-medium">Which group?</h3>
+  @if (all) {
+  <section #card tabindex="-1" aria-labelledby="settle-all" class="mb-6 flex flex-col items-center gap-1 text-center outline-none">
+    <ng-container [ngTemplateOutlet]="people" />
+    <h3 id="settle-all" class="mt-2 font-semibold wrap-anywhere">Settle everything with {{ isMe(payment.from) ? payment.to.name : payment.from.name }}</h3>
+    <p class="my-1 text-[clamp(32px,11vw,47px)] leading-tight font-bold tracking-[-.045em] tabular-nums">{{ (net < 0 ? -net : net) / 100 | money }}</p>
+    <p class="text-mute wrap-anywhere">{{ line }}</p>
+  </section>
+  }
+  <h3 class="mb-3 font-medium">{{ all ? 'Or settle only one group' : 'Which group?' }}</h3>
   <ul class="rounded-card border border-line bg-card px-[18px] py-1">
     @for (debt of debts; track debt.groupId) {
     <li class="border-b border-line last:border-b-0">
-      <button type="button" (click)="open(debt); focusCard()"
+      <button type="button" [disabled]="saving" (click)="error = ''; open(debt); focusCard()"
         class="flex min-h-[62px] w-full cursor-pointer items-center justify-between gap-3 py-2 text-left">
         <span class="min-w-0">
           <span class="block font-semibold wrap-anywhere">{{ debt.groupName }}</span>
@@ -22,20 +30,16 @@
   @if (current && limit) {
   <form id="settle-form" (submit)="$event.preventDefault(); save()">
     <fieldset [disabled]="saving || loading" class="min-w-0">
-      <div #card tabindex="-1" class="flex flex-col gap-2 rounded-[20px] border border-line bg-card p-[18px]">
-        <div class="flex items-center gap-2.5">
-          <app-avatar [name]="current.from.name" [userId]="current.from.id" [size]="36" />
-          <app-icon name="arrow-right" class="text-mute" />
-          <app-avatar [name]="current.to.name" [userId]="current.to.id" [size]="36" />
-          <span class="min-w-0 font-medium wrap-anywhere">{{ line }}</span>
-        </div>
+      <div #card tabindex="-1" class="flex flex-col items-center gap-2 text-center outline-none">
+        <ng-container [ngTemplateOutlet]="people" />
+        <p class="mt-1 font-semibold wrap-anywhere">{{ line }}</p>
 
         @if (choosingPeople) {
-        <div class="grid gap-3 pt-2 pb-1 sm:grid-cols-2">
+        <div class="grid w-full gap-3 pt-2 pb-1 text-left sm:grid-cols-2">
           <div class="min-w-0">
             <label for="settle-from" class="text-sm text-mute">Who paid?</label>
             <select #payer id="settle-from" (change)="pick(+payer.value, current.to.id)"
-              class="mt-1 h-[50px] w-full rounded-field border border-field-edge bg-soft px-3">
+              class="mt-1 h-[50px] leading-[50px] w-full rounded-field bg-track pl-3">
               @for (person of payers; track person.userId) {
               <option [value]="person.userId" [selected]="person.userId === current.from.id">{{ isMe({ id: person.userId }) ? 'You' : person.name }}</option>
               }
@@ -44,7 +48,7 @@
           <div class="min-w-0">
             <label for="settle-to" class="text-sm text-mute">Who received it?</label>
             <select #receiver id="settle-to" (change)="pick(current.from.id, +receiver.value)"
-              class="mt-1 h-[50px] w-full rounded-field border border-field-edge bg-soft px-3">
+              class="mt-1 h-[50px] leading-[50px] w-full rounded-field bg-track pl-3">
               @for (person of receivers; track person.userId) {
               <option [value]="person.userId" [selected]="person.userId === current.to.id">{{ isMe({ id: person.userId }) ? 'You' : person.name }}</option>
               }
@@ -53,17 +57,18 @@
         </div>
         }
 
-        <label for="settle-amount" class="text-sm text-mute">Amount</label>
-        <div class="flex items-baseline gap-1.5 border-b border-line">
-          <span aria-hidden="true" class="text-[34px] font-medium text-mute">₹</span>
+        <label for="settle-amount" class="sr-only">Amount</label>
+        <div class="@container w-full">
+        <div class="big-amount" [style.--length]="amount.length">
+          <span aria-hidden="true">₹</span>
           <input #field id="settle-amount" type="text" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="0.00"
             [value]="amount" (input)="amount = field.value" [attr.aria-invalid]="!valid" aria-describedby="settle-note"
-            class="h-16 w-full min-w-0 flex-1 bg-transparent font-semibold tabular-nums placeholder:text-mute"
-            [class]="amount.length > 8 ? 'text-[32px]' : 'text-[46px]'">
+>
         </div>
-        <p id="settle-note" aria-live="polite" class="pt-1 font-medium wrap-anywhere" [class]="valid ? 'text-get' : 'text-owe'">{{ note }}</p>
+        </div>
+        <p id="settle-note" aria-live="polite" class="rounded-full px-4 py-1.5 text-sm font-semibold wrap-anywhere" [class]="valid ? 'bg-get-bg text-get' : 'bg-owe-bg text-owe'">{{ note }}</p>
         @if (typed !== limit) {
-        <button type="button" class="btn btn-text btn-sm self-start" (click)="useFull(); focusCard()">Use the full {{ limit / 100 | money }}</button>
+        <button type="button" class="btn btn-text btn-sm" (click)="useFull(); focusCard()">Use the full {{ limit / 100 | money }}</button>
         }
       </div>
     </fieldset>
@@ -73,19 +78,41 @@
   @if (error) {
   <p role="alert" class="mt-4 font-medium text-err wrap-anywhere">{{ error }}</p>
   }
-  @if (canChangePeople) {
-  <button type="button" class="btn btn-text btn-sm mt-3" [disabled]="saving || loading" [attr.aria-busy]="loading"
-    (click)="changePeople()">{{ loading ? 'Loading people' : 'Change people' }}</button>
+  @if (canChangePeople && !(current && limit)) {
+  <ng-container [ngTemplateOutlet]="changeButton" />
   }
 
   @if (current && limit) {
   <div footer class="flex flex-col gap-3">
-    <p class="text-mute wrap-anywhere">{{ hint }}</p>
+    <p class="text-center text-sm text-pretty text-mute wrap-anywhere">{{ hint }}</p>
     <button form="settle-form" class="btn btn-main" [disabled]="saving || loading || !valid" [attr.aria-busy]="saving">
       @if (!saving) {<app-icon name="check" [size]="19" [stroke]="2.4" />}{{ saving ? 'Recording payment' : 'Record payment' }}</button>
+    @if (canChangePeople) {
+    <ng-container [ngTemplateOutlet]="changeButton" />
+    }
   </div>
   }
-  @if (error && !limit) {
+  @if (all) {
+  <div footer class="flex flex-col gap-3">
+    <p class="text-center text-sm text-pretty text-mute wrap-anywhere">{{ hint }}</p>
+    <button type="button" class="btn btn-main" [disabled]="saving" [attr.aria-busy]="saving" (click)="saveAll()">
+      @if (!saving) {<app-icon name="check" [size]="19" [stroke]="2.4" />}{{ saving ? 'Recording payment' : 'Settle everything' }}</button>
+  </div>
+  }
+  @if (error && !limit && !all) {
   <button #closeButton footer type="button" class="btn btn-main w-full" (click)="dialog.close()">Close</button>
   }
 </app-dialog>
+
+<ng-template #people>
+  <div class="flex items-center gap-4">
+    <app-avatar [name]="payment.from.name" [userId]="payment.from.id" [size]="64" class="text-2xl" />
+    <app-icon name="arrow-right" [size]="28" [stroke]="2.2" class="text-brand" />
+    <app-avatar [name]="payment.to.name" [userId]="payment.to.id" [size]="64" class="text-2xl" />
+  </div>
+</ng-template>
+
+<ng-template #changeButton>
+  <button type="button" class="btn btn-text btn-sm self-center" [disabled]="saving || loading" [attr.aria-busy]="loading"
+    (click)="changePeople()">{{ loading ? 'Loading people' : 'Change people' }}</button>
+</ng-template>

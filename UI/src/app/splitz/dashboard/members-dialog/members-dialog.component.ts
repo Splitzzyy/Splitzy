@@ -5,7 +5,9 @@ import { Router } from '@angular/router';
 import { finalize, Observable } from 'rxjs';
 import { AvatarComponent } from '../../../shared/avatar.component';
 import { DialogComponent } from '../../../shared/dialog.component';
+import { groupLook } from '../../../shared/group-look';
 import { IconComponent } from '../../../shared/icon.component';
+import { TileComponent } from '../../../shared/tile.component';
 import { MoneyPipe } from '../../../shared/money.pipe';
 import { SplitzService } from '../../services/splitz.service';
 import { InviteLink } from '../../splitz.model';
@@ -53,7 +55,7 @@ const money = (amount: number) => new MoneyPipe().transform(Math.abs(amount));
 /** Everything about a group's people (#268): invite link, adding, removing, leaving, export, renaming and deleting the group. */
 @Component({
   selector: 'app-members-dialog',
-  imports: [AvatarComponent, DatePipe, DialogComponent, IconComponent, RenameGroupComponent],
+  imports: [AvatarComponent, DatePipe, DialogComponent, IconComponent, RenameGroupComponent, TileComponent],
   templateUrl: './members-dialog.component.html'
 })
 export class MembersDialogComponent implements OnInit, OnChanges {
@@ -105,6 +107,10 @@ export class MembersDialogComponent implements OnInit, OnChanges {
 
   ngOnInit(): void {
     if (this.hasInviteLink) this.loadLink();
+  }
+
+  get look() {
+    return groupLook(this.overview.name);
   }
 
   get hasInviteLink(): boolean {

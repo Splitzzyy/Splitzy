@@ -509,6 +509,7 @@ namespace spllitzy_dotnet_tests
 
             Assert.That(PushDispatcher.Text(settle, 1, names, "Goa").Body, Is.EqualTo("Ravi paid you ₹500.00"));
             Assert.That(PushDispatcher.Text(settle, 2, names, "Goa").Body, Is.EqualTo("You paid Asha ₹500.00"));
+            Assert.That(PushDispatcher.Text(settle, 1, names, null), Is.EqualTo(("Splitzy", "Ravi paid you ₹500.00")), "for all groups together (#305)");
         }
 
         [Test]

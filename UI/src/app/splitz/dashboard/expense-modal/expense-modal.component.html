@@ -4,51 +4,47 @@
   } @else {
   <!-- ngNoForm: the browser's form, only for Enter. (With Angular's form every ngModel would need a name.) -->
   <form id="expense-form" ngNoForm novalidate (submit)="saveExpense(); $event.preventDefault()" (wheel)="onWheel($event)"
-    class="flex flex-col gap-[22px] lg:grid lg:grid-cols-2 lg:items-start lg:gap-9">
-    <div class="flex min-w-0 flex-col gap-[22px]">
-      <div class="rounded-[20px] border border-line bg-card px-[18px] pt-3.5 pb-1.5 max-[400px]:px-3.5">
-        <label for="expense-amount" class="text-sm text-mute">Amount</label>
-        <div class="flex items-baseline gap-1.5 border-b border-line focus-within:border-brand focus-within:shadow-[0_1px_0_var(--brand)]">
-          <span aria-hidden="true" class="text-[34px] font-medium text-mute">₹</span>
-          <input id="expense-amount" type="number" inputmode="decimal" autocomplete="off" placeholder="0.00" step="0.01" min="0" max="99999999.99"
-            [attr.autofocus]="addOrEdit === 'Edit' ? null : ''" [(ngModel)]="amount" (ngModelChange)="onAmountChange()"
-            [class]="(amount ?? 0) < 100000 ? 'text-[46px]' : 'text-[32px]'"
-            class="h-16 w-full min-w-0 font-semibold tabular-nums outline-none placeholder:text-mute">
-        </div>
-        <div class="flex items-center gap-2.5">
-          <label for="expense-name" class="sr-only">What was it for?</label>
-          <input id="expense-name" type="text" autocomplete="off" maxlength="255" placeholder="What was it for?"
-            [(ngModel)]="description" (ngModelChange)="onDescriptionChange()"
-            class="h-[54px] w-full min-w-0 border-y-2 border-transparent text-lg outline-none placeholder:text-mute focus:border-b-brand max-[400px]:text-base">
-          <select aria-label="Category" [(ngModel)]="selectedCategory" (ngModelChange)="onCategoryChange()"
-            class="h-11 w-[150px] flex-none cursor-pointer rounded-field bg-tint px-2 text-base font-semibold text-on-tint outline-offset-3 outline-brand focus-visible:outline-3">
-            @for (cat of categoryList; track cat.value) {
-            <option [ngValue]="cat.value" class="bg-card text-ink">{{ cat.label }}</option>
+    class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[repeat(2,minmax(0,1fr))] lg:grid-rows-[auto_auto_1fr] lg:gap-x-12">
+    <div class="@container flex min-w-0 flex-col items-center gap-1 lg:col-span-2">
+      <label for="expense-amount" class="sr-only">Amount</label>
+      <div class="big-amount" [style.--length]="amountField.value.length">
+        <span aria-hidden="true">₹</span>
+        <input #amountField id="expense-amount" required type="number" inputmode="decimal" autocomplete="off" placeholder="0.00" step="0.01" min="0" max="99999999.99"
+          [attr.autofocus]="addOrEdit === 'Edit' ? null : ''" [(ngModel)]="amount" (ngModelChange)="onAmountChange()">
+      </div>
+      <label for="expense-name" class="sr-only">What was it for?</label>
+      <input id="expense-name" type="text" required autocomplete="off" maxlength="255" placeholder="What was it for?"
+        [(ngModel)]="description" (ngModelChange)="onDescriptionChange()"
+        class="my-3 h-[50px] w-full max-w-[420px] rounded-field bg-track px-4 text-center text-lg font-semibold outline-offset-3 outline-brand placeholder:font-normal placeholder:text-mute focus-visible:outline-3">
+      <div class="flex max-w-full flex-wrap justify-center gap-2">
+        @if (isGroupKnown()) {
+        <div class="pill">
+          <label for="expense-group" class="sr-only">Group</label>
+          <app-icon name="users" [size]="17" />
+          <select id="expense-group" [ngModel]="groupId" (ngModelChange)="changeGroup($event)" [disabled]="addOrEdit === 'Edit'">
+            @for (group of groups; track group.groupId) {
+            <option [ngValue]="group.groupId"><app-icon [name]="groupLook(group.groupName).icon" [size]="20" />{{ group.groupName }}</option>
             }
           </select>
+          <app-icon name="chevron-right" [size]="15" class="end rotate-90" />
         </div>
+        }
+        <div class="pill">
+          <app-icon [name]="categoryIcon" [size]="17" />
+          <select aria-label="Category" [(ngModel)]="selectedCategory" (ngModelChange)="onCategoryChange()">
+            @for (cat of categoryList; track cat.value) {
+            <option [ngValue]="cat.value"><app-icon [name]="cat.icon" [size]="20" />{{ cat.label }}</option>
+            }
+          </select>
+          <app-icon name="chevron-right" [size]="15" class="end rotate-90" />
+        </div>
+        @if (dateAndNoteSupported) {
+        <app-date-picker [max]="latestDate" [(value)]="date" />
+        }
       </div>
+    </div>
 
-      @if (isGroupKnown()) {
-      <div class="flex items-center justify-between gap-3">
-        <label for="expense-group" class="text-lg font-semibold">Group</label>
-        <select id="expense-group" [ngModel]="groupId" (ngModelChange)="changeGroup($event)" [disabled]="addOrEdit === 'Edit'"
-          class="h-11 min-w-0 cursor-pointer rounded-field border border-field-edge bg-card px-3 text-base font-semibold outline-offset-3 outline-brand focus-visible:outline-3 disabled:cursor-not-allowed disabled:text-mute">
-          @for (group of groups; track group.groupId) {
-          <option [ngValue]="group.groupId">{{ group.groupName }}</option>
-          }
-        </select>
-      </div>
-      }
-
-      @if (dateAndNoteSupported) {
-      <div class="flex items-center justify-between gap-3">
-        <label for="expense-date" class="text-lg font-semibold">Date</label>
-        <input id="expense-date" type="date" required min="2000-01-01" [max]="latestDate" [(ngModel)]="date"
-          class="h-11 min-w-0 rounded-field border border-field-edge bg-card px-3 text-base font-semibold outline-offset-3 outline-brand focus-visible:outline-3">
-      </div>
-      }
-
+    <div class="flex min-w-0 flex-col gap-[22px]">
       @if (loading || loadError) {
       <ng-container [ngTemplateOutlet]="notLoaded" />
       } @else if (groupId == null) {
@@ -59,18 +55,18 @@
         <div class="flex flex-wrap gap-2">
           @for (member of splitMembers; track member.id) {
           @let picked = !multiplePayers && paidBy === member.id;
-          <button type="button" class="btn btn-sm min-w-0 wrap-anywhere" [class]="picked ? 'btn-main' : 'btn-outline'"
-            [attr.aria-pressed]="picked" (click)="pickPayer(member.id)">{{ nameOf(member) }}</button>
+          <button type="button" class="btn btn-sm min-w-0 pl-1.5 wrap-anywhere" [class]="picked ? 'border-2 border-brand bg-tint text-on-tint' : 'border-2 bg-track text-ink'"
+            [attr.aria-pressed]="picked" (click)="pickPayer(member.id)"><app-avatar [name]="member.name" [userId]="member.id" [size]="30" class="text-sm" />{{ nameOf(member) }}</button>
           }
           @if (multiplePayersSupported || multiplePayers) {
-          <button type="button" class="btn btn-sm" [class]="multiplePayers ? 'btn-main' : 'btn-outline'"
+          <button type="button" class="btn btn-sm" [class]="multiplePayers ? 'border-2 border-brand bg-tint text-on-tint' : 'border-2 bg-track text-ink'"
             [attr.aria-pressed]="multiplePayers" (click)="setMultiplePayers(true)">Several people</button>
           }
         </div>
         @if (multiplePayers) {
-        <div class="rounded-card border border-line bg-card px-[18px] py-1 max-[400px]:px-3.5">
+        <div>
           @for (member of splitMembers; track member.id) {
-          <label class="only-in-view flex min-h-[52px] items-center justify-between gap-3 border-b border-line py-1 font-medium last:border-b-0">
+          <label class="only-in-view flex min-h-[52px] items-center justify-between gap-3 py-1 font-medium">
             <span class="min-w-0 wrap-anywhere">{{ nameOf(member) }}</span>
             <span class="money-field">₹<input type="number" inputmode="decimal" autocomplete="off" placeholder="0" step="0.01" min="0"
                 [attr.aria-label]="nameOf(member) + ' paid'" [(ngModel)]="paidAmounts[member.id]" (focus)="selectText($event)"></span>
@@ -87,8 +83,8 @@
     </div>
 
     @if (!loading && !loadError && splitMembers.length) {
-    <div role="group" aria-labelledby="expense-split" class="flex min-w-0 flex-col gap-2.5">
-      <div class="flex items-center justify-between gap-3">
+    <div role="group" aria-labelledby="expense-split" class="flex min-w-0 flex-col gap-2.5 lg:row-span-2">
+      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h3 id="expense-split" class="text-lg font-bold tracking-[-.03em]">Split between</h3>
         <div class="flex flex-none rounded-full bg-track p-[3px]">
           @for (byAmount of [false, true]; track byAmount) {
@@ -97,19 +93,19 @@
           }
         </div>
       </div>
-      <div class="rounded-card border border-line bg-card px-[18px] py-1 max-[400px]:px-3.5">
-        <label class="flex min-h-[52px] cursor-pointer items-center gap-3 border-b border-line font-medium">
-          <input type="checkbox" class="size-[22px] flex-none accent-brand outline-offset-3 outline-brand focus-visible:outline-3" [checked]="isEveryoneSelected()"
+      <div>
+        <label class="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-sm text-mute">
+          <input type="checkbox" class="order-last size-[22px] flex-none accent-brand outline-offset-3 outline-brand focus-visible:outline-3" [checked]="isEveryoneSelected()"
             [indeterminate]="isSomeoneSelected() && !isEveryoneSelected()" (change)="selectEveryone(isChecked($event))">
           Everyone
         </label>
         @let amounts = shares();
         @for (member of splitMembers; track member.id) {
-        <div class="flex min-h-[52px] items-center justify-between gap-2 border-b border-line last:border-b-0" [class.only-in-view]="!isUnequalSplit">
+        <div class="relative flex min-h-[52px] items-center justify-between gap-3 pr-[34px]" [class.only-in-view]="!isUnequalSplit">
           <label class="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 font-medium">
-            <input type="checkbox" class="size-[22px] flex-none accent-brand outline-offset-3 outline-brand focus-visible:outline-3" [checked]="member.isSelected"
+            <input type="checkbox" class="absolute right-0 size-[22px] accent-brand outline-offset-3 outline-brand focus-visible:outline-3" [checked]="member.isSelected"
               (change)="member.isSelected = isChecked($event); onMemberToggle()">
-            <app-avatar [name]="member.name" [userId]="member.id" [size]="32" [class.max-sm:hidden]="isUnequalSplit" />
+            <app-avatar [name]="member.name" [userId]="member.id" [size]="36" [class.max-sm:hidden]="isUnequalSplit" />
             <span class="min-w-0 py-1 wrap-anywhere">{{ nameOf(member) }}
               @if (member.isPending) {
               <span class="inline-block rounded-full bg-track px-2 py-0.5 text-xs font-semibold text-mute">Pending</span>
@@ -121,7 +117,7 @@
               [attr.aria-label]="nameOf(member) + ' share'" [(ngModel)]="member.customAmount" (ngModelChange)="onCustomAmountChange(member)"
               (focus)="selectText($event)"></span>
           } @else {
-          <span class="flex-none tabular-nums" [class.text-mute]="!member.isSelected">{{ amounts.get(member.id) ?? 0 | money }}</span>
+          <span class="flex-none text-mute tabular-nums">{{ amounts.get(member.id) ?? 0 | money }}</span>
           }
         </div>
         }
@@ -132,26 +128,25 @@
         {{ isSplitValid() ? 'Shares match the total' : left > 0 ? (left | money) + ' left to assign' : (-left | money) + ' over the total' }}
       </p>
       }
-      @if (dateAndNoteSupported) {
-      <div class="mt-3 flex flex-col gap-2.5">
-        <div class="flex items-baseline justify-between gap-3">
-          <label for="expense-note" class="text-lg font-bold tracking-[-.03em]">Note <span class="text-base font-normal tracking-normal text-mute">(optional)</span></label>
-          @let length = note.trim().length;
-          <span id="expense-note-count" class="flex-none text-sm tabular-nums" [class]="length > 500 ? 'font-semibold text-err' : 'text-mute'">{{ length }}/500</span>
-        </div>
-        <textarea id="expense-note" rows="4" [attr.aria-invalid]="length > 500 || null" aria-describedby="expense-note-count expense-note-readers" [(ngModel)]="note"
-          class="w-full resize-y rounded-field border border-field-edge bg-card px-3 py-2.5 text-base outline-offset-3 outline-brand focus-visible:outline-3"></textarea>
-        <p id="expense-note-readers" class="text-sm text-mute">Everyone in the group can read it.</p>
-      </div>
-      }
     </div>
+    @if (dateAndNoteSupported) {
+    <div class="flex min-w-0 flex-col gap-2.5">
+      <div class="flex items-baseline justify-between gap-3">
+        <label for="expense-note" class="text-lg font-bold tracking-[-.03em]">Note <span class="text-base font-normal tracking-normal text-mute">(optional)</span></label>
+        @let length = note.trim().length;
+        <span id="expense-note-count" class="flex-none text-sm tabular-nums" [class]="length > 500 ? 'font-semibold text-err' : 'text-mute'">{{ length }}/500</span>
+      </div>
+      <textarea id="expense-note" rows="2" placeholder="Everyone in the group can read it" [attr.aria-invalid]="length > 500 || null" aria-describedby="expense-note-count" [(ngModel)]="note"
+        class="w-full resize-y rounded-[18px] bg-track px-4 py-3 text-base outline-offset-3 outline-brand placeholder:text-mute focus-visible:outline-3"></textarea>
+    </div>
+    }
     }
   </form>
   }
 
   <div footer class="flex flex-col gap-3">
     @let line = summary();
-    <p aria-live="polite" class="flex flex-wrap justify-between gap-x-3 text-lg font-semibold">
+    <p aria-live="polite" class="flex min-h-7 flex-wrap justify-between gap-x-3 text-lg font-semibold">
       <span>{{ line.text }}</span>&ngsp;
       @if (line.amount !== undefined) {
       <span class="tabular-nums" [class]="line.color">{{ line.amount | money }}</span>

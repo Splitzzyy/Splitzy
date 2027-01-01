@@ -119,6 +119,7 @@ export interface ActivityItem {
   yourShare?: number | null;
   settlementId?: number | null;
   paidToName?: string | null; // "You" or a name
+  recordedByName?: string | null; // "You" or a name; null for older payments
   logId?: number | null; // of rows that are neither an expense nor a payment
   logType?: string | null; // tells apart what `action` calls the same
   /** Of the "added" row of an expense edited since: what it was then. Only name and amount for older ones */
@@ -154,6 +155,8 @@ export interface SettleUpRequest {
   paidToUserId: number;
   amount: number;
 }
+/** Everything between two people, in all groups they share: `amount` is the net that Home shows. */
+export type SettlePersonRequest = Omit<SettleUpRequest, 'groupId'>;
 /** `from` owes `to` this much in a group: what the settle-up form opens with. */
 export interface Debt {
   groupId: number;
@@ -267,4 +270,10 @@ export enum ExpenseCategory {
     Education = 9,
     Personal = 10,
     Other = 11,
+}
+
+/** Someone the signed-in person shares a group with */
+export interface KnownPerson {
+    name: string;
+    email: string;
 }

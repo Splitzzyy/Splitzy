@@ -107,7 +107,7 @@ namespace spllitzy_dotnet_tests
             using var client = Client(factory);
 
             var overview = await GetAsync(client, ann, $"/api/Group/GetGroupOverview/{group}");
-            Assert.That(Without(overview, "category", "yourShare", "debts", "canRename", "expenseDate"), Is.EqualTo(
+            Assert.That(Without(overview, "category", "yourShare", "debts", "canRename", "expenseDate", "recordedByUserId", "recordedByName"), Is.EqualTo(
                 $$"""{"groupId":{{group}},"name":"Goa trip","createdAt":"2026-01-01T10:00:00","canDelete":true,"canRemoveMembers":false,"groupBalance":96.66,"membersCount":3""" +
                 $$""","expenses":[{"expenseId":{{taxi}},"name":"Taxi","amount":90.00,"paidBy":"Bob","payerCount":2,"createdAt":"2026-01-03T09:15:30.25","youOwe":0,"youLent":40.00}""" +
                 $$""",{"expenseId":{{dinner}},"name":"Dinner","amount":100.00,"paidBy":"Ann","payerCount":1,"createdAt":"2026-01-02T20:30:00","youOwe":0,"youLent":66.66}]""" +
@@ -311,7 +311,7 @@ namespace spllitzy_dotnet_tests
                 $$"""{"actor":"{{actor}}","action":"{{action}}","expenseName":"{{name}}","groupName":"Goa trip","createdAt":"2026""" +
                 $$"""-02-01T10:{{minute:00}}:00","impact":{"type":"{{impact}}","amount":{{amount}}},"groupId":{{group}},"expenseId":{{expense?.ToString() ?? "null"}}}""";
             var feed = await GetAsync(client, ann, "/api/Dashboard/recent");
-            Assert.That(Without(feed, "category", "yourShare", "settlementId", "paidToName", "logId", "logType", "original", "changes", "deletedExpenseId", "next").Replace("},{", "},\n{"), Is.EqualTo("[" + string.Join(",\n",
+            Assert.That(Without(feed, "category", "yourShare", "settlementId", "paidToName", "recordedByName", "logId", "logType", "original", "changes", "deletedExpenseId", "next").Replace("},{", "},\n{"), Is.EqualTo("[" + string.Join(",\n",
                 Row("Bob", "left", "the group", 9, "info", "0", null),
                 Row("You", "removed", "Cara", 8, "info", "0", null),
                 Row("Bob", "joined", "via link", 7, "info", "0", null),
@@ -519,7 +519,7 @@ namespace spllitzy_dotnet_tests
             var result = await WhileWaitingForTheGroup(group, $"DELETE FROM group_members WHERE group_id = {group} AND user_id = {bob}",
                 db => Settle(db, bob).UndoSettleUp(payment));
 
-            Assert.That(result, Is.InstanceOf<ForbidResult>());
+            Assert.That(result, Is.InstanceOf<NotFoundObjectResult>());
             Assert.That(await BalanceAsync(group, ann), Is.Zero);
         }
 

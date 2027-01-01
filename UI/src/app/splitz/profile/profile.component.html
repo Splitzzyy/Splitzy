@@ -1,62 +1,75 @@
-<div class="flex flex-col gap-5 p-5 text-[15px] text-ink lg:px-[clamp(20px,2.4vw,48px)] lg:py-8">
+<div class="mx-auto flex max-w-[740px] flex-col gap-7 p-5 text-[15px] text-ink lg:px-10 lg:py-8">
   <!-- Always there: it is the only way to log out -->
   <header class="flex items-center justify-between gap-3">
-    <div class="flex min-w-0 items-center gap-3.5">
-      <app-avatar [name]="profile?.name ?? storedName" [userId]="+userId!" [size]="52" class="rounded-[19px]!" />
+    <div class="flex min-w-0 items-center gap-3.5 lg:gap-[18px]">
+      <app-avatar [name]="profile?.name ?? storedName" [userId]="+userId!" [size]="64" class="text-2xl" />
       <div class="min-w-0">
-        <h1 class="line-clamp-2 text-[22px] leading-tight font-bold tracking-[-.03em] wrap-anywhere">{{ profile?.name || storedName || 'Your profile' }}</h1>
+        <h1 class="line-clamp-2 text-[22px] leading-tight font-bold lg:text-[28px] tracking-[-.03em] wrap-anywhere">{{ profile?.name || storedName || 'Your profile' }}</h1>
         @if (profile?.createdAt; as since) {
         <p class="text-sm text-mute">Member since {{ since | date:'d MMM y':'+0530' }}</p>
         }
       </div>
     </div>
-    <button type="button" class="btn btn-outline btn-sm flex-none" (click)="logOut()"><app-icon name="log-out" [size]="18" />Log out</button>
+    <button type="button" class="btn btn-sm flex-none bg-track text-ink" (click)="logOut()"><app-icon name="log-out" [size]="18" />Log out</button>
   </header>
 
   @if (loadError) {
-  <div [class]="card" class="items-start">
+  <div class="flex flex-col items-start gap-3.5 border-t border-line pt-[18px]">
     <p role="alert" class="wrap-anywhere">{{ loadError }}</p>
     <button type="button" class="btn btn-outline btn-sm" (click)="load()">Try again</button>
   </div>
   } @else if (!profile) {
   <p role="status" class="sr-only">Loading your profile…</p>
-  <div aria-hidden="true" class="grid grid-cols-[repeat(auto-fit,minmax(min(290px,100%),1fr))] items-start gap-5">
-    @for (height of ['h-[328px]', 'h-[120px]', 'h-[164px]']; track height) {
-    <div [class]="height" class="rounded-card bg-track motion-safe:animate-pulse"></div>
+  <div aria-hidden="true">
+    @for (line of [1, 2, 3, 4, 5]; track line) {
+    <div class="border-t border-line py-[18px]"><div class="h-11 w-3/5 rounded-field bg-track motion-safe:animate-pulse"></div></div>
     }
   </div>
   } @else {
-  <div class="grid grid-cols-[repeat(auto-fit,minmax(min(290px,100%),1fr))] items-start gap-5">
-    <section aria-labelledby="details-title" [class]="card">
-      <h2 id="details-title" [class]="heading">Your details</h2>
-      <form [formGroup]="nameForm" (ngSubmit)="saveName()" class="flex flex-col gap-3.5">
+  <div class="border-b border-line">
+    <section aria-labelledby="name-title" [class]="row">
+      <div class="min-w-0">
+        <h2 id="name-title" [class]="heading">Name</h2>
+        @if (!changingName) {<p class="text-mute wrap-anywhere">{{ profile.name }}</p>}
+      </div>
+      @if (!changingName) {
+      <button id="open-name" type="button" class="btn btn-sm bg-track text-ink" (click)="openNameForm()">Change name</button>
+      } @else {
+      <form [formGroup]="nameForm" (ngSubmit)="saveName()" class="flex w-full flex-col gap-3.5">
         <div class="flex flex-col gap-1.5">
-          <label for="name" class="font-medium">Name</label>
-          <input appLeftAfterPress id="name" type="text" formControlName="name" autocomplete="name" [class]="input"
+          <input appLeftAfterPress id="name" type="text" formControlName="name" autocomplete="name" aria-labelledby="name-title" [class]="input"
             [attr.aria-invalid]="invalid(nameForm.controls.name)" aria-describedby="name-error">
           <p id="name-error" [class]="fieldError">
             @if (invalid(nameForm.controls.name)) { Enter a name of at most 100 characters }</p>
         </div>
-        <div class="flex flex-col gap-1.5">
-          <label for="email" class="font-medium">Email</label>
-          <input id="email" type="email" [value]="profile.email" readonly autocomplete="email" aria-describedby="email-hint" [class]="input">
-          <p id="email-hint" class="text-sm text-mute">Your email can't be changed.</p>
-        </div>
         <ng-container *ngTemplateOutlet="failure; context: { $implicit: nameForm }"></ng-container>
-        <button type="submit" class="btn btn-main btn-sm self-start" [disabled]="nameForm.disabled || !nameChanged" [attr.aria-busy]="nameForm.disabled">
-          {{ nameForm.disabled ? 'Saving...' : 'Save name' }}</button>
+        <div class="flex flex-wrap gap-3">
+          <button type="submit" class="btn btn-main btn-sm" [disabled]="nameForm.disabled || !nameChanged" [attr.aria-busy]="nameForm.disabled">
+            {{ nameForm.disabled ? 'Saving...' : 'Save name' }}</button>
+          <button type="button" class="btn btn-outline btn-sm" [disabled]="nameForm.disabled" (click)="closeNameForm()">Cancel</button>
+        </div>
       </form>
+      }
     </section>
 
-    <section aria-labelledby="password-title" [class]="card">
-      <h2 id="password-title" [class]="heading">Password</h2>
-      @if (!profile.hasPassword) {
-      <p class="text-mute">You sign in with Google, so there is no password to change here.</p>
-      } @else if (!changingPassword) {
-      <button id="open-password" type="button" class="btn btn-outline btn-sm self-start" (click)="openPasswordForm()">
+    <section aria-labelledby="email-title" [class]="row">
+      <div class="min-w-0">
+        <h2 id="email-title" [class]="heading">Email</h2>
+        <p class="text-mute wrap-anywhere">{{ profile.email }}</p>
+        <p class="text-sm text-mute">Your email can't be changed.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="password-title" [class]="row">
+      <div class="min-w-0">
+        <h2 id="password-title" [class]="heading">Password</h2>
+        @if (!profile.hasPassword) {<p class="text-mute">You sign in with Google, so there is no password to change here.</p>}
+      </div>
+      @if (profile.hasPassword && !changingPassword) {
+      <button id="open-password" type="button" class="btn btn-sm bg-track text-ink" (click)="openPasswordForm()">
         <app-icon name="key-round" [size]="18" />Change password</button>
-      } @else {
-      <form [formGroup]="passwordForm" (ngSubmit)="changePassword()" class="flex flex-col gap-3.5">
+      } @else if (profile.hasPassword) {
+      <form [formGroup]="passwordForm" (ngSubmit)="changePassword()" class="flex w-full flex-col gap-3.5">
         <!-- Tells password managers which account the new password belongs to -->
         <input type="email" autocomplete="username" [value]="profile.email" readonly hidden>
         @for (field of passwordFields; track field.name) {
@@ -87,26 +100,30 @@
       }
     </section>
 
-    <section role="group" aria-labelledby="theme-title" [class]="card">
-      <h2 id="theme-title" [class]="heading">Theme</h2>
-      <div class="flex self-start rounded-full bg-track p-[3px]">
+    <section role="group" aria-labelledby="theme-title" [class]="row">
+      <div class="min-w-0 flex-[1_1_240px]">
+        <h2 id="theme-title" [class]="heading">Theme</h2>
+        <p class="text-sm text-mute">Only in this browser. "Device" follows the setting of your device.</p>
+      </div>
+      <div class="flex flex-none rounded-full bg-track p-[3px]">
         @for (item of themes; track item.id) {
         <button type="button" [attr.aria-pressed]="theme.choice() === item.id" (click)="theme.choose(item.id)"
           class="h-11 cursor-pointer rounded-full px-3.5 font-semibold outline-offset-3 outline-brand focus-visible:outline-3 aria-pressed:bg-segment">{{ item.name }}</button>
         }
       </div>
-      <p class="text-sm text-mute">Only in this browser. "Device" follows the setting of your device.</p>
     </section>
 
-    <section aria-labelledby="delete-title" [class]="card">
-      <h2 id="delete-title" [class]="heading">Delete account</h2>
-      <p class="-mt-1.5 text-mute">Removes your account for good. Settle all your balances first.</p>
-      <button type="button" class="btn btn-text btn-sm -mt-1.5 self-start text-err" (click)="deleting = true">
+    <section aria-labelledby="delete-title" [class]="row">
+      <div class="min-w-0 flex-[1_1_240px]">
+        <h2 id="delete-title" [class]="heading">Delete account</h2>
+        <p class="text-sm text-mute">Removes your account for good. Settle all your balances first.</p>
+      </div>
+      <button type="button" class="btn btn-text btn-sm flex-none text-err" (click)="deleting = true">
         <app-icon name="trash-2" [size]="18" />Delete my account</button>
     </section>
   </div>
   }
-  <nav aria-label="About Splitzy" class="flex flex-wrap justify-center gap-x-6">
+  <nav aria-label="About Splitzy" class="-mt-3 flex flex-wrap gap-x-6">
     <a [href]="androidAppUrl" class="btn btn-text btn-sm">Download for Android</a>
     <a routerLink="/terms" class="btn btn-text btn-sm">Terms</a>
     <a routerLink="/privacy" class="btn btn-text btn-sm">Privacy</a>

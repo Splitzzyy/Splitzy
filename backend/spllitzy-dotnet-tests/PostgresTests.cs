@@ -570,6 +570,8 @@ namespace spllitzy_dotnet_tests
                 ["delete expense"] = db => Expenses(db, cara).DeleteExpense(expense.ExpenseId),
                 ["settle up"] = db => As(new SettleupController(db), cara).SettleUp(Settlement(group, bob, ann, 50)),
                 ["undo settle up"] = db => Settle(db, cara).UndoSettleUp(payment.Id),
+                ["settle with a person"] = db => SettleAll(db, cara, bob, ann, 50),
+                ["undo settling with a person"] = db => Settle(db, cara).UndoSettlePerson(new UndoSettlePersonDTO { SettlementIds = [payment.Id] }),
                 ["delete group"] = db => Groups(db, cara).DeleteGroup(group)
             };
             foreach (var (name, call) in calls)
@@ -578,7 +580,8 @@ namespace spllitzy_dotnet_tests
                 db.Database.SetCommandTimeout(3); // a call that waits for the lock fails instead of hanging
                 IActionResult? result = null;
                 await Assert.ThatAsync(async () => result = await call(db), Throws.Nothing, name);
-                Assert.That(result is ForbidResult || Status(result!) == 403, Is.True, name);
+                // For a payment, not even that it exists
+                Assert.That(result is ForbidResult ? 403 : Status(result!), Is.EqualTo(name.StartsWith("undo") ? 404 : 403), name);
             }
         }
 
@@ -850,53 +853,6 @@ namespace spllitzy_dotnet_tests
             Assert.That((await Send(HttpMethod.Get, $"GetGroupOverview/{group}", cara)).Status, Is.EqualTo(HttpStatusCode.Forbidden));
             Assert.That((await Send(HttpMethod.Post, $"{group}/leave", bob)).Status, Is.EqualTo(HttpStatusCode.OK));
             Assert.That((await Send(HttpMethod.Post, $"{group}/leave", ann)).Body, Does.Contain("LAST_MEMBER"));
-        }
-
-        // ---------- the watchdog's database role ----------
-
-        /// <summary>The role gets exactly the GRANTs of the runbook, so a query that needs another column fails here.</summary>
-        [Test]
-        public async Task Watchdog_ReadsItsRecipients_WithTheGrantsOfTheRunbook_AndNothingElse()
-        {
-            var role = "wd_" + Guid.NewGuid().ToString("N");
-            var grants = System.Text.RegularExpressions.Regex.Matches(await File.ReadAllTextAsync(Runbook()), @"^GRANT [^;]*;", System.Text.RegularExpressions.RegexOptions.Multiline)
-                .Select(m => m.Value.Replace("ON DATABASE splitzy ", $"ON DATABASE {_name} ").Replace("TO splitzy_watchdog", $"TO {role}")).ToList();
-            Assert.That(grants, Is.Not.Empty, "no GRANT lines found in deploy/k8s/README.md");
-            await ExecuteAsync(_db, $"CREATE ROLE {role} LOGIN PASSWORD 'test'; {string.Concat(grants)}");
-            var state = Path.Combine(Path.GetTempPath(), role, "watchdog.json");
-            try
-            {
-                var email = $"verified-{Guid.NewGuid():N}@x.in";
-                await using (var admin = NewContext())
-                {
-                    admin.Users.Add(new User { Email = email, Name = "N", IsRegistered = true, IsEmailVerified = true });
-                    await admin.SaveChangesAsync();
-                }
-
-                var login = new NpgsqlConnectionStringBuilder(_db) { Username = role, Password = "test", Pooling = false }.ConnectionString;
-                await using var db = new SplitzyContext(new DbContextOptionsBuilder<SplitzyContext>().UseNpgsql(login).Options);
-                var store = new WatchdogStateFile(state, NullLogger.Instance);
-                await new WatchdogRunner(_ => Task.FromResult(true), db, Mock.Of<IEmailService>(), store, new WatchdogOptions(), NullLogger.Instance)
-                    .RunOnceAsync(DateTime.UtcNow);
-
-                Assert.That(store.Load().Recipients, Does.Contain(email));
-                await Assert.ThatAsync(() => ExecuteAsync(login, "SELECT password_hash FROM users"),
-                    Throws.TypeOf<PostgresException>().With.Property("SqlState").EqualTo(PostgresErrorCodes.InsufficientPrivilege));
-            }
-            finally
-            {
-                await ExecuteAsync(_db, $"DROP OWNED BY {role}; DROP ROLE {role}");
-                if (Directory.Exists(Path.GetDirectoryName(state)))
-                    Directory.Delete(Path.GetDirectoryName(state)!, true);
-            }
-        }
-
-        private static string Runbook()
-        {
-            for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-                if (Path.Combine(dir.FullName, "deploy", "k8s", "README.md") is var file && File.Exists(file))
-                    return file;
-            throw new FileNotFoundException("deploy/k8s/README.md");
         }
 
         // ---------- the real pipeline ----------

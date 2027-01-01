@@ -12,7 +12,7 @@ It reads one row more of each than the page has (`limit`, 1 to 50), to know whet
 Each `RecentActivityDTO` now carries nullable `groupId` and `expenseId`, so clients can open the group or expense from the feed. The fields are additive, and older clients ignore them.
 
 `expenseId` is null for:
-- **settle-ups**, which have no expense. They have `settlementId` instead.
+- **settle-ups**, which have no expense. They have `settlementId` instead, and `recordedByName`, which is null for older payments.
 - **every log row of a deleted expense**: `activity_log.expense_id` has `ON DELETE SET NULL`, so deleting an expense clears the id on its log rows. The feed then shows the history; only the "deleted" row can still open the expense, with `deletedExpenseId`.
 
 Restoring an expense sets the id on those rows again, see [Expenses and balances](expenses-and-balances.md#history-delete-and-restore-281-282).

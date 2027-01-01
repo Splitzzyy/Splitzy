@@ -55,6 +55,8 @@ test('the terms and the privacy page open from everywhere, and lead back', async
 test('the forms on the profile are accessible', async ({ person, hasTouch }) => {
   const { page } = await person('Anna');
   await page.goto('/profile');
+  await page.getByRole('button', { name: 'Change name' }).click();
+  await expect(page.getByRole('textbox', { name: 'Name' })).toBeFocused();
   await page.getByRole('button', { name: 'Change password' }).click();
   await expect(page.getByLabel('Current password')).toBeFocused();
   await expectAccessible(page);

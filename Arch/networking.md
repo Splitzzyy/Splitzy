@@ -19,7 +19,7 @@ flowchart LR
 - **No open port.** `cloudflared` opens the connection to Cloudflare from inside.
 - **HTTPS ends at Cloudflare**, which also redirects HTTP. The tunnel is encrypted; behind it, nginx and the API speak plain HTTP inside the cluster.
 - **One domain.** nginx serves the web app and forwards `/api/*`. So the web app calls its own origin, and the app, the site and the links in emails share one address.
-- **`/health` stays inside.** nginx answers it with the web app's page. Kubernetes and the watchdog ask the API directly.
+- **`/health` stays inside.** nginx answers it with the web app's page. Kubernetes asks the API directly. From outside, uptime monitors ask `/api/health` and `/api/health/queues`, see [Logs and health](tech-choices.md#logs-and-health).
 
 ## What each hop does
 
@@ -43,14 +43,13 @@ The namespaces `splitzy`, `database` and `messaging` refuse incoming connections
 
 | To | Port | From |
 |---|---|---|
-| `splitzy-api` | 8080 | `splitzy-ui`, `splitzy-watchdog` |
-| PostgreSQL | 5432 | `splitzy-api`, `splitzy-watchdog` |
-| RabbitMQ | 5672 | `splitzy-api`, `splitzy-watchdog` |
+| `splitzy-api` | 8080 | `splitzy-ui` |
+| PostgreSQL | 5432 | `splitzy-api` |
+| RabbitMQ | 5672 | `splitzy-api` |
 
 - **A new part that needs the API, the database or the queue needs a policy too.** Without one its connections just fail, which looks like the other side is down.
 - Policies go by pod label, so keep the labels when you rename or copy something.
-- Only the watchdog's policies are in this repository ([`watchdog.yaml`](../deploy/k8s/watchdog.yaml)). The others are managed on the cluster.
-- The watchdog is also limited in what it can reach. Test a change to that first, as a blocked probe emails every user: [Test the egress policy](../deploy/k8s/README.md#test-the-egress-policy).
+- The policies are managed on the cluster, not in this repository.
 
 ## Outgoing
 

@@ -1,27 +1,41 @@
 <app-dialog [title]="overview.name" maxWidth="880px" [busy]="adding || sending" (closed)="close.emit()">
-  <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[repeat(2,minmax(0,1fr))] lg:gap-9">
+  <app-tile lead [look]="look" [size]="48" />
+  @if (overview.canRename || overview.expenses?.length) {
+    <div class="mb-6 flex flex-wrap gap-2.5">
+      @if (overview.canRename) {
+        <button type="button" (click)="renaming = true" [disabled]="adding" class="btn bg-track text-ink btn-sm whitespace-nowrap max-lg:flex-auto"><app-icon name="pencil" [size]="18" />Rename group</button>
+      }
+      @if (overview.expenses?.length) {
+        <button type="button" (click)="exportCsv()" class="btn bg-track text-ink btn-sm whitespace-nowrap max-lg:flex-auto"><app-icon name="download" [size]="18" />Export expenses</button>
+      }
+    </div>
+  }
+  <div class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[repeat(2,minmax(0,1fr))] lg:gap-12">
     <div class="flex flex-col gap-6">
       @if (hasInviteLink) {
-        <section class="flex flex-col gap-3 rounded-[20px] border border-line bg-card p-[18px]">
+        <section class="flex flex-col gap-3">
           <h3 #linkTitle tabindex="-1" class="text-lg font-bold tracking-[-.03em] outline-none">Invite link</h3>
           @if (link?.enabled) {
             <p class="text-mute">Anyone with this link can join after signing in.
               @if (link!.expiresAt) { Expires on {{ link!.expiresAt | date:'d MMM yyyy':'+0530' }}. }</p>
-            <input #field readonly aria-label="Invite link" [value]="link!.url" (focus)="field.select()"
-              class="h-[50px] w-full rounded-field border border-field-edge bg-bg px-4 text-ellipsis select-text!">
-            <div class="flex gap-2.5">
-              <button type="button" (click)="copy(field)" class="btn btn-main btn-sm flex-1">
+            <div class="flex items-center gap-2 rounded-[20px] bg-track p-1">
+              <input #field readonly aria-label="Invite link" [value]="link!.url" (focus)="field.select()"
+                class="h-11 min-w-0 flex-1 rounded-2xl bg-transparent px-3 text-ellipsis outline-brand select-text! focus-visible:outline-3">
+              <button type="button" (click)="copy(field)" class="btn btn-main btn-sm flex-none">
                 <app-icon [name]="copied ? 'check' : 'copy'" [size]="18" /><span aria-live="polite">{{ copied ? 'Copied' : 'Copy link' }}</span></button>
-              @if (canShare) {
-                <button type="button" (click)="share()" class="btn btn-outline btn-sm flex-1"><app-icon name="share-2" [size]="18" />Share</button>
-              }
             </div>
-            @if (link!.canManage) {
+            @if (link!.canManage || canShare) {
               <div class="flex flex-wrap gap-x-6">
+                @if (canShare) {
+                <button type="button" (click)="share()" class="btn btn-text btn-sm"><app-icon name="share-2" [size]="18" />Share</button>
+                }
+                @if (link!.canManage) {
                 <button type="button" (click)="askReset()" class="btn btn-text btn-sm"><app-icon name="refresh-cw" [size]="18" />Reset link</button>
                 <button type="button" (click)="askTurnOff()" class="btn btn-text btn-sm"><app-icon name="unlink" [size]="18" />Turn off</button>
+                }
               </div>
-            } @else {
+            }
+            @if (!link!.canManage) {
               <p class="text-sm text-mute">Only the person who created this group can reset it or turn it off.</p>
             }
           } @else if (link) {
@@ -43,11 +57,11 @@
 
       <form (submit)="$event.preventDefault(); add()" novalidate class="flex flex-col gap-2">
         <label for="member-email" class="text-lg font-semibold tracking-[-.03em]">Add by email</label>
-        <div class="flex gap-2.5">
+        <div class="flex items-center gap-2 rounded-[20px] bg-track p-1 has-[[aria-invalid=true]]:outline-2 has-[[aria-invalid=true]]:-outline-offset-2 has-[[aria-invalid=true]]:outline-err">
           <input #address id="member-email" type="email" autocomplete="off" placeholder="name@example.com" [value]="email"
             (input)="email = address.value; emailError = ''" [readonly]="adding" aria-describedby="member-email-note" [attr.aria-invalid]="!!emailError"
-            class="h-[50px] min-w-0 flex-1 rounded-field border border-field-edge bg-soft px-4 select-text! placeholder:text-mute aria-[invalid=true]:border-2 aria-[invalid=true]:border-err">
-          <button class="btn btn-outline flex-none" [disabled]="adding" [attr.aria-busy]="adding">{{ adding ? 'Adding' : 'Add' }}</button>
+            class="h-11 min-w-0 flex-1 rounded-2xl bg-transparent px-3 outline-brand select-text! placeholder:text-mute focus-visible:outline-3">
+          <button class="btn btn-sm flex-none bg-card text-ink" [disabled]="adding" [attr.aria-busy]="adding">{{ adding ? 'Adding' : 'Add' }}</button>
         </div>
         <div id="member-email-note" class="wrap-anywhere">
           @if (emailError) { <p role="alert" class="font-medium text-err">{{ emailError }}</p> }
@@ -60,9 +74,9 @@
       <section class="flex flex-col gap-2">
         <h3 #membersTitle tabindex="-1" class="text-lg font-bold tracking-[-.03em] outline-none">
           {{ members.length }} {{ members.length === 1 ? 'member' : 'members' }}</h3>
-        <ul class="rounded-card border border-line bg-card px-[18px] py-1">
+        <ul>
           @for (member of members; track member.memberId) {
-            <li class="flex min-h-[60px] items-center gap-3 border-b border-line py-1.5 last:border-b-0">
+            <li class="flex min-h-[60px] items-center gap-3 py-1.5">
               <app-avatar [name]="member.memberName" [userId]="member.memberId" />
               <div class="min-w-0 flex-1 wrap-anywhere">
                 <p class="font-semibold">{{ member.memberId === currentUserId ? 'You' : member.memberName }}
@@ -81,14 +95,6 @@
       </section>
 
       <div class="flex flex-col items-start">
-        @if (overview.expenses?.length) {
-          <button type="button" (click)="exportCsv()" class="btn btn-text btn-sm"><app-icon name="download" />Export expenses as CSV</button>
-        } @else {
-          <p class="flex min-h-11 items-center gap-2 text-mute"><app-icon name="download" />Nothing to export yet</p>
-        }
-        @if (overview.canRename) {
-          <button type="button" (click)="renaming = true" class="btn btn-text btn-sm"><app-icon name="pencil" />Rename group</button>
-        }
         @if (canLeave) {
           <button type="button" (click)="askLeave()" class="btn btn-text btn-sm text-err"><app-icon name="log-out" />Leave group</button>
         }

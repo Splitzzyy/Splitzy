@@ -88,29 +88,7 @@ namespace splitzy_dotnet.Controllers
             if (amount > maxAllowed)
                 return BadRequest($"Maximum allowed settlement is {maxAllowed}");
 
-            // Apply settlement
-            payer.NetBalance = Helper.Normalize(payer.NetBalance + amount);
-            receiver.NetBalance = Helper.Normalize(receiver.NetBalance - amount);
-
-            var settlement = new Settlement
-            {
-                GroupId = dto.GroupId,
-                PaidBy = dto.PaidByUserId,
-                PaidTo = dto.PaidToUserId,
-                Amount = amount,
-                CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
-            };
-            _context.Settlements.Add(settlement);
-
-            _context.ActivityLogs.Add(new ActivityLog
-            {
-                GroupId = dto.GroupId,
-                UserId = dto.PaidByUserId,
-                ActionType = "SettleUp",
-                Description = $"Paid {amount}",
-                Amount = amount,
-                CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
-            });
+            var settlement = Record(payer, receiver, amount, callerId);
 
             await _context.SaveChangesAsync();
             await tx.CommitAsync();
@@ -136,57 +114,180 @@ namespace splitzy_dotnet.Controllers
         }
 
         /// <summary>
+        /// Settles everything between the caller and one person with one payment: records the full debt of every group they
+        /// share, each in its own direction, or nothing at all.
+        /// </summary>
+        /// <returns>409 with the code BALANCE_CHANGED when the amount or its direction isn't the current net any more. It has
+        /// the net and the debts per group as they are now, below 0 where the caller owes.</returns>
+        [HttpPost("settle-person")]
+        [Idempotent]
+        public async Task<IActionResult> SettlePerson([FromBody] SettlePersonDTO dto)
+        {
+            var amount = Helper.Normalize(dto.Amount);
+
+            if (amount <= 0)
+                return BadRequest("Invalid amount");
+
+            if (dto.PaidByUserId == dto.PaidToUserId)
+                return BadRequest("Cannot settle with yourself");
+
+            var callerId = HttpContext.GetCurrentUserId();
+            if (callerId != dto.PaidByUserId && callerId != dto.PaidToUserId)
+                return Forbid();
+            var personId = callerId == dto.PaidByUserId ? dto.PaidToUserId : dto.PaidByUserId;
+
+            var shared = _context.Groups.Where(g =>
+                g.GroupMembers.Any(gm => gm.UserId == callerId) && g.GroupMembers.Any(gm => gm.UserId == personId));
+
+            // A group they come to share after this isn't part of the payment: the person hadn't seen it
+            var locked = await shared.Select(g => g.GroupId).ToListAsync();
+            if (locked.Count == 0)
+                return BalanceChanged(0, []);
+
+            using var tx = await _context.Database.BeginTransactionAsync();
+            await _context.LockGroupsAsync(locked);
+
+            // Everything is read under the locks: one of them may have left, or paid, while this waited
+            var groupNames = await shared.Where(g => locked.Contains(g.GroupId)).ToDictionaryAsync(g => g.GroupId, g => g.Name);
+            var balances = await _context.GroupBalances
+                .AsNoTracking() // of everyone in these groups, and only two of them change
+                .Where(b => groupNames.Keys.Contains(b.GroupId))
+                .ToDictionaryAsync(b => (b.GroupId, b.UserId));
+
+            // The same numbers as on the dashboard: below 0 where the caller owes
+            var debts = ExpenseSimplifier.DebtsWithEachPerson(callerId, balances.Values).Where(d => d.PersonId == personId).ToList();
+            var net = debts.Sum(d => d.Amount);
+            if (net != (callerId == dto.PaidByUserId ? -amount : amount))
+                return BalanceChanged(net, [.. debts.Select(d => new GroupAmount { GroupId = d.GroupId, GroupName = groupNames[d.GroupId], Amount = d.Amount })]);
+
+            var settlements = debts.Select(d =>
+            {
+                var (mine, theirs) = (balances[(d.GroupId, callerId)], balances[(d.GroupId, personId)]);
+                _context.AttachRange(mine, theirs);
+                return d.Amount < 0 ? Record(mine, theirs, -d.Amount, callerId) : Record(theirs, mine, d.Amount, callerId);
+            }).ToList();
+
+            await _context.SaveChangesAsync();
+            await tx.CommitAsync();
+
+            await _push.NotifyAsync(new PushEvent
+            {
+                Type = PushEventType.SettledUp,
+                ActorUserId = callerId,
+                RecipientUserIds = [personId],
+                Amount = amount,
+                PaidByUserId = dto.PaidByUserId,
+                PaidToUserId = dto.PaidToUserId
+            });
+
+            return Ok(new
+            {
+                success = true,
+                message = "Settlement successful",
+                amount,
+                settlementIds = settlements.Select(s => s.Id).ToList()
+            });
+        }
+
+        private ConflictObjectResult BalanceChanged(decimal balance, List<GroupAmount> groups) => Conflict(new
+        {
+            success = false,
+            code = "BALANCE_CHANGED",
+            message = "The balance has changed. Nothing was recorded.",
+            balance,
+            groups
+        });
+
+        /// <summary>Moves both balances and adds the payment and its log. Nothing is saved yet.</summary>
+        private Settlement Record(GroupBalance payer, GroupBalance receiver, decimal amount, int recordedBy)
+        {
+            payer.NetBalance = Helper.Normalize(payer.NetBalance + amount);
+            receiver.NetBalance = Helper.Normalize(receiver.NetBalance - amount);
+
+            var now = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
+            var settlement = new Settlement
+            {
+                GroupId = payer.GroupId,
+                PaidBy = payer.UserId,
+                PaidTo = receiver.UserId,
+                Amount = amount,
+                CreatedAt = now,
+                RecordedBy = recordedBy
+            };
+            _context.Settlements.Add(settlement);
+
+            _context.ActivityLogs.Add(new ActivityLog
+            {
+                GroupId = payer.GroupId,
+                UserId = payer.UserId,
+                ActionType = "SettleUp",
+                Description = $"Paid {amount}",
+                Amount = amount,
+                CreatedAt = now
+            });
+            return settlement;
+        }
+
+        /// <summary>
         /// Takes back a recorded payment: its two balances go back by the amount. Any member of the group can, like
         /// deleting an expense.
         /// </summary>
         [HttpDelete("{settlementId:int}")]
         [Idempotent]
-        public async Task<IActionResult> UndoSettleUp(int settlementId)
+        public Task<IActionResult> UndoSettleUp(int settlementId) => TakeBackAsync([settlementId]);
+
+        /// <summary>Takes back the payments of one <see cref="SettlePerson"/>, by the same rules: all of them or none.</summary>
+        [HttpPost("settle-person/undo")]
+        [Idempotent]
+        public Task<IActionResult> UndoSettlePerson([FromBody] UndoSettlePersonDTO dto) => TakeBackAsync([.. dto.SettlementIds.Distinct()]);
+
+        private async Task<IActionResult> TakeBackAsync(List<int> settlementIds)
         {
-            var groupId = await _context.Settlements
-                .Where(s => s.Id == settlementId)
-                .Select(s => (int?)s.GroupId)
-                .FirstOrDefaultAsync();
-            if (groupId == null)
-                return NotFound("Payment not found");
+            // One in a group the caller isn't in is like one that doesn't exist, so that nobody can find out which ids do
+            var callerId = HttpContext.GetCurrentUserId();
+            var payments = _context.Settlements.Where(s =>
+                settlementIds.Contains(s.Id) && s.Group.GroupMembers.Any(gm => gm.UserId == callerId));
 
             // Before the lock, so outsiders can't hold up a group
-            var callerId = HttpContext.GetCurrentUserId();
-            if (!await _context.GroupMembers.AnyAsync(gm => gm.GroupId == groupId && gm.UserId == callerId))
-                return Forbid();
+            var found = await payments.Select(s => new { s.GroupId, s.PaidBy, s.PaidTo }).ToListAsync();
+            if (found.Count != settlementIds.Count)
+                return NotFound("Payment not found");
+            if (found.DistinctBy(s => (Math.Min(s.PaidBy, s.PaidTo), Math.Max(s.PaidBy, s.PaidTo))).Count() > 1)
+                return BadRequest("These payments are not between the same two people");
+            var groupIds = found.Select(s => s.GroupId).Distinct().ToList();
 
             using var tx = await _context.Database.BeginTransactionAsync();
-            await _context.LockGroupAsync(groupId.Value);
+            await _context.LockGroupsAsync(groupIds);
 
-            // Read under the lock: of two undos at once, the second finds nothing
-            var settlement = await _context.Settlements.FirstOrDefaultAsync(s => s.Id == settlementId);
-            if (settlement == null)
+            // Read under the lock: of two undos at once, the second finds nothing, and neither does someone removed meanwhile
+            var settlements = await payments.OrderBy(s => s.Id).ToListAsync();
+            if (settlements.Count != settlementIds.Count)
                 return NotFound("Payment not found");
 
-            var memberIds = await _context.GroupMembers
-                .Where(gm => gm.GroupId == groupId)
-                .Select(gm => gm.UserId)
-                .ToHashSetAsync();
-            if (!memberIds.Contains(callerId))
-                return Forbid();
+            var members = (await _context.GroupMembers
+                .Where(gm => groupIds.Contains(gm.GroupId))
+                .Select(gm => new { gm.GroupId, gm.UserId })
+                .ToListAsync()).ToLookup(gm => gm.GroupId, gm => gm.UserId);
 
-            if (await _context.FormerMembersErrorAsync("payment", [settlement.PaidBy, settlement.PaidTo], memberIds) is { } formerError)
-                return BadRequest(formerError);
+            foreach (var group in settlements.GroupBy(s => s.GroupId))
+            {
+                if (await _context.FormerMembersErrorAsync("payment", group.SelectMany(s => new[] { s.PaidBy, s.PaidTo }), members[group.Key].ToHashSet()) is { } formerError)
+                    return BadRequest(formerError);
+            }
 
-            if (!await _context.TryApplyBalanceChangesAsync(settlement.GroupId,
-                [(settlement.PaidBy, -settlement.Amount), (settlement.PaidTo, settlement.Amount)]))
+            if (!await _context.TryApplyBalanceChangesAsync(
+                settlements.SelectMany(s => new[] { (s.GroupId, s.PaidBy, -s.Amount), (s.GroupId, s.PaidTo, s.Amount) })))
                 return BadRequest(Helper.BalanceLimitError);
 
-            _context.Settlements.Remove(settlement);
-
-            _context.ActivityLogs.Add(new ActivityLog
+            _context.Settlements.RemoveRange(settlements);
+            _context.ActivityLogs.AddRange(settlements.Select(settlement => new ActivityLog
             {
                 GroupId = settlement.GroupId,
                 UserId = callerId,
                 ActionType = "UndoSettleUp",
                 Amount = settlement.Amount,
                 CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
-            });
+            }));
 
             await _context.SaveChangesAsync();
             await tx.CommitAsync();

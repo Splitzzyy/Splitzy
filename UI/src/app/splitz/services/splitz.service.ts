@@ -3,7 +3,7 @@ import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, catchError, finalize, map, Observable, of, shareReplay, skip, Subject, tap } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { ActivityItem, AddMembersRequest, Dashboard, ExpenseEvent, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
+import { ActivityItem, AddMembersRequest, Dashboard, ExpenseEvent, GoogleLoginRequest, InviteLink, InvitePreview, JoinedGroup, KnownPerson, LoginRequest, LoginResponse, Profile, RegisterRequest, RegisterResponse, ReminderRequest, ResetData, SettlePersonRequest, SettleUpRequest, Toast, ToastAction, ToastType } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 import { Idempotent } from '../utils/idempotency.util';
 import { pendingInviteToken } from '../utils/pending-invite.util';
@@ -138,6 +138,11 @@ export class SplitzService {
     return this.changing(this.sendOnce('POST', this.ENDPOINTS.EXPENSE, expense));
   }
 
+  /** The person and everyone they share a group with. Only for suggestions: nobody when it fails. */
+  getPeople() {
+    return this.http.get<KnownPerson[]>(`${this.USER_API}/GetAllUsers`).pipe(catchError(() => of([])));
+  }
+
   onCreateGroup(group: any) {
     return this.changing(this.sendOnce('POST', this.ENDPOINTS.CREATE_GROUP, group));
   }
@@ -213,6 +218,14 @@ export class SplitzService {
   /** Takes a recorded payment back. Not in environment.endpoints, see GROUP_API */
   onTakeBackSettlement(settlementId: number) {
     return this.changing(this.http.delete<any>(`${this.BASE_URL}/api/Settleup/${settlementId}`));
+  }
+  /** Records the full debt of every group shared with a person, or nothing. 409 with BALANCE_CHANGED when `amount` is outdated */
+  onSettlePerson(request: Idempotent<SettlePersonRequest>) {
+    return this.changing(this.sendOnce('POST', '/api/Settleup/settle-person', request));
+  }
+  /** Takes back all payments of onSettlePerson, or none */
+  onTakeBackSettlements(request: Idempotent<{ settlementIds: number[] }>) {
+    return this.changing(this.sendOnce('POST', '/api/Settleup/settle-person/undo', request));
   }
   /** The group whose balances changed after the settle-up form was closed, e.g. by Undo: whoever shows them reloads. */
   readonly paymentChanged = new Subject<number>();

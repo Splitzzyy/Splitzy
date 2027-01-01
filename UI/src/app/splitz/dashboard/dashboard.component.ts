@@ -13,21 +13,27 @@ import { StartWithGroupComponent } from '../../shared/start-with-group.component
 import { TileComponent } from '../../shared/tile.component';
 import { ExpenseDetailsComponent } from '../expense-details/expense-details.component';
 import { ExpenseDetailsStore } from '../expense-details/expense-details.store';
+import { PaymentDetailsComponent } from '../payment-details/payment-details.component';
 import { ActivityRowComponent } from '../recentactivity/activity-row.component';
-import { ActivityRow, activityRows } from '../recentactivity/activity-rows';
+import { ActivityRow, activityRows, target } from '../recentactivity/activity-rows';
 import { DashboardStore } from '../services/dashboard.store';
 import { SplitzService } from '../services/splitz.service';
 import { Debt, PersonAmount } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
-import { SettleupComponent } from './settleup/settleup.component';
+import { debtsWith, SettleupComponent } from './settleup/settleup.component';
 
 const LATEST = 4;
-const people = (count: number, word: string) => !count ? 'All settled' : `${word} ${count} ${count === 1 ? 'person' : 'people'}`;
+const people = (count: number, word: string) => `${word} ${!count ? 'nobody' : count === 1 ? '1 person' : count + ' people'}`;
+/** A card without an amount: neither red nor green */
+const NOTHING = 'bg-card text-mute inset-ring inset-ring-line';
+
+/** In which groups the debt with a person is. An older API doesn't say. */
+const where = (groups: PersonAmount['groups']) => !groups?.length ? '' : groups.length === 1 ? `in ${groups[0].groupName}` : `across ${groups.length} groups`;
 
 /** Home: what the signed-in person owes and is owed, with whom, what happened last, and on a phone the groups. */
 @Component({
   selector: 'app-dashboard',
-  imports: [ActivityRowComponent, AvatarComponent, ExpenseDetailsComponent, IconComponent, MoneyPipe, RouterLink, SettleupComponent, StartWithGroupComponent, TileComponent],
+  imports: [ActivityRowComponent, AvatarComponent, ExpenseDetailsComponent, IconComponent, MoneyPipe, PaymentDetailsComponent, RouterLink, SettleupComponent, StartWithGroupComponent, TileComponent],
   providers: [ExpenseDetailsStore],
   templateUrl: './dashboard.component.html'
 })
@@ -45,7 +51,7 @@ export class DashboardComponent implements OnInit {
   /** Whom the person owes first, then by amount */
   readonly people = computed(() => {
     const byAmount = (list: PersonAmount[] | undefined, owe: boolean) =>
-      [...list ?? []].sort((a, b) => b.amount - a.amount).map(person => ({ ...person, owe }));
+      [...list ?? []].sort((a, b) => b.amount - a.amount).map(person => ({ ...person, owe, where: where(person.groups) }));
     return [...byAmount(this.store.data()?.oweTo, true), ...byAmount(this.store.data()?.owedFrom, false)];
   });
   /** Not when debts in different groups cancel out: those are still to be paid. */
@@ -57,8 +63,8 @@ export class DashboardComponent implements OnInit {
         label: totalBalance > 0 ? "Overall, you're owed" : totalBalance < 0 ? 'Overall, you owe' : this.settled() ? "You're all settled" : "Overall, you're even",
         icon: 'wallet', amount: Math.abs(totalBalance), note: 'Across all your groups', look: 'bg-hero text-on-hero'
       },
-      { label: 'You owe', icon: 'arrow-up', amount: youOwe, note: people(oweTo?.length ?? 0, 'to'), look: 'bg-owe-bg text-owe' },
-      { label: "You're owed", icon: 'arrow-down', amount: youAreOwed, note: people(owedFrom?.length ?? 0, 'by'), look: 'bg-get-bg text-get' }
+      { label: 'You owe', icon: 'arrow-up', amount: youOwe, note: people(oweTo?.length ?? 0, 'to'), look: youOwe ? 'bg-owe-bg text-owe' : NOTHING },
+      { label: "You're owed", icon: 'arrow-down', amount: youAreOwed, note: people(owedFrom?.length ?? 0, 'by'), look: youAreOwed ? 'bg-get-bg text-get' : NOTHING }
     ];
   });
 
@@ -70,7 +76,7 @@ export class DashboardComponent implements OnInit {
   readonly latest = signal<ActivityRow[] | null>(null);
   readonly latestFailed = signal(false);
   private latestRequest?: Subscription;
-  /** The row whose expense is open */
+  /** The row whose expense or payment is open */
   readonly opened = signal<ActivityRow | null>(null);
   private opener?: HTMLElement;
   @ViewChild('latestTitle') private latestTitle?: ElementRef<HTMLElement>;
@@ -112,25 +118,23 @@ export class DashboardComponent implements OnInit {
     this.opened.set(row);
   }
 
-  /** `gone`: this expense was deleted. Its rows go at once, the new list is on its way. */
-  closeExpense(gone?: number): void {
-    if (gone) this.latest.update(rows => rows!.filter(row => row.expenseId !== gone));
+  /** `gone`: deleted, or taken back. Its rows go at once, the new list is on its way. */
+  closeRow(gone?: ActivityRow): void {
+    if (gone) this.latest.update(rows => rows!.filter(row => target(row) !== target(gone)));
     this.opened.set(null);
     afterNextRender(() => (this.opener?.isConnected ? this.opener : this.latestTitle?.nativeElement)?.focus(), { injector: this.injector });
   }
 
-  settle({ id, name, groups }: PersonAmount): void {
+  /** Records a payment to this person, or from them when they owe */
+  settle({ id, name, groups, owe }: PersonAmount & { owe: boolean }): void {
     const { userId, userName, groupWiseSummary } = this.store.data()!;
     if (groups?.length) {
-      const [me, person] = [{ id: userId, name: userName }, { id, name }];
-      this.settling.set([...groups].sort((a, b) => a.amount - b.amount).map(({ groupId, groupName, amount }) => ({
-        groupId, groupName, amount: Math.abs(amount), from: amount < 0 ? me : person, to: amount < 0 ? person : me
-      })));
+      this.settling.set(debtsWith({ id, name }, { id: userId, name: userName }, groups));
       return;
     }
-    // An older API doesn't say in which group. The debt can only be in one where the person owes something.
-    const owing = groupWiseSummary?.filter(group => group.netBalance < 0) ?? [];
-    this.router.navigate(owing.length === 1 ? ['/group', userId, owing[0].groupId] : ['/all-groups']);
+    // An older API doesn't say in which group. The debt can only be in one where the signed-in person owes, or is owed, something.
+    const possible = groupWiseSummary?.filter(group => owe ? group.netBalance < 0 : group.netBalance > 0) ?? [];
+    this.router.navigate(possible.length === 1 ? ['/group', userId, possible[0].groupId] : ['/all-groups']);
   }
 
   remind({ id, name, amount }: PersonAmount): void {

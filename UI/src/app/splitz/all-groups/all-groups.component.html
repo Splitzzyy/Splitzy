@@ -1,55 +1,52 @@
 <div class="flex flex-col gap-[18px] p-5 text-[15px] text-ink lg:px-[clamp(20px,2.4vw,48px)] lg:pt-8 lg:pb-7">
-  <div class="flex min-h-11 items-center justify-between gap-3">
+  <div class="flex min-h-11 items-center justify-between gap-2">
     <h1 class="text-[30px] leading-[1.4] font-bold tracking-[-.03em]">Groups</h1>
     @if (groups()?.length) {
-    <button type="button" class="btn btn-main btn-sm flex-none" (click)="creating.set(true)">
-      <app-icon name="plus" [size]="18" [stroke]="2.4" />New group</button>
+    <div class="flex flex-none gap-2">
+      <button #toggle type="button" aria-label="Find a group" [attr.aria-expanded]="searching()"
+        class="btn btn-sm w-11 bg-track !px-0 text-ink" (click)="toggleSearch()"><app-icon [name]="searching() ? 'x' : 'search'" /></button>
+      <button type="button" class="btn btn-main btn-sm" (click)="creating.set(true)">
+        <app-icon name="plus" [size]="18" [stroke]="2.4" class="max-[359px]:hidden" />New group</button>
+    </div>
     }
   </div>
 
   @if (groups(); as groups) {
   @if (groups.length) {
-  <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
-    <div role="group" aria-label="Filter" class="flex gap-2">
-      @for (name of filters; track name) {
-      <button type="button" class="btn btn-sm" [class]="filter() === name ? 'btn-main' : 'btn-outline'"
-        [attr.aria-pressed]="filter() === name" (click)="filter.set(name)">{{ name }}</button>
-      }
-    </div>
-    <div class="relative flex-[1_1_240px] text-mute">
-      <app-icon name="search" class="pointer-events-none absolute top-[15px] left-4" />
-      <input #search type="search" aria-label="Find a group" placeholder="Find a group" autocomplete="off"
-        [value]="query()" (input)="query.set(search.value)"
-        class="h-[50px] w-full rounded-full border border-field-edge bg-soft pr-4 pl-[46px] text-ink placeholder:text-mute">
-    </div>
+  @if (searching()) {
+  <div class="relative text-mute">
+    <app-icon name="search" class="pointer-events-none absolute top-[15px] left-4" />
+    <input #search type="search" aria-label="Name of the group" placeholder="Name of the group" autocomplete="off"
+      [value]="query()" (input)="query.set(search.value)"
+      class="h-[50px] w-full rounded-full bg-track pr-4 pl-[46px] text-ink outline-offset-3 outline-brand placeholder:text-mute focus-visible:outline-3">
+  </div>
+  }
+  <div role="group" aria-label="Filter" class="flex gap-2">
+    @for (name of filters; track name) {
+    <button type="button" class="btn btn-sm" [class]="filter() === name ? 'btn-main' : 'bg-track text-ink'"
+      [attr.aria-pressed]="filter() === name" (click)="filter.set(name)">{{ name }}</button>
+    }
   </div>
   <p role="status" class="sr-only">{{ found().size ? found().size + (found().size === 1 ? ' group' : ' groups') : 'No group matches' }}</p>
 
-  <ul [hidden]="!found().size" class="grid gap-3 lg:grid-cols-[repeat(auto-fit,minmax(300px,1fr))] lg:gap-5">
+  <ul [hidden]="!found().size" class="grid gap-3 lg:grid-cols-[repeat(auto-fill,minmax(300px,1fr))] lg:gap-5">
     @for (group of groups; track group.groupId) {
-    <li [hidden]="!found().has(group)" class="min-w-0 lg:max-w-[560px]">
-      <!-- Phone: icon, text, arrow in a row. Desktop: the icon on a colored top. Drawn only when in view -->
-      <a [routerLink]="['/group', store.data()!.userId, group.groupId]"
-        class="flex h-full items-center gap-3.5 overflow-hidden rounded-card border border-line bg-card py-3.5 pr-[18px] pl-3.5 hover:bg-soft [contain-intrinsic-height:auto_98px] [content-visibility:auto] lg:flex-col lg:items-stretch lg:gap-0 lg:p-0 lg:[contain-intrinsic-height:auto_249px]">
-        <div [class]="group.look.colors"
-          class="relative flex h-[68px] w-16 flex-none items-center justify-center overflow-hidden rounded-[18px] lg:h-[130px] lg:w-full lg:items-start lg:justify-start lg:rounded-none lg:p-[22px]">
-          <span class="flex items-center justify-center lg:h-[54px] lg:w-[54px] lg:rounded-[18px] lg:border">
-            <app-icon [name]="group.look.icon" [size]="26" /></span>
-          <app-icon [name]="group.look.icon" [size]="130" [stroke]="1.2" class="absolute -right-3.5 -bottom-[34px] -rotate-12 opacity-[.16] max-lg:hidden" />
+    <li [hidden]="!found().has(group)" class="min-w-0">
+      <!-- In the color of the group, like the top of its page. Drawn only when in view -->
+      <a [routerLink]="['/group', store.data()!.userId, group.groupId]" [class]="group.look.colors"
+        class="relative flex h-full min-h-[154px] flex-col justify-between gap-5 overflow-hidden rounded-[28px] p-5 outline-offset-3 outline-brand hover:brightness-[.97] focus-visible:outline-3 [contain-intrinsic-height:auto_154px] [content-visibility:auto] lg:min-h-[230px] lg:p-[22px] lg:[contain-intrinsic-height:auto_230px]">
+        <app-icon [name]="group.look.icon" [size]="180" [stroke]="1.2" class="pointer-events-none absolute -top-4 -right-6 -rotate-10 opacity-12" />
+        <div class="relative">
+          <h2 class="text-[22px] leading-tight font-bold tracking-[-.03em] wrap-anywhere">{{ group.groupName }}</h2>
+          @if (group.membersCount) {
+          <p class="mt-0.5 text-sm">{{ group.membersCount }} {{ group.membersCount === 1 ? 'member' : 'members' }}</p>
+          }
         </div>
-        <div class="flex min-w-0 flex-1 flex-col gap-0.5 lg:gap-3.5 lg:px-[22px] lg:pt-[18px] lg:pb-5">
-          <div class="flex flex-1 items-center justify-between gap-3">
-            <h2 class="min-w-0 text-[17px] font-bold tracking-[-.03em] wrap-anywhere lg:text-[19px]">{{ group.groupName }}</h2>
-            <app-icon name="arrow-right" [size]="18" class="max-lg:hidden" />
-          </div>
-          <div class="flex flex-col gap-0.5 lg:flex-row lg:flex-wrap lg:justify-between lg:gap-x-3 lg:border-t lg:border-line lg:pt-3.5">
-            @if (group.membersCount) {
-            <p class="text-sm text-mute">{{ group.membersCount }} {{ group.membersCount === 1 ? 'member' : 'members' }}</p>
-            }
-            <p class="font-semibold tabular-nums lg:ml-auto" [class]="group.color">{{ group.balance }}</p>
-          </div>
+        <div class="@container relative">
+          <p class="text-sm">{{ group.label }}</p>
+          @let amount = abs(group.netBalance) | money;
+          <p class="text-[length:min(36px,var(--fits))] leading-[1.15] font-bold tracking-[-.045em] tabular-nums" [style.--fits]="165 / amount.length + 'cqw'">{{ amount }}</p>
         </div>
-        <app-icon name="chevron-right" class="lg:hidden" />
       </a>
     </li>
     }
@@ -59,7 +56,7 @@
     <span class="flex h-[52px] w-[52px] items-center justify-center rounded-field bg-tint text-on-tint"><app-icon name="search" [size]="26" /></span>
     <h2 class="text-lg font-bold tracking-[-.03em]">No group matches</h2>
     <p class="text-mute">Try another name or filter.</p>
-    <button type="button" class="btn btn-soft btn-sm" (click)="clear(); search.focus()">Clear search</button>
+    <button type="button" class="btn btn-soft btn-sm" (click)="clear()">Clear search</button>
   </div>
   }
   } @else {
@@ -74,13 +71,10 @@
   } @else {
   <div aria-busy="true" class="flex flex-col gap-[18px]">
     <span class="sr-only">Loading your groups</span>
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-3">
-      <div class="h-11 w-60 rounded-full bg-track motion-safe:animate-pulse"></div>
-      <div class="h-[50px] flex-[1_1_240px] rounded-full bg-track motion-safe:animate-pulse"></div>
-    </div>
-    <div class="grid gap-3 lg:grid-cols-[repeat(auto-fit,minmax(300px,1fr))] lg:gap-5">
+    <div class="h-11 w-60 rounded-full bg-track motion-safe:animate-pulse"></div>
+    <div class="grid gap-3 lg:grid-cols-[repeat(auto-fill,minmax(300px,1fr))] lg:gap-5">
       @for (block of [1, 2, 3]; track block) {
-      <div class="h-[98px] rounded-card bg-track motion-safe:animate-pulse lg:h-[247px] lg:max-w-[560px]"></div>
+      <div class="h-[154px] rounded-[28px] bg-track motion-safe:animate-pulse lg:h-[230px]"></div>
       }
     </div>
   </div>

@@ -26,6 +26,8 @@ describe('ExpenseHistoryComponent', () => {
     page = fixture.nativeElement;
     document.body.append(page);
     show({ expenseId: 23 });
+    http.expectNone(URL);
+    press('History');
   });
   afterEach(() => http.verify());
 
@@ -40,7 +42,13 @@ describe('ExpenseHistoryComponent', () => {
   const answer = (events: object[], more = false, url = URL) => { http.expectOne(url).flush({ events, more }); fixture.detectChanges(); };
   const events = () => [...page.querySelectorAll('li[data-event]')].map(li => [text(li.querySelector('h4')), ...[...li.querySelectorAll('[data-line]')].map(text)]);
 
-  it('is open and loading from the start, without announcing that', () => {
+  it('is closed at first, and loads once it is opened', () => {
+    answer([]);
+    show({ expenseId: 24 });
+    expect(button('History')!.getAttribute('aria-expanded')).toBe('false');
+    http.expectNone(() => true);
+    show({ expenseId: 23 });
+    press('History');
     expect(button('History')!.getAttribute('aria-expanded')).toBe('true');
     expect(page.querySelector(`#${button('History')!.getAttribute('aria-controls')}`)).not.toBeNull();
     expect(text(page)).toContain('Loading history');
@@ -55,7 +63,6 @@ describe('ExpenseHistoryComponent', () => {
     other.componentRef.setInput('expense', { expenseId: 23 });
     other.componentRef.setInput('me', 7);
     other.detectChanges();
-    http.expectOne(URL);
     const ids = [page, other.nativeElement as HTMLElement].map(shown => shown.querySelector('button')!.getAttribute('aria-controls'));
     expect(ids[0]).not.toBe(ids[1]);
     expect(other.nativeElement.querySelector(`#${ids[1]}`)).not.toBeNull();
@@ -70,11 +77,11 @@ describe('ExpenseHistoryComponent', () => {
     expect(events().length).toBe(1);
   });
 
-  it('is open again for another expense, without the events of the one before', () => {
+  it('is closed again for another expense, without the events of the one before', () => {
     answer([ADDED]);
-    press('History');
     show({ expenseId: 24 });
-    expect(button('History')!.getAttribute('aria-expanded')).toBe('true');
+    expect(button('History')!.getAttribute('aria-expanded')).toBe('false');
+    press('History');
     expect(events()).toEqual([]);
     answer([event(8)], false, URL.replace('23', '24'));
     expect(events().length).toBe(1);
@@ -86,10 +93,36 @@ describe('ExpenseHistoryComponent', () => {
     }), ADDED]);
     expect(events()).toEqual([
       ['Ben edited this', 'Your share: ₹300.00 to ₹450.00', "Ben's share: ₹300.00 to ₹450.00", 'No longer in the split: Chen (was ₹300.00)'],
-      ['You added this', 'Dinner, ₹900.00, Food', 'Paid by you', 'Split between 3 people: you ₹300.00, Ben ₹300.00, Chen ₹300.00']
+      ['You added this', 'Dinner: ₹900.00', 'Category: Food', 'Paid by: you', 'Split between 3 people: you ₹300.00, Ben ₹300.00, Chen ₹300.00']
     ]);
     expect(text(page.querySelector('time'))).toBe('Yesterday, 11:50 pm');
     expect(page.querySelector('time')!.getAttribute('datetime')).toBe('2026-12-22T18:20:00.000Z');
+  });
+
+  it('has an icon for each kind of event, and old values crossed out', () => {
+    answer([event(5, { type: 'restored' }), event(4, { type: 'deleted' }), event(3, { type: 'archived' }), event(2, { changes: { ...NONE, amount: { from: 800, to: 900 } } }), ADDED]);
+    const looks = [...page.querySelectorAll('app-tile')].map(tile => tile.className.match(/bg-\S+/)![0]);
+    expect(looks).toEqual(['bg-travel-bg', 'bg-err-bg', 'bg-tint', 'bg-transport-bg', 'bg-get-bg']);
+    expect([...page.querySelectorAll('.line-through')].map(text)).toEqual(['₹800.00']);
+    expect(events()[3]).toEqual(['You edited this', 'Total: ₹800.00 to ₹900.00']);
+  });
+
+  it('folds the shares of more than 5 people, but not your own', () => {
+    const crowd = Array.from({ length: 7 }, (_, i) => ({ userId: 7 + i, userName: 'P' + i }));
+    answer([
+      event(2, { changes: { ...NONE, shares: crowd.map(person => ({ ...person, from: 10, to: 20 })) } }),
+      event(1, { type: 'added', details: { category: 1, payers: [{ ...crowd[1], amount: 70 }], shares: crowd.map(person => ({ ...person, amount: 10 })) } })
+    ]);
+    const folds = [...page.querySelectorAll('details')];
+    expect(folds.map(fold => [fold.open, text(fold.querySelector('summary')), fold.querySelectorAll('p').length])).toEqual([[false, 'Shares of 6 other people', 6], [false, 'Split between 7 people', 7]]);
+    expect(events()[0][1]).toBe('Your share: ₹10.00 to ₹20.00');
+    expect([...folds[0].querySelectorAll('p')].map(text)[0]).toBe("P1's share: ₹10.00 to ₹20.00");
+    expect([...folds[1].querySelectorAll('p')].map(text)[0]).toBe('You: ₹10.00');
+  });
+
+  it('names the folded shares without "other" when yours is not one of the changes', () => {
+    answer([event(2, { changes: { ...NONE, shares: Array.from({ length: 6 }, (_, i) => ({ userId: 20 + i, userName: 'P' + i, from: 10, to: 20 })) } })]);
+    expect(text(page.querySelector('summary'))).toBe('Shares of 6 people');
   });
 
   it('shows every other change, as text', () => {
@@ -120,10 +153,10 @@ describe('ExpenseHistoryComponent', () => {
       event(1, { type: 'added', details: { category: 77, payers: [{ ...ASHA, amount: 500 }, { ...BEN, amount: 400 }], shares: [{ ...BEN, amount: 900 }] } }), event(0, { type: 'archived', createdAt: null })]);
     expect(events()).toEqual([
       ['You edited this', 'No changes'],
-      ['You edited this', 'Dinner, ₹900.00', "What changed wasn't recorded"],
-      ['You added this', 'Old, ₹90.00'],
-      ['You added this', 'Dinner, ₹900.00', 'Paid by you ₹500.00, Ben ₹400.00', 'Split between 1 person: Ben ₹900.00'],
-      ['You archived this', 'Dinner, ₹900.00']
+      ['You edited this', 'Dinner: ₹900.00', "What changed wasn't recorded"],
+      ['You added this', 'Old: ₹90.00'],
+      ['You added this', 'Dinner: ₹900.00', 'Paid by: you ₹500.00, Ben ₹400.00', 'Split between 1 person: Ben ₹900.00'],
+      ['You archived this', 'Dinner: ₹900.00']
     ]);
     expect(page.querySelectorAll('time').length).toBe(4);
   });

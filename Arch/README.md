@@ -18,7 +18,7 @@ New here? Read the [system overview](system-overview.md) and the [tech choices](
 | [Notifications](notifications.md) | emails, push notifications, the queues |
 | [Web app](web-app.md) | pages, shared state, saving, errors, the design |
 | [Recent activity](recent-activity.md) (#203, #281, #288) | the activity feed: its rows, ids and paging |
-| [Outage alerts](outage-alerts.md) (OPS-4, OPS-5) | the watchdog that emails users, and the owner alerts |
+| [Outage alerts](outage-alerts.md) (#312) | what watches Splitzy, and who is told |
 
 ## Past work
 
@@ -30,7 +30,7 @@ New here? Read the [system overview](system-overview.md) and the [tech choices](
 - API setup, settings and endpoints: [`backend/splitzy-dotnet/Readme.md`](../backend/splitzy-dotnet/Readme.md)
 - Web app commands, tests and layout: [`UI/README.md`](../UI/README.md)
 - Web components, colors and their usage: [`UI/docs/ui-parts.md`](../UI/docs/ui-parts.md)
-- Watchdog runbook: [`deploy/k8s/README.md`](../deploy/k8s/README.md)
+- What to do about stuck emails and push notifications: [`deploy/k8s/README.md`](../deploy/k8s/README.md)
 
 ## Keeping this up to date
 
