@@ -20,13 +20,13 @@ describe('Legal pages', () => {
   }
   beforeEach(() => localStorage.removeItem('userId'));
 
-  for (const [path, heading, updated] of [['/terms', 'Terms', '29 December 2026'], ['/privacy', 'Privacy', '1 January 2027']]) {
+  for (const [path, heading, updated] of [['/terms', 'Terms', '2 January 2027'], ['/privacy', 'Privacy', '2 January 2027']]) {
     it(`${path} opens without signing in`, async () => {
       await open(path);
       expect(TestBed.inject(Location).path()).toBe(path);
       expect([...page.querySelectorAll('h1')].map(h => h.textContent)).toEqual([heading]);
       expect(page.textContent).withContext('a date of its own').toContain(`Last updated: ${updated}`);
-      expect(page.querySelector<HTMLAnchorElement>('a[href^="mailto:"]')!.href).toBe('mailto:info.splitzy@gmail.com');
+      expect(page.querySelector<HTMLAnchorElement>('a[href^="mailto:"]')!.href).toBe('mailto:support@bytego.app');
       expect(page.querySelector('a[href="#"], a[href=""]')).toBeNull();
     });
   }
@@ -34,6 +34,12 @@ describe('Legal pages', () => {
   it('says that the Android app itself comes from GitHub, not only its updates', async () => {
     await open('/privacy');
     expect(page.textContent).toContain('the Android app and its updates are downloaded from there');
+  });
+
+  it('names the company that delivers the emails', async () => {
+    await open('/privacy');
+    expect(page.textContent).toContain('Resend delivers our emails');
+    expect(page.textContent).not.toContain('Google delivers our emails');
   });
 
   it('promises no emails about outages: nothing sends them any more (#312)', async () => {
