@@ -2,6 +2,7 @@ import { Component, afterEveryRender, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
+import { NewAddressNoticeComponent } from './shared/new-address-notice.component';
 import { ThemeService } from './shared/theme.service';
 import { ToastComponent } from './splitz/toast/toast.component';
 import { NetworkStatusBannerComponent } from "./splitz/network-status-banner/network-status-banner.component";
@@ -10,7 +11,7 @@ import { ServiceUnavailableComponent } from './splitz/service-unavailable/servic
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, ToastComponent, NetworkStatusBannerComponent, ServiceUnavailableComponent],
+  imports: [RouterOutlet, ToastComponent, NetworkStatusBannerComponent, NewAddressNoticeComponent, ServiceUnavailableComponent],
   standalone: true,
   templateUrl: './app.component.html'
 })
