@@ -120,6 +120,11 @@ describe('ExpenseHistoryComponent', () => {
     expect([...folds[1].querySelectorAll('p')].map(text)[0]).toBe('You: ₹10.00');
   });
 
+  it('names the folded shares without "other" when yours is not one of the changes', () => {
+    answer([event(2, { changes: { ...NONE, shares: Array.from({ length: 6 }, (_, i) => ({ userId: 20 + i, userName: 'P' + i, from: 10, to: 20 })) } })]);
+    expect(text(page.querySelector('summary'))).toBe('Shares of 6 people');
+  });
+
   it('shows every other change, as text', () => {
     answer([event(3, {
       changes: {

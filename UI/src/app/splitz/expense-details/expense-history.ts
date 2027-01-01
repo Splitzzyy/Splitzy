@@ -95,7 +95,7 @@ function changes({ name, amount, category, paidBy, payers, shares, expenseDate, 
           : { label: person.userId === me ? words.yours : (person.userName || 'Someone') + words.changed, from: money(from), to: money(to) };
     const others = people.filter(person => person.userId !== me);
     if (others.length <= MANY) lines.push(...people.map(line));
-    else lines.push(...people.filter(person => person.userId === me).map(line), { label: `${words.many} of ${others.length} other people`, more: others.map(line) });
+    else lines.push(...people.filter(person => person.userId === me).map(line), { label: `${words.many} of ${others.length} ${others.length < people.length ? 'other ' : ''}people`, more: others.map(line) });
   }
   return lines.length ? lines : [{ label: 'No changes' }];
 }

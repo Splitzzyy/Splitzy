@@ -173,7 +173,9 @@ export class ExpenseDetailsComponent implements OnChanges {
     content.querySelector<HTMLElement>(`[data-tab=${tab}]`)!.focus(); // the line in the receipt is gone now
   }
 
-  /** What a tab shows. Hidden it keeps its place, as far as the window has room: the window must not change its height under the pointer */
+  /** What a tab shows. Hidden it keeps its place, as far as the window has room: the window must not change its height under the pointer.
+   * The pixels are all that is not the tab, in a window without room for it: margin, title, padding, tabs, gap and buttons.
+   * Dialog: 40 + 68 + 36 + 54 + 6 + 94. Panel: 64 + 44 + 32 + 54 + 6 + 50. */
   pane(shown: boolean): string {
     return 'lg:[grid-area:2/1]' + (shown ? '' : ' lg:invisible lg:overflow-hidden ' + (this.panel ? 'lg:max-h-[calc(100dvh-250px)]' : 'lg:max-h-[calc(100dvh-298px)]'));
   }

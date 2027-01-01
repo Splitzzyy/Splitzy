@@ -374,6 +374,13 @@ describe('ExpenseDetailsComponent', () => {
       });
     });
 
+    it('an expense without shares still opens', async () => {
+      fixture.componentRef.setInput('panel', false);
+      await answer({ splits: [] });
+      expect([...page.querySelectorAll('[data-tab]')].map(text)).toEqual(['Receipt', 'History']);
+      expect(page.querySelector('app-receipt')).not.toBeNull();
+    });
+
     it('have none for 5 people', async () => {
       fixture.componentRef.setInput('panel', false);
       await answer({ splits: Array.from({ length: 5 }, (_, i) => person(i + 7, 'P' + i, 10)) });

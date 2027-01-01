@@ -105,10 +105,13 @@ describe('SpendingComponent', () => {
     expect(pressed()).toEqual(['₹6.5k Dec, ₹6,541.50']);
     expect(yearButton().textContent).toBe('Show all of 2026');
     click(yearButton());
-    expect([text('h3'), yearButton().textContent]).toEqual(['All of 2026', 'Show December']);
-    render([...YEAR, expense('2027-01-01', 50, 1, 25)]);
-    click(yearButton());
-    expect([text('h3'), text('div > p')]).withContext('the first expense of the new year').toEqual(['January', '₹50.00']);
+    expect([text('h3'), yearButton().textContent]).toEqual(['All of 2026', 'Show December 2026']);
+    for (const choose of [() => {}, () => click(bars()[9])]) {
+      render(YEAR);
+      choose();
+      render([...YEAR, expense('2027-01-01', 50, 1, 25)]);
+      expect([text('h3'), text('div > p')]).withContext('the first expense of the new year').toEqual(['January', '₹50.00']);
+    }
   });
 
   it('nothing spent, and older API without category and share', () => {
