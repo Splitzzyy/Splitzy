@@ -76,10 +76,33 @@ export class GoogleSignInComponent implements AfterViewInit {
       });
       this.draw(google);
       this.state.set('ready');
+      this.redrawOnResize(google);
     }).catch(error => {
       console.error(error);
       this.state.set('failed');
     });
+  }
+
+  /** Google's button keeps the width it was drawn with. Drawn again once the window stops changing: each time loads an iframe. */
+  private redrawOnResize(google: any): void {
+    this.zone.runOutsideAngular(() => {
+      let timer: ReturnType<typeof setTimeout>;
+      const observer = new ResizeObserver(() => {
+        clearTimeout(timer);
+        timer = setTimeout(() => this.width && this.width !== this.drawnWidth && this.draw(google), 200);
+      });
+      observer.observe(this.button.nativeElement);
+      this.destroyRef.onDestroy(() => {
+        observer.disconnect();
+        clearTimeout(timer);
+      });
+    });
+  }
+
+  private drawnWidth = 0;
+
+  private get width(): number {
+    return Math.min(this.button.nativeElement.clientWidth, 400); // the most Google allows
   }
 
   private draw(google: any): void {
@@ -90,7 +113,7 @@ export class GoogleSignInComponent implements AfterViewInit {
       size: 'large',
       shape: 'pill',
       text: 'continue_with',
-      width: Math.min(button.clientWidth, 400) // the most Google allows
+      width: this.drawnWidth = this.width
     });
   }
 }

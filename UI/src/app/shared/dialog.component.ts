@@ -17,7 +17,7 @@ let count = 0;
       class="flex-col overflow-hidden p-0 outline-none text-[15px] text-ink backdrop:bg-scrim open:flex"
       [class]="small ? 'm-auto h-fit max-h-[calc(100dvh-32px)] w-[calc(100%-32px)] max-w-[420px] rounded-[28px] bg-card'
         : 'm-0 h-dvh max-h-none w-full max-w-none bg-bg lg:m-auto lg:h-(--dialog-height,fit-content) lg:max-h-[calc(100dvh-40px)] lg:w-[calc(100%-40px)] lg:max-w-(--dialog-width) lg:rounded-dialog'">
-      <header class="flex flex-none gap-3" [class]="small ? 'px-6 pt-6' : 'items-center px-5 pt-[max(16px,env(safe-area-inset-top))] lg:px-8 lg:pt-6'">
+      <header class="relative z-20 flex flex-none gap-3" [class]="small ? 'px-6 pt-6' : 'items-center px-5 pt-[max(16px,env(safe-area-inset-top))] lg:px-8 lg:pt-6'">
         <ng-content select="[lead]" />
         <h2 [id]="titleId" class="min-w-0 flex-1 text-xl font-bold tracking-[-.03em] wrap-anywhere" [class.py-2]="!small">{{ title }}</h2>
         @if (!small) {

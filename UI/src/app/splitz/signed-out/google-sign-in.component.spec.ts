@@ -87,6 +87,27 @@ describe('GoogleSignInComponent', () => {
     expect(gsi().options.theme).toBe('filled_black');
   });
 
+  it('is drawn again in the new width when the window changes, once', async () => {
+    const page = open();
+    const host: HTMLElement = page.nativeElement;
+    host.style.width = '380px';
+    document.body.append(host);
+    await until(() => page.componentInstance.state() === 'ready');
+    await until(() => gsi().options.width === 380);
+    const draw = spyOn((window as any).google.accounts.id, 'renderButton').and.callThrough();
+    for (const width of [360, 340, 272]) {
+      host.style.width = width + 'px';
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    await until(() => gsi().options.width === 272);
+    expect(draw).toHaveBeenCalledTimes(1);
+    host.style.width = '300px';
+    page.destroy();
+    await new Promise(resolve => setTimeout(resolve, 260));
+    expect(draw).withContext('after leaving').toHaveBeenCalledTimes(1);
+    host.remove();
+  });
+
   it('says so when Google sends no answer', async () => {
     const page = open();
     await until(() => page.componentInstance.state() === 'ready');

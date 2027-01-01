@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 
 import { environment } from '../../../environments/environment';
 import { until } from '../../testing/http-testing';
+import { renderAtWidth } from '../../testing/render-at-width';
 import { expectSavedOnce } from '../../testing/save-once';
 import { ExpenseModalComponent } from '../dashboard/expense-modal/expense-modal.component';
 import { SplitzService } from '../services/splitz.service';
@@ -249,6 +250,179 @@ describe('ExpenseDetailsComponent', () => {
       expect(page.querySelector('dialog')!.open).toBeTrue();
       expect([...page.querySelectorAll('dialog footer button')].map(b => text(b))).toEqual(['Delete', 'Edit expense']);
       expect(text(page.querySelector('dialog'))).toContain('Your share₹965.00');
+    });
+  });
+
+  describe('tabs', () => {
+    const added = { id: 1, type: 'added', user: { userId: 8, userName: 'Kabir' }, createdAt: null, name: 'Dinner', amount: 5, details: null, changes: null };
+    const openDialog = async () => {
+      fixture.componentRef.setInput('panel', false);
+      await answer();
+    };
+    /** What a person sees at this width */
+    const seenAt = (width: number) => {
+      const copy = renderAtWidth(page.querySelector('dialog')!, width);
+      const dialog = copy.querySelector('dialog')!;
+      dialog.style.removeProperty('--dialog-height'); // of this window
+      dialog.close();
+      dialog.showModal();
+      const seen = (selector: string) => [...copy.querySelectorAll(selector)].some(e => e.checkVisibility({ visibilityProperty: true }));
+      const result = { tabs: seen('[aria-label=Details]'), receipt: seen('app-receipt'), people: seen('dialog section:not(app-receipt *) ul'), list: seen('app-receipt section:nth-of-type(2) ul'), heading: seen('app-expense-history h3'), history: seen('ol'), height: dialog.offsetHeight };
+      copy.defaultView!.frameElement!.remove();
+      return result;
+    };
+    const pressed = () => [...page.querySelectorAll('[aria-label=Details] button')].map(tab => tab.getAttribute('aria-pressed'));
+
+    it('on a computer show the receipt or the history, in a window of the same height', async () => {
+      await openDialog();
+      expect(pressed()).toEqual(['true', 'false']);
+      const receipt = seenAt(1366);
+      expect(receipt).toEqual(jasmine.objectContaining({ tabs: true, receipt: true, heading: false, history: false }));
+
+      await click('History');
+      await click('History'); // a second click changes nothing
+      http.expectOne(`${EXPENSE}/23/history`).flush({ events: [added], more: false });
+      await refresh();
+      expect(pressed()).toEqual(['false', 'true']);
+      expect(seenAt(1024)).toEqual({ ...seenAt(1366), height: jasmine.any(Number) as any });
+      expect(seenAt(1366)).toEqual({ tabs: true, receipt: false, people: false, list: false, heading: false, history: true, height: receipt.height });
+
+      await click('Receipt');
+      expect(seenAt(1366)).toEqual(receipt);
+      await click('History');
+      http.expectNone(`${EXPENSE}/23/history`);
+    });
+
+    it('a long history scrolls instead of making the window taller', async () => {
+      await openDialog();
+      const dialog = page.querySelector('dialog')!;
+      await click('History');
+      await refresh();
+      const height = dialog.style.getPropertyValue('--dialog-height');
+      expect(height).toMatch(/^\d/);
+      http.expectOne(`${EXPENSE}/23/history`).flush({ events: Array.from({ length: 20 }, (_, i) => ({ ...added, id: 20 - i })), more: false });
+      await refresh();
+      expect(dialog.style.getPropertyValue('--dialog-height')).toBe(height);
+      await click('Receipt');
+      await refresh();
+      expect(dialog.style.getPropertyValue('--dialog-height')).toBe('');
+    });
+
+    describe('with more than 5 people', () => {
+      const crowd = (amounts: number[]) => ({ splits: amounts.map((amount, i) => person(i + 7, 'P' + i, amount)) });
+      const openCrowd = async (amounts: number[]) => {
+        fixture.componentRef.setInput('panel', false);
+        await answer(crowd(amounts));
+      };
+      const line = () => [...page.querySelectorAll<HTMLElement>('app-receipt button')].find(b => text(b).includes('Show all'));
+
+      it('have one for the people, and the receipt only a line that opens it', async () => {
+        await openCrowd(Array(20).fill(193));
+        expect([...page.querySelectorAll('[data-tab]')].map(text)).toEqual(['Receipt', 'People', 'History']);
+        const receipt = seenAt(1366);
+        expect(receipt).toEqual(jasmine.objectContaining({ receipt: true, list: false, people: false }));
+        expect(text(line())).toMatch(/\+16\s*Show all 20 people\s*₹193\.00 each/);
+
+        const focus = spyOn(page.querySelector<HTMLElement>('[data-tab=People]')!, 'focus'); // this window may be too narrow for the tabs
+        line()!.click();
+        await refresh();
+        expect(pressed()).toEqual(['false', 'true', 'false']);
+        expect(focus).toHaveBeenCalled();
+        expect(seenAt(1366)).toEqual({ ...receipt, receipt: false, people: true });
+        expect(page.querySelectorAll('dialog section:not(app-receipt *) li').length).toBe(20);
+
+        await click('History');
+        http.expectOne(`${EXPENSE}/23/history`).flush({ events: [added], more: false });
+        await refresh();
+        expect(seenAt(1366)).toEqual({ ...receipt, receipt: false, history: true });
+        await click('People');
+        expect(seenAt(1366)).toEqual({ ...receipt, receipt: false, people: true });
+      });
+
+      it('the receipt is as high with 50 people as with 6', async () => {
+        await openCrowd(Array(6).fill(10));
+        const height = () => {
+          const copy = renderAtWidth(page.querySelector('dialog')!, 1366);
+          const dialog = copy.querySelector('dialog')!;
+          dialog.close();
+          dialog.showModal();
+          const result = copy.querySelector<HTMLElement>('app-receipt')!.offsetHeight;
+          copy.defaultView!.frameElement!.remove();
+          return result;
+        };
+        const before = height();
+        fixture.componentInstance.expense.update(expense => ({ ...expense!, ...crowd(Array(50).fill(10)) }));
+        await refresh();
+        expect(height()).toBe(before);
+      });
+
+      it('the line says what each pays only when that is the same', async () => {
+        await openCrowd([1, 2, 3, 4, 5, 6]);
+        expect(text(line())).toMatch(/Show all 6 people\s*6 people$/);
+      });
+
+      it('the line says "about" when shares differ by a paisa', async () => {
+        await openCrowd([16.67, 16.67, 16.67, 16.67, 16.66, 16.66]);
+        expect(text(line())).toContain('about ₹16.67 each');
+      });
+
+      it('phones keep the list in the receipt', async () => {
+        await openCrowd(Array(6).fill(10));
+        line()!.click(); // the window was wide at first
+        await refresh();
+        expect(seenAt(412)).toEqual(jasmine.objectContaining({ tabs: false, receipt: true, list: true, people: false }));
+      });
+    });
+
+    it('have none for 5 people', async () => {
+      fixture.componentRef.setInput('panel', false);
+      await answer({ splits: Array.from({ length: 5 }, (_, i) => person(i + 7, 'P' + i, 10)) });
+      expect([...page.querySelectorAll('[data-tab]')].map(text)).toEqual(['Receipt', 'History']);
+      expect(seenAt(1366).list).toBeTrue();
+    });
+
+    it('stay at the top, with nothing showing above them', async () => {
+      await openDialog();
+      const copy = renderAtWidth(page.querySelector('dialog')!, 1366);
+      const dialog = copy.querySelector('dialog')!;
+      dialog.close();
+      dialog.style.maxHeight = '400px';
+      dialog.showModal();
+      const scroller = dialog.children[1];
+      scroller.scrollTop = 150;
+      expect(scroller.scrollTop).toBe(150);
+      const tabs = copy.querySelector('[aria-label=Details]')!;
+      const { top, left, width } = scroller.getBoundingClientRect();
+      for (const y of [1, 10, 30]) expect(tabs.contains(copy.elementFromPoint(left + width / 2, top + y))).withContext(`${y}px below the title`).toBeTrue();
+      copy.defaultView!.frameElement!.remove();
+    });
+
+    it('are not on a phone: the history is below the receipt', async () => {
+      await openDialog();
+      expect(seenAt(412)).toEqual(jasmine.objectContaining({ tabs: false, receipt: true, heading: true, history: false }));
+      await click('History');
+      http.expectOne(`${EXPENSE}/23/history`).flush({ events: [added], more: false });
+      await refresh();
+      expect(seenAt(412)).toEqual(jasmine.objectContaining({ tabs: false, receipt: true, heading: true, history: true }));
+    });
+
+    it('are in a panel too', async () => {
+      await answer({ splits: Array.from({ length: 6 }, (_, i) => person(i + 7, 'P' + i, 10)) });
+      const seen = (selector: string) => {
+        const copy = renderAtWidth(page, 1366);
+        const result = copy.querySelector(selector)!.checkVisibility({ visibilityProperty: true });
+        copy.defaultView!.frameElement!.remove();
+        return result;
+      };
+      expect([...page.querySelectorAll('[data-tab]')].map(text)).toEqual(['Receipt', 'People', 'History']);
+      expect(seen('app-receipt')).toBeTrue();
+      await click('People');
+      expect(pressed()).toEqual(['false', 'true', 'false']);
+      expect(seen('app-receipt')).toBeFalse();
+      await click('History');
+      http.expectOne(`${EXPENSE}/23/history`).flush({ events: [added], more: false });
+      await refresh();
+      expect(seen('ol')).toBeTrue();
     });
   });
 

@@ -20,7 +20,7 @@ describe('Legal pages', () => {
   }
   beforeEach(() => localStorage.removeItem('userId'));
 
-  for (const [path, heading, updated] of [['/terms', 'Terms', '29 December 2026'], ['/privacy', 'Privacy', '31 December 2026']]) {
+  for (const [path, heading, updated] of [['/terms', 'Terms', '29 December 2026'], ['/privacy', 'Privacy', '1 January 2027']]) {
     it(`${path} opens without signing in`, async () => {
       await open(path);
       expect(TestBed.inject(Location).path()).toBe(path);
