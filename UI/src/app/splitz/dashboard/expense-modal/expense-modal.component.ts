@@ -19,6 +19,7 @@ import { isSplitTotalAccepted, MAX_AMOUNT, roundToPaise, splitEqually, toPaise }
 
 /** localStorage: the group of the expense saved last in this browser */
 const LAST_GROUP = 'lastGroupId';
+const OVER_LIMIT = `The most you can enter is ${new MoneyPipe().transform(MAX_AMOUNT)}`;
 
 @Component({
   selector: 'app-expense-modal',
@@ -395,7 +396,7 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
       : this.loadError ? `Couldn't load ${what}`
       : this.groupId == null ? 'Choose a group'
       : toPaise(amount) <= 0 ? 'Enter an amount'
-      : this.isOverLimit() ? `The most you can enter is ${new MoneyPipe().transform(MAX_AMOUNT)}`
+      : this.isOverLimit() ? OVER_LIMIT
       : !this.description.trim() ? 'Say what it was for'
       : this.description.length > 255 ? 'Use a shorter text'
       : this.note.trim().length > 500 ? 'Use a shorter note'

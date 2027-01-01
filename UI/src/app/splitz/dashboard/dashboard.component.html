@@ -35,7 +35,8 @@
       @for (person of people(); track person.id) {
       <li class="flex min-w-0 flex-col justify-between gap-4 rounded-card border border-line bg-card p-[18px]">
         <!-- The amount is on the right, over both lines; a large one on a small phone is below them. It is read before the group -->
-        <div [id]="'person-' + person.id" class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3">
+        <div [id]="'person-' + person.id" class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3"
+          [class.max-[389px]:grid-cols-[auto_minmax(0,1fr)]]="person.amount >= 1000000">
           <app-avatar [name]="person.name" [userId]="person.id" [size]="44" class="row-span-2" />
           <p class="font-semibold wrap-anywhere" [class.row-span-2]="!person.where">{{ person.name }}</p>
           <p class="row-span-2 text-sm text-mute" [class]="person.amount < 1000000 ? 'text-right' : 'text-right max-[389px]:col-start-2 max-[389px]:row-start-3 max-[389px]:text-left'">{{ person.owe ? 'You owe' : 'Owes you' }}

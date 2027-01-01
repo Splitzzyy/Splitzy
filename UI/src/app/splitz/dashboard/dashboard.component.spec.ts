@@ -618,6 +618,10 @@ describe('DashboardComponent', () => {
             for (const target of visible) expect(box(target).height).withContext(text(target)).toBeGreaterThanOrEqual(44);
             expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(width);
             for (const name of doc.querySelectorAll('[aria-labelledby=people-title] li p:first-of-type')) expect(box(name).width).withContext('room for the name').toBeGreaterThan(60);
+            if (data === HUGE && width === 320) {
+              const row = doc.querySelector('[aria-labelledby=people-title] li')!; // the largest amount
+              expect(box(row.querySelector('p')!).right).withContext('as wide as the buttons').toBe(box([...row.querySelectorAll('button')].at(-1)!).right);
+            }
             for (const e of doc.querySelectorAll('app-dashboard *')) {
               if (getComputedStyle(e).display !== 'inline' && e.clientWidth) expect(e.scrollWidth).withContext(text(e)).toBeLessThanOrEqual(e.clientWidth + 1);
             }

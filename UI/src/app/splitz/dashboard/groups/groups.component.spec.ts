@@ -725,7 +725,7 @@ describe('GroupsComponent', () => {
       const long = 'Venkatanarasimharajuvaripeta'.repeat(2);
       await open(group({
         name: long, debts: [{ ...debt(7, 8, 999999999.99), toName: long }], userSummaries: [{ userId: 7, name: 'Me', balance: -999999999.99 }],
-        expenses: [expense(1, { name: long, paidBy: long, amount: 999999999.99, yourShare: 999999999.99 })]
+        expenses: Array.from({ length: 12 }, (_, i) => expense(i + 1, { name: long, paidBy: long, amount: 999999999.99, yourShare: 999999999.99 }))
       }));
       const copy = renderAtWidth(page(), width);
       try {

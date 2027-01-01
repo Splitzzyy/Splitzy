@@ -491,11 +491,17 @@ describe('ExpenseModalComponent form', () => {
     });
   }
 
-  it('shows no shares of an amount over the limit', async () => {
+  it('shows no shares of an amount over the limit, nor what is left to assign', async () => {
     await open();
     await typeAmount('100000000');
     expect(page().querySelector('[aria-labelledby=expense-split]')!.textContent).not.toContain('₹');
     await typeAmount('99999999.99');
     expect(shares()).toEqual(['₹3,33,33,333.33', '₹3,33,33,333.33', '₹3,33,33,333.33']);
+
+    await click('Several people');
+    await click('By amount');
+    expect(notes()).toEqual(['Payments match the total', 'Shares match the total']);
+    await typeAmount('100000000');
+    expect(notes()).toEqual([]);
   });
 });
