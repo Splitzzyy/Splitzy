@@ -22,6 +22,7 @@
         <p class="text-mute wrap-anywhere">
           @if (preview!.creatorFirstName) { Created by {{ preview!.creatorFirstName }} · }
           {{ preview!.memberCount }} {{ preview!.memberCount === 1 ? 'member' : 'members' }}
+          @if (preview!.currency && preview!.currency !== 'INR') { · {{ preview!.currency }} }
         </p>
       </div>
     </div>

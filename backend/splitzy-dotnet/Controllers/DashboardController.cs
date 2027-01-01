@@ -21,10 +21,12 @@ namespace splitzy_dotnet.Controllers
         private readonly IMessageProducer _messageProducer;
         private readonly ILogger<DashboardController> _logger;
         private readonly IPushNotifier _push;
+        private readonly IConfiguration? _configuration;
 
         public DashboardController(SplitzyContext context, IMessageProducer messageProducer, ILogger<DashboardController> logger,
-            IPushNotifier? push = null)
+            IPushNotifier? push = null, IConfiguration? configuration = null)
         {
+            _configuration = configuration;
             _context = context;
             _messageProducer = messageProducer;
             _logger = logger;
@@ -49,7 +51,7 @@ namespace splitzy_dotnet.Controllers
             // Get user's group memberships
             var groupMemberships = await _context.GroupMembers
                 .Where(gm => gm.UserId == userId)
-                .Select(gm => new { gm.GroupId, GroupName = gm.Group.Name, MembersCount = gm.Group.GroupMembers.Count })
+                .Select(gm => new { gm.GroupId, GroupName = gm.Group.Name, gm.Group.Currency, gm.JoinedAt, MembersCount = gm.Group.GroupMembers.Count })
                 .ToListAsync();
 
             var userGroupIds = groupMemberships.Select(gm => gm.GroupId).ToList();
@@ -60,15 +62,6 @@ namespace splitzy_dotnet.Controllers
                 .Where(b => userGroupIds.Contains(b.GroupId))
                 .ToListAsync();
 
-            // Current user's balances per group
-            var myBalances = allGroupBalances.Where(b => b.UserId == userId).ToList();
-
-            var myBalanceIn = myBalances.ToDictionary(b => b.GroupId, b => b.NetBalance);
-
-            decimal totalBalance = myBalances.Sum(b => b.NetBalance);
-            decimal youAreOwed = myBalances.Where(b => b.NetBalance > 0).Sum(b => b.NetBalance);
-            decimal youOwe = myBalances.Where(b => b.NetBalance < 0).Sum(b => Math.Abs(b.NetBalance));
-
             // Only load users relevant to these groups
             var relevantUserIds = allGroupBalances.Select(b => b.UserId).Distinct().ToList();
             var users = await _context.Users
@@ -76,50 +69,71 @@ namespace splitzy_dotnet.Controllers
                 .Where(u => relevantUserIds.Contains(u.UserId))
                 .ToDictionaryAsync(u => u.UserId, u => u.Name);
 
-            var oweTo = new List<PersonAmount>();
-            var owedFrom = new List<PersonAmount>();
+            var groups = groupMemberships.ToDictionary(gm => gm.GroupId);
 
-            var groupNames = groupMemberships.ToDictionary(gm => gm.GroupId, gm => gm.GroupName);
-
-            foreach (var debts in ExpenseSimplifier.DebtsWithEachPerson(userId, allGroupBalances).GroupBy(d => d.PersonId))
+            // Of the groups in one currency: amounts in different ones are never added up
+            CurrencyBalances BalancesIn(string currency)
             {
-                var net = debts.Sum(d => d.Amount);
-                if (net == 0)
-                    continue;
-
-                (net > 0 ? owedFrom : oweTo).Add(new PersonAmount
+                var balances = allGroupBalances.Where(b => groups[b.GroupId].Currency == currency).ToList();
+                var result = new CurrencyBalances
                 {
-                    Id = debts.Key,
-                    Name = users[debts.Key],
-                    Amount = Math.Abs(net),
-                    Groups = debts.Select(d => new GroupAmount { GroupId = d.GroupId, GroupName = groupNames[d.GroupId], Amount = d.Amount }).ToList()
-                });
+                    Currency = currency,
+                    TotalBalance = balances.Where(b => b.UserId == userId).Sum(b => b.NetBalance)
+                };
+
+                foreach (var debts in ExpenseSimplifier.DebtsWithEachPerson(userId, balances).GroupBy(d => d.PersonId))
+                {
+                    var net = debts.Sum(d => d.Amount);
+                    if (net == 0)
+                        continue;
+
+                    (net > 0 ? result.OwedFrom : result.OweTo).Add(new PersonAmount
+                    {
+                        Id = debts.Key,
+                        Name = users[debts.Key],
+                        Amount = Math.Abs(net),
+                        Groups = debts.Select(d => new GroupAmount { GroupId = d.GroupId, GroupName = groups[d.GroupId].GroupName, Amount = d.Amount }).ToList()
+                    });
+                }
+
+                // From the netted person lists so numbers are consistent with breakdowns
+                result.YouAreOwed = result.OwedFrom.Sum(p => p.Amount);
+                result.YouOwe = result.OweTo.Sum(p => p.Amount);
+                return result;
             }
+
+            var currencies = Currency.All.Where(c => groupMemberships.Any(gm => gm.Currency == c)).Select(BalancesIn).ToList();
+            var inr = currencies.FirstOrDefault(c => c.Currency == Currency.Default) ?? new CurrencyBalances();
+
+            var myBalanceIn = allGroupBalances.Where(b => b.UserId == userId).ToDictionary(b => b.GroupId, b => b.NetBalance);
+
+            var allowed = Currency.Allowed(_configuration);
+            var latest = groupMemberships.OrderByDescending(gm => gm.JoinedAt).ThenByDescending(gm => gm.GroupId).FirstOrDefault()?.Currency;
 
             var groupWiseSummary = groupMemberships
                 .Select(gm => new GroupSummary
                 {
                     GroupId = gm.GroupId,
                     GroupName = gm.GroupName,
+                    Currency = gm.Currency,
                     NetBalance = myBalanceIn.GetValueOrDefault(gm.GroupId),
                     MembersCount = gm.MembersCount
                 })
                 .ToList();
 
-            // Recalculate from netted person lists so numbers are consistent with breakdowns
-            decimal nettedYouAreOwed = owedFrom.Sum(p => p.Amount);
-            decimal nettedYouOwe = oweTo.Sum(p => p.Amount);
-
             return Ok(new UserDTO
             {
                 UserId = user.UserId,
                 UserName = user.Name,
-                TotalBalance = totalBalance,
-                YouOwe = nettedYouOwe,
-                YouAreOwed = nettedYouAreOwed,
-                OweTo = oweTo,
-                OwedFrom = owedFrom,
-                GroupWiseSummary = groupWiseSummary
+                TotalBalance = inr.TotalBalance,
+                YouOwe = inr.YouOwe,
+                YouAreOwed = inr.YouAreOwed,
+                OweTo = inr.OweTo,
+                OwedFrom = inr.OwedFrom,
+                GroupWiseSummary = groupWiseSummary,
+                Currencies = currencies,
+                NewGroupCurrencies = allowed,
+                NewGroupCurrency = latest != null && allowed.Contains(latest) ? latest : Currency.Default
             });
         }
 
@@ -177,6 +191,7 @@ namespace splitzy_dotnet.Controllers
                         e.CreatedAt,
                         e.Category,
                         GroupName = e.Group.Name,
+                        e.Group.Currency,
                         PayerName = e.PaidByUser.Name,
                         UserSplit = e.ExpenseSplits.Where(s => s.UserId == userId).Select(s => (decimal?)s.OwedAmount).FirstOrDefault(),
                         UserPaid = e.Payers.Where(p => p.UserId == userId).Select(p => (decimal?)p.PaidAmount).FirstOrDefault(),
@@ -221,6 +236,7 @@ namespace splitzy_dotnet.Controllers
                         Action = "added",
                         ExpenseName = expense.Name,
                         GroupName = expense.GroupName ?? "",
+                        Currency = expense.Currency,
                         CreatedAt = expense.CreatedAt ?? DateTime.MinValue,
                         Impact = new ActivityImpact
                         {
@@ -276,6 +292,7 @@ namespace splitzy_dotnet.Controllers
                         a.CreatedAt,
                         a.Amount,
                         GroupName = a.Group.Name,
+                        a.Group.Currency,
                         UserName = a.User.Name,
                         Changes = a.ActionType == "UpdateExpense" ? SplitzyContext.JsonText(a.Details, "changes") : null,
                         Version = a.ActionType == "UpdateExpense" ? SplitzyContext.JsonText(a.Details, "v") : null,
@@ -308,11 +325,14 @@ namespace splitzy_dotnet.Controllers
                             // Ann removed "a payment of ₹1,500.00"
                             "UndoSettleUp" => "removed",
                             "RenameGroup" => "renamed",
+                            // Ann updated "the currency from INR to USD"
+                            "ChangeCurrency" => "updated",
                             _ => log.ActionType.ToLower()
                         },
-                        ExpenseName = log.ActionType == "UndoSettleUp" ? $"a payment of ₹{(log.Amount ?? 0).ToString("N2", IndianNumbers)}"
+                        ExpenseName = log.ActionType == "UndoSettleUp" ? $"a payment of {Currency.Symbol(log.Currency)}{(log.Amount ?? 0).ToString("N2", log.Currency == Currency.Default ? IndianNumbers : CultureInfo.InvariantCulture)}"
                             : log.Description ?? "",
                         GroupName = groupName,
+                        Currency = log.Currency,
                         CreatedAt = log.CreatedAt,
                         Impact = new ActivityImpact
                         {
@@ -360,6 +380,7 @@ namespace splitzy_dotnet.Controllers
                         s.Amount,
                         s.CreatedAt,
                         GroupName = s.Group.Name,
+                        s.Group.Currency,
                         PaidByName = s.PaidByNavigation.Name,
                         PaidToName = s.PaidToNavigation.Name,
                         s.RecordedBy,
@@ -374,6 +395,7 @@ namespace splitzy_dotnet.Controllers
                     // The text installed apps show: "Paid 1500", without the zeros of the stored 1500.00
                     ExpenseName = $"Paid {p.Amount.ToString("0.##", CultureInfo.InvariantCulture)}",
                     GroupName = p.GroupName,
+                    Currency = p.Currency,
                     CreatedAt = p.CreatedAt,
                     Impact = new ActivityImpact { Type = "info", Amount = p.Amount },
                     GroupId = p.GroupId,
@@ -459,7 +481,8 @@ namespace splitzy_dotnet.Controllers
                 return StatusCode(StatusCodes.Status403Forbidden,
                     new { success = false, message = "You can only send reminders for money owed to you" });
 
-            if (request.OwedUserId == userId)
+            var currency = request.Currency ?? Currency.Default;
+            if (request.OwedUserId == userId || !Currency.IsKnown(currency))
                 return BadRequest(new { success = false, message = "Invalid request data" });
 
             var users = await _context.Users
@@ -476,9 +499,9 @@ namespace splitzy_dotnet.Controllers
             if (string.IsNullOrWhiteSpace(owedUser.Email))
                 return BadRequest(new { success = false, message = "No email address found" });
 
-            // Same numbers as the dashboard: balances of every member of the caller's groups
+            // Same numbers as the dashboard: balances of every member of the caller's groups in the currency
             var groupIds = _context.GroupMembers
-                .Where(gm => gm.UserId == userId)
+                .Where(gm => gm.UserId == userId && gm.Group.Currency == currency)
                 .Select(gm => gm.GroupId);
 
             var balances = await _context.GroupBalances
@@ -522,7 +545,7 @@ namespace splitzy_dotnet.Controllers
                 {
                     ToEmail = owedUser.Email,
                     TemplateType = "Reminder",
-                    Payload = new { UserName = owedUser.Name, Amount = amountOwed, OwedTo = owedToUser.Name }
+                    Payload = new { UserName = owedUser.Name, Amount = amountOwed, OwedTo = owedToUser.Name, Currency = currency }
                 });
             }
             catch (Exception ex)
@@ -548,7 +571,8 @@ namespace splitzy_dotnet.Controllers
                     Type = PushEventType.Reminder,
                     ActorUserId = userId,
                     RecipientUserIds = [owedUser.UserId],
-                    Amount = amountOwed
+                    Amount = amountOwed,
+                    Currency = currency
                 });
             }
             catch (Exception ex)
@@ -556,7 +580,7 @@ namespace splitzy_dotnet.Controllers
                 _logger.LogError(ex, "Failed to queue reminder push. OwedUserId={OwedUserId}", request.OwedUserId);
             }
 
-            return Ok(new { success = true, message = "Reminder sent", amount = amountOwed });
+            return Ok(new { success = true, message = "Reminder sent", amount = amountOwed, currency });
         }
     }
 }

@@ -27,9 +27,12 @@ namespace splitzy_dotnet.Controllers
         private readonly SplitzyContext _context;
         private readonly ILogger<GroupMembershipController> _logger;
         private readonly ISplitzyConfig _config;
+        private readonly IConfiguration? _configuration;
 
-        public GroupMembershipController(SplitzyContext context, ILogger<GroupMembershipController> logger, ISplitzyConfig config)
+        public GroupMembershipController(SplitzyContext context, ILogger<GroupMembershipController> logger, ISplitzyConfig config,
+            IConfiguration? configuration = null)
         {
+            _configuration = configuration;
             _context = context;
             _logger = logger;
             _config = config;
@@ -129,6 +132,7 @@ namespace splitzy_dotnet.Controllers
                     // Only the columns needed
                     Link = new GroupInviteLink { GroupId = l.GroupId, ExpiresAt = l.ExpiresAt, MaxUses = l.MaxUses, UseCount = l.UseCount },
                     l.Group.Name,
+                    l.Group.Currency,
                     Creator = _context.Users.Where(u => u.UserId == l.Group.CreatedByUserId).Select(u => u.Name).FirstOrDefault(),
                     MemberCount = _context.GroupMembers.Count(gm => gm.GroupId == l.GroupId),
                     AlreadyMember = _context.GroupMembers.Any(gm => gm.GroupId == l.GroupId && gm.UserId == userId)
@@ -143,6 +147,7 @@ namespace splitzy_dotnet.Controllers
             return Ok(new
             {
                 GroupName = found.Name,
+                found.Currency,
                 CreatorFirstName = found.Creator?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(),
                 found.MemberCount,
                 found.AlreadyMember,
@@ -253,7 +258,7 @@ namespace splitzy_dotnet.Controllers
                     (false, false) => $"{member.User.Name} is owed"
                 };
                 return Refuse(StatusCodes.Status409Conflict, "BALANCE_NOT_SETTLED",
-                    $"{who} ₹{Math.Abs(amount).ToString("0.00", CultureInfo.InvariantCulture)} in this group. Settle up first.", amount);
+                    $"{who} {Currency.Symbol(group.Currency)}{Math.Abs(amount).ToString("0.00", CultureInfo.InvariantCulture)} in this group. Settle up first.", amount);
             }
 
             _context.GroupMembers.Remove(member);
@@ -307,6 +312,50 @@ namespace splitzy_dotnet.Controllers
             }
 
             return Ok(new { Success = true, Message = "Group renamed.", GroupName = group.Name });
+        }
+
+        // ---------- currency ----------
+
+        /// <summary>
+        /// For the same people as renaming, until the group's first expense or payment: amounts are never converted. The
+        /// currency it has already changes nothing.
+        /// </summary>
+        [HttpPut("{groupId:int}/currency")]
+        [Idempotent]
+        public async Task<IActionResult> ChangeCurrency(int groupId, [FromBody] GroupDTO.ChangeCurrencyRequest request)
+        {
+            int userId = HttpContext.GetCurrentUserId();
+            if (await FindMembersGroupAsync(groupId, userId) == null)
+                return NotAMember();
+
+            using var tx = await _context.Database.BeginTransactionAsync();
+            // Expenses are added under the same lock, so none can come in between the check and the change
+            await _context.LockGroupAsync(groupId);
+
+            var group = await _context.Groups
+                .FirstOrDefaultAsync(g => g.GroupId == groupId && g.GroupMembers.Any(gm => gm.UserId == userId));
+            if (group == null)
+                return NotAMember();
+            if (!group.CanBeRenamedBy(userId))
+                return OnlyTheCreator("change its currency");
+
+            if (group.Currency != request.Currency)
+            {
+                if (!Currency.Allowed(_configuration).Contains(request.Currency))
+                    return Refuse(StatusCodes.Status400BadRequest, "INVALID_CURRENCY", "This currency is not available.");
+                if (await _context.EverHadMoneyAsync(groupId))
+                    return Refuse(StatusCodes.Status409Conflict, "CURRENCY_LOCKED",
+                        "The currency can't be changed any more: this group has had an expense or a payment.");
+
+                // Shown as: Ann updated "the currency from INR to USD"
+                Log(groupId, userId, "ChangeCurrency", $"the currency from {group.Currency} to {request.Currency}");
+                group.Currency = request.Currency;
+                await _context.SaveChangesAsync();
+                await tx.CommitAsync();
+                _logger.LogInformation("Currency of group {GroupId} changed to {Currency} by {UserId}", groupId, group.Currency, userId);
+            }
+
+            return Ok(new { Success = true, Message = "Currency changed.", group.Currency });
         }
 
         // ---------- shared ----------

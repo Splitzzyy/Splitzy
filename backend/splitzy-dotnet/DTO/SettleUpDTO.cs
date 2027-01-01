@@ -15,8 +15,10 @@ namespace splitzy_dotnet.DTO
     {
         public int PaidByUserId { get; set; }
         public int PaidToUserId { get; set; }
-        /// <summary>The net that the dashboard shows for this person.</summary>
+        /// <summary>The net that the dashboard shows for this person, in the currency.</summary>
         public decimal Amount { get; set; }
+        /// <summary>Only groups in this currency are settled. Null: INR.</summary>
+        public string? Currency { get; set; }
     }
 
     public class UndoSettlePersonDTO

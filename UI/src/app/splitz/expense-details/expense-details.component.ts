@@ -91,7 +91,7 @@ export class ExpenseDetailsComponent implements OnChanges {
     return this.difference() > 1 ? 'Split by amount' : `Split equally, ${people} ${people === 1 ? 'person' : 'people'}`;
   });
   readonly each = computed(() => this.difference() > 1 ? `${this.expense()!.splits.length} people`
-    : `${this.difference() ? 'about ' : ''}${new MoneyPipe().transform(this.expense()!.splits[0].amount)} each`);
+    : `${this.difference() ? 'about ' : ''}${new MoneyPipe().transform(this.expense()!.splits[0].amount, this.expense()!.currency)} each`);
   /** Too many people for the receipt: they have a tab */
   readonly crowded = computed(() => this.expense()!.splits.length > 5);
   readonly tabs = computed((): Tab[] => this.crowded() ? ['Receipt', 'People', 'History'] : ['Receipt', 'History']);

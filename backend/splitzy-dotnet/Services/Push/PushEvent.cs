@@ -47,6 +47,9 @@ namespace splitzy_dotnet.Services.Push
 
         public decimal? Amount { get; set; }
 
+        /// <summary>Of the amount, when there is no <see cref="GroupId"/>; otherwise it is the group's. Null: INR.</summary>
+        public string? Currency { get; set; }
+
         /// <summary>Settle-up: who paid whom.</summary>
         public int? PaidByUserId { get; set; }
 

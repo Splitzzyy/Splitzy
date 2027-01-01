@@ -165,4 +165,14 @@ describe('JoinGroupComponent', () => {
     expect(fixture.nativeElement.querySelector(`a[href="splitzy-native://join/${TOKEN}"]`)?.textContent).toContain('Open in app');
     expect(download()).toContain('Download the app');
   });
+
+  it('says the currency of the group, unless it is the usual one', () => {
+    open();
+    showPreview({ currency: 'USD' });
+    expect(text()).toContain('Created by Ann · 2 members · USD');
+    TestBed.resetTestingModule();
+    open();
+    showPreview({ currency: 'INR' });
+    expect(text()).not.toContain('INR');
+  });
 });

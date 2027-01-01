@@ -6,6 +6,9 @@ public partial class Group
 
     public string Name { get; set; } = null!;
 
+    /// <summary>Of every amount in the group; one of <see cref="Extensions.Currency.All"/>.</summary>
+    public string Currency { get; set; } = Extensions.Currency.Default;
+
     public DateTime? CreatedAt { get; set; }
 
     /// <summary>

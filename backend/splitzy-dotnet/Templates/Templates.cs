@@ -1,3 +1,4 @@
+using splitzy_dotnet.Extensions;
 
 namespace splitzy_dotnet.Templates
 {
@@ -112,11 +113,11 @@ namespace splitzy_dotnet.Templates
     // --- Reminder Email Template ---
     public class ReminderTemplate : EmailTemplateBase
     {
-        public string Build(string userName, decimal amount, string owedTo)
+        public string Build(string userName, decimal amount, string owedTo, string? currency = null)
         {
             var body = $"""
                 <p>Hi {E(userName)},</p>
-                <p>This is a friendly reminder that you owe <strong>₹{amount:N2}</strong> 
+                <p>This is a friendly reminder that you owe <strong>{E(Currency.Symbol(currency))}{amount:N2}</strong> 
                 to <strong>{E(owedTo)}</strong></p>
                 <p>Please settle up when you can!</p>
             """;

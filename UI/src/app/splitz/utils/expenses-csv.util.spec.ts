@@ -11,9 +11,10 @@ describe('expensesCsv', () => {
     expect(new TextDecoder().decode(bytes)).toContain('"Ānanya"');
   });
 
-  it('has the columns and rows it always had, one per expense', () => {
+  it('has one row per expense, with the currency of the group last', () => {
     expect(expensesCsv([expense({}), expense({ name: 'Fuel', amount: 1140.5, youOwe: 285, youLent: 0 })])).toBe(
-      '\uFEFFDate,Expense Name,Amount,Paid By,You Owe,You Lent\n15/12/2026,"Chai",100,"Ann",0,50\n15/12/2026,"Fuel",1140.5,"Ann",285,0');
+      '\uFEFFDate,Expense Name,Amount,Paid By,You Owe,You Lent,Currency\n15/12/2026,"Chai",100,"Ann",0,50,INR\n15/12/2026,"Fuel",1140.5,"Ann",285,0,INR');
+    expect(expensesCsv([expense({})], 'USD')).toMatch(/,50,USD$/);
   });
 
   it('takes the day in India', () => {
@@ -40,7 +41,7 @@ describe('expensesCsv', () => {
   });
 
   it('keeps quotes, commas, line breaks, ₹ and negative amounts as they are', () => {
-    expect(row({ name: 'Tea "masala", 2 cups\nat ₹20', amount: -100.5 })).toBe('15/12/2026,"Tea ""masala"", 2 cups\nat ₹20",-100.5,"Ann",0,50');
+    expect(row({ name: 'Tea "masala", 2 cups\nat ₹20', amount: -100.5 })).toBe('15/12/2026,"Tea ""masala"", 2 cups\nat ₹20",-100.5,"Ann",0,50,INR');
     expect(row({ name: 'Rent = 5 - 2 @ home' })).toContain('"Rent = 5 - 2 @ home"');
   });
 
@@ -48,11 +49,11 @@ describe('expensesCsv', () => {
     it(`writes a name that starts with ${JSON.stringify(start)} as text, not as a formula`, () => {
       const name = `${start}HYPERLINK("x")`;
       const quoted = `"'${start}HYPERLINK(""x"")"`;
-      expect(row({ name, paidBy: name })).toBe(`15/12/2026,${quoted},100,${quoted},0,50`);
+      expect(row({ name, paidBy: name })).toBe(`15/12/2026,${quoted},100,${quoted},0,50,INR`);
     });
   }
 
   it('survives missing texts', () => {
-    expect(row({ name: null!, paidBy: null! })).toBe('15/12/2026,"",100,"",0,50');
+    expect(row({ name: null!, paidBy: null! })).toBe('15/12/2026,"",100,"",0,50,INR');
   });
 });

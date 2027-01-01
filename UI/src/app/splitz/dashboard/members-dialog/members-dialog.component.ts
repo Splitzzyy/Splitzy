@@ -27,6 +27,8 @@ interface Member {
 export interface MembersOverview {
   groupId: number;
   name: string;
+  /** Missing in an older API */
+  currency?: string;
   members: Member[];
   expenses?: ExportedExpense[];
   /** Below 0 the person owes money. */
@@ -49,8 +51,6 @@ interface Question {
   /** The title when the server refuses */
   refused?: string;
 }
-
-const money = (amount: number) => new MoneyPipe().transform(Math.abs(amount));
 
 /** Everything about a group's people (#268): invite link, adding, removing, leaving, export, renaming and deleting the group. */
 @Component({
@@ -224,7 +224,7 @@ export class MembersDialogComponent implements OnInit, OnChanges {
     const balance = this.balanceOf(memberId);
     const refused = `${name} can't be removed yet`;
     if (balance) {
-      this.ask(this.unsettled(refused, `${name} ${balance < 0 ? 'still owes' : 'is still owed'} ${money(balance)} here. Settle that first.`));
+      this.ask(this.unsettled(refused, `${name} ${balance < 0 ? 'still owes' : 'is still owed'} ${this.money(balance)} here. Settle that first.`));
       return;
     }
     const comeBack = this.link?.enabled === false ? '' : ' They can join again with the invite link until it expires or you reset it.';
@@ -243,7 +243,7 @@ export class MembersDialogComponent implements OnInit, OnChanges {
   // ---------- the group ----------
 
   exportCsv(): void {
-    const url = URL.createObjectURL(new Blob([expensesCsv(this.overview.expenses ?? [])], { type: 'text/csv;charset=utf-8;' }));
+    const url = URL.createObjectURL(new Blob([expensesCsv(this.overview.expenses ?? [], this.overview.currency)], { type: 'text/csv;charset=utf-8;' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = `${this.overview.name}_Expenses.csv`;
@@ -255,7 +255,7 @@ export class MembersDialogComponent implements OnInit, OnChanges {
     const balance = this.balanceOf(this.currentUserId);
     const refused = "You can't leave yet";
     this.ask(balance
-      ? this.unsettled(refused, `You ${balance < 0 ? 'still owe' : 'are still owed'} ${money(balance)} here. Settle that first.`)
+      ? this.unsettled(refused, `You ${balance < 0 ? 'still owe' : 'are still owed'} ${this.money(balance)} here. Settle that first.`)
       : {
         title: `Leave ${this.overview.name}?`, text: "You won't see its expenses any more.", no: 'Stay', yes: 'Leave group', refused,
         request: () => this.splitzService.leaveGroup(this.overview.groupId), done: () => this.goHome('You left the group')
@@ -285,6 +285,10 @@ export class MembersDialogComponent implements OnInit, OnChanges {
   private goHome(message: string): void {
     this.splitzService.show(message, 'success');
     if (!this.destroyed) this.router.navigate(['/dashboard']); // the message matters anywhere, the navigation only here
+  }
+
+  private money(amount: number): string {
+    return new MoneyPipe().transform(Math.abs(amount), this.overview.currency);
   }
 
   private balanceOf(userId: number): number {

@@ -18,10 +18,10 @@ describe('BalancesComponent', () => {
   let show: jasmine.Spy;
   let paid: (GroupDebt | null)[];
 
-  const render = (debts?: GroupDebt[], balances: number[] = []) => {
+  const render = (debts?: GroupDebt[], balances: number[] = [], currency = 'INR') => {
     fixture.componentRef.setInput('me', 7);
     fixture.componentRef.setInput('overview', {
-      debts, userSummaries: balances.map((balance, i) => ({ userId: 7 + i, name: NAMES[7 + i], balance }))
+      currency, debts, userSummaries: balances.map((balance, i) => ({ userId: 7 + i, name: NAMES[7 + i], balance }))
     } as GroupOverview);
     fixture.detectChanges();
   };
@@ -85,7 +85,7 @@ describe('BalancesComponent', () => {
       press('Remind');
       page.querySelector<HTMLButtonElement>('button[aria-busy=true]')!.click(); // a second click while it is sent
       const request = http.expectOne(REMIND);
-      expect(request.request.body).toEqual({ owedUserId: 9, owedToUserId: 7, amount: 100 });
+      expect(request.request.body).toEqual({ owedUserId: 9, owedToUserId: 7, amount: 100, currency: 'INR' });
       send(request);
       fixture.detectChanges();
     };
@@ -108,5 +108,15 @@ describe('BalancesComponent', () => {
       answer(request => request.flush({ success: true }));
       expect(show.calls.mostRecent().args[0]).toBe('Reminder sent to Meera');
     });
+  });
+
+  it('uses the currency of the group, also in the reminder', () => {
+    render([debt(9, 7, 20)], [], 'USD');
+    expect(lines()[0]).toContain('$20.00');
+    press('Remind');
+    const request = http.expectOne(REMIND);
+    expect(request.request.body.currency).toBe('USD');
+    request.flush({ success: true, amount: 20 });
+    expect(show.calls.mostRecent().args[0]).toBe('Reminder sent to Meera for $20.00');
   });
 });

@@ -87,7 +87,9 @@ describe('spendingOf', () => {
   });
 
   it('writes short amounts', () => {
-    expect([0.4, 960, 999.6, 1000, 6541.5, 12400, 99949, 99999, 123456, 9994999, 9995000].map(shortMoney))
+    expect([0.4, 960, 999.6, 1000, 6541.5, 12400, 99949, 99999, 123456, 9994999, 9995000].map(amount => shortMoney(amount, undefined)))
       .toEqual(['₹0', '₹960', '₹1k', '₹1k', '₹6.5k', '₹12.4k', '₹99.9k', '₹1L', '₹1.2L', '₹99.9L', '₹1Cr']);
+    expect([960, 12400, 123456, 999949, 999950, 9995000].map(amount => shortMoney(amount, 'USD'))).toEqual(['$960', '$12.4k', '$123.5k', '$999.9k', '$1M', '$10M']);
+    expect(shortMoney(12400, 'AED')).toBe('12.4k');
   });
 });

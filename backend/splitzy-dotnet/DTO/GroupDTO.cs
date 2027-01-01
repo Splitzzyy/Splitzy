@@ -10,6 +10,12 @@ namespace splitzy_dotnet.DTO
             // Stops oversized lists (also of duplicates) before any work; the limit of 50 different emails has its own message
             [MaxLength(500)]
             public List<string> UserEmails { get; set; } = new();
+            /// <summary>Null: INR.</summary>
+            public string? Currency { get; set; }
+        }
+        public class ChangeCurrencyRequest
+        {
+            public required string Currency { get; set; }
         }
         public class RenameGroupRequest
         {
@@ -19,6 +25,7 @@ namespace splitzy_dotnet.DTO
         {
             public int GroupId { get; set; }
             public string GroupName { get; set; } = string.Empty;
+            public string Currency { get; set; } = string.Empty;
             public int TotalMembers { get; set; }
             public List<string> Usernames { get; set; } = new();
             public List<GroupExpenseDTO> Expenses { get; set; } = new();

@@ -42,11 +42,12 @@ namespace splitzy_dotnet.Controllers
             var html = new ReminderTemplate().Build(
                 request.UserName,
                 request.Amount,
-                request.OwedTo
+                request.OwedTo,
+                request.Currency
             );
 
             // Subject now looks like: "Reminder: You owe ₹1,200.00 to Bob"
-            var subject = $"Reminder: You owe ₹{request.Amount:N2} to {request.OwedTo}";
+            var subject = $"Reminder: You owe {Currency.Symbol(request.Currency)}{request.Amount:N2} to {request.OwedTo}";
 
             await _emailService.SendAsync(request.To, subject, html);
             return Ok("Reminder email sent.");

@@ -44,7 +44,7 @@
         </div>
         <div class="@container relative">
           <p class="text-sm">{{ group.label }}</p>
-          @let amount = abs(group.netBalance) | money;
+          @let amount = abs(group.netBalance) | money:group.currency;
           <p class="text-[length:min(36px,var(--fits))] leading-[1.15] font-bold tracking-[-.045em] tabular-nums" [style.--fits]="165 / amount.length + 'cqw'">{{ amount }}</p>
         </div>
       </a>

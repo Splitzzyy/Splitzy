@@ -15,7 +15,7 @@
       }
       <span class="flex min-w-0 flex-1 flex-wrap justify-between gap-x-3">
         <span class="wrap-anywhere">{{ line.kind === 'owe' ? 'You pay' : debt.fromName + ' pays' }} {{ line.kind === 'get' ? 'you' : debt.toName }}</span>
-        <span class="tabular-nums" [class]="line.kind === 'owe' ? 'text-owe' : line.kind === 'get' ? 'text-get' : ''">{{ debt.amount | money }}</span>
+        <span class="tabular-nums" [class]="line.kind === 'owe' ? 'text-owe' : line.kind === 'get' ? 'text-get' : ''">{{ debt.amount | money:overview().currency }}</span>
       </span>
     </div>
     @switch (line.kind) {
@@ -45,7 +45,7 @@
     <app-avatar [name]="person.name" [userId]="person.userId" [size]="36" />
     <span class="min-w-0 flex-1 wrap-anywhere">{{ mine ? 'You' : person.name }}</span>
     <span class="flex-none text-right tabular-nums" [class]="!person.balance ? 'text-mute' : !mine ? '' : person.balance < 0 ? 'text-owe' : 'text-get'">
-      @if (person.balance) {<span class="block text-xs font-normal text-mute">{{ person.balance < 0 ? (mine ? 'You owe' : 'Owes') : (mine ? 'You get' : 'Gets') }}</span>{{ (person.balance < 0 ? -person.balance : person.balance) | money }}} @else {Settled}
+      @if (person.balance) {<span class="block text-xs font-normal text-mute">{{ person.balance < 0 ? (mine ? 'You owe' : 'Owes') : (mine ? 'You get' : 'Gets') }}</span>{{ (person.balance < 0 ? -person.balance : person.balance) | money:overview().currency }}} @else {Settled}
     </span>
   </li>
   }

@@ -7,8 +7,8 @@
     class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[repeat(2,minmax(0,1fr))] lg:grid-rows-[auto_auto_1fr] lg:gap-x-12">
     <div class="@container flex min-w-0 flex-col items-center gap-1 lg:col-span-2">
       <label for="expense-amount" class="sr-only">Amount</label>
-      <div class="big-amount" [style.--length]="amountField.value.length">
-        <span aria-hidden="true">₹</span>
+      <div class="big-amount" [style.--length]="amountField.value.length" [style.--symbol]="symbol.length">
+        <span aria-hidden="true" [class.mr-2]="symbol.length > 1">{{ symbol }}</span>
         <input #amountField id="expense-amount" required type="number" inputmode="decimal" autocomplete="off" placeholder="0.00" step="0.01" min="0" max="99999999.99"
           [attr.autofocus]="addOrEdit === 'Edit' ? null : ''" [(ngModel)]="amount" (ngModelChange)="onAmountChange()">
       </div>
@@ -23,7 +23,7 @@
           <app-icon name="users" [size]="17" />
           <select id="expense-group" [ngModel]="groupId" (ngModelChange)="changeGroup($event)" [disabled]="addOrEdit === 'Edit'">
             @for (group of groups; track group.groupId) {
-            <option [ngValue]="group.groupId"><app-icon [name]="groupLook(group.groupName).icon" [size]="20" />{{ group.groupName }}</option>
+            <option [ngValue]="group.groupId"><app-icon [name]="groupLook(group.groupName).icon" [size]="20" />{{ group.groupName }}{{ severalCurrencies ? ' · ' + (group.currency ?? 'INR') : '' }}</option>
             }
           </select>
           <app-icon name="chevron-right" [size]="15" class="end rotate-90" />
@@ -68,7 +68,7 @@
           @for (member of splitMembers; track member.id) {
           <label class="only-in-view flex min-h-[52px] items-center justify-between gap-3 py-1 font-medium">
             <span class="min-w-0 wrap-anywhere">{{ nameOf(member) }}</span>
-            <span class="money-field">₹<input type="number" inputmode="decimal" autocomplete="off" placeholder="0" step="0.01" min="0"
+            <span class="money-field">{{ symbol }}<input type="number" inputmode="decimal" autocomplete="off" placeholder="0" step="0.01" min="0"
                 [attr.aria-label]="nameOf(member) + ' paid'" [(ngModel)]="paidAmounts[member.id]" (focus)="selectText($event)"></span>
           </label>
           }
@@ -76,7 +76,7 @@
         @if (!isOverLimit()) {
         @let unpaid = getPaymentsRemaining();
         <p aria-live="polite" class="font-medium wrap-anywhere" [class]="unpaid === 0 ? 'text-get' : 'text-owe'">
-          {{ unpaid === 0 ? 'Payments match the total' : unpaid > 0 ? (unpaid | money) + ' left to assign' : (-unpaid | money) + ' over the total' }}
+          {{ unpaid === 0 ? 'Payments match the total' : unpaid > 0 ? (unpaid | money:currency) + ' left to assign' : (-unpaid | money:currency) + ' over the total' }}
         </p>
         }
         }
@@ -115,11 +115,11 @@
             </span>
           </label>
           @if (isUnequalSplit && member.isSelected) {
-          <span class="money-field">₹<input type="number" inputmode="decimal" autocomplete="off" placeholder="0" step="0.01" min="0"
+          <span class="money-field">{{ symbol }}<input type="number" inputmode="decimal" autocomplete="off" placeholder="0" step="0.01" min="0"
               [attr.aria-label]="nameOf(member) + ' share'" [(ngModel)]="member.customAmount" (ngModelChange)="onCustomAmountChange(member)"
               (focus)="selectText($event)"></span>
           } @else if (!isOverLimit()) {
-          <span class="flex-none text-mute tabular-nums">{{ amounts.get(member.id) ?? 0 | money }}</span>
+          <span class="flex-none text-mute tabular-nums">{{ amounts.get(member.id) ?? 0 | money:currency }}</span>
           }
         </div>
         }
@@ -127,7 +127,7 @@
       @if (isUnequalSplit && (amount ?? 0) > 0 && !isOverLimit()) {
       @let left = getRemainingAmount();
       <p aria-live="polite" class="font-medium wrap-anywhere" [class]="isSplitValid() ? 'text-get' : 'text-owe'">
-        {{ isSplitValid() ? 'Shares match the total' : left > 0 ? (left | money) + ' left to assign' : (-left | money) + ' over the total' }}
+        {{ isSplitValid() ? 'Shares match the total' : left > 0 ? (left | money:currency) + ' left to assign' : (-left | money:currency) + ' over the total' }}
       </p>
       }
     </div>
@@ -151,7 +151,7 @@
     <p aria-live="polite" class="flex min-h-7 flex-wrap justify-between gap-x-3 text-lg font-semibold">
       <span>{{ line.text }}</span>&ngsp;
       @if (line.amount !== undefined) {
-      <span class="tabular-nums" [class]="line.color">{{ line.amount | money }}</span>
+      <span class="tabular-nums" [class]="line.color">{{ line.amount | money:currency }}</span>
       }
     </p>
     @if (error) { <p role="alert" class="font-medium text-err wrap-anywhere">{{ error }}</p> }

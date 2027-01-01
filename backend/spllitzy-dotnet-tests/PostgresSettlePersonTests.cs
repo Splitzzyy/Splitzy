@@ -291,14 +291,14 @@ namespace spllitzy_dotnet_tests
 
             // A refusal doesn't use up the key, and says the amount to confirm
             var refused = await Send("settle-person", ann, "pay", new { paidByUserId = ann, paidToUserId = bob, amount = 150 });
-            Assert.That(refused, Is.EqualTo((409, $$"""{"success":false,"code":"BALANCE_CHANGED","message":"The balance has changed. Nothing was recorded.","balance":-200.00,"groups":[{"groupId":{{first}},"groupName":"Trip","amount":300.00},{"groupId":{{second}},"groupName":"Flat","amount":-500.00}]}""")));
+            Assert.That(refused, Is.EqualTo((409, $$"""{"success":false,"code":"BALANCE_CHANGED","message":"The balance has changed. Nothing was recorded.","currency":"INR","balance":-200.00,"groups":[{"groupId":{{first}},"groupName":"Trip","amount":300.00},{"groupId":{{second}},"groupName":"Flat","amount":-500.00}]}""")));
 
             var body = new { paidByUserId = ann, paidToUserId = bob, amount = 200 };
             var paid = await Send("settle-person", ann, "pay", body);
             var again = await Send("settle-person", ann, "pay", body);
             Assert.That(paid.Status, Is.EqualTo(200), paid.Body);
             var ids = JsonDocument.Parse(paid.Body).RootElement.GetProperty("settlementIds").EnumerateArray().Select(id => id.GetInt32()).ToList();
-            Assert.That(paid.Body, Is.EqualTo($$"""{"success":true,"message":"Settlement successful","amount":200,"settlementIds":[{{ids[0]}},{{ids[1]}}]}"""));
+            Assert.That(paid.Body, Is.EqualTo($$"""{"success":true,"message":"Settlement successful","amount":200,"currency":"INR","settlementIds":[{{ids[0]}},{{ids[1]}}]}"""));
             Assert.That(again, Is.EqualTo(paid));
             Assert.That(await Anns(), Is.EqualTo((0m, 0m)));
 

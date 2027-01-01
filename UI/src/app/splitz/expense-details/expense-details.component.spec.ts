@@ -729,4 +729,20 @@ describe('ExpenseDetailsComponent', () => {
       });
     }
   });
+
+  it('shows every amount in the currency of the group, also in the history', async () => {
+    http.match(() => true);
+    fixture.componentRef.setInput('expenseId', 24);
+    fixture.detectChanges();
+    http.expectOne(`${EXPENSE}/24`).flush({ data: { ...DINNER, expenseId: 24, currency: 'USD' } });
+    fixture.detectChanges();
+    page.querySelector<HTMLButtonElement>('app-expense-history h3 button')!.click();
+    fixture.detectChanges();
+    http.expectOne(r => r.url === `${EXPENSE}/24/history`).flush({ more: false, events: [{
+      id: 1, type: 'added', createdAt: '2026-12-12T18:40:00', name: 'Dinner', amount: 3860, user: { userId: 8, userName: 'Kabir' }, details: null, changes: null }] });
+    fixture.detectChanges();
+    expect(page.querySelector('app-receipt')!.textContent).toContain('$965.00');
+    expect(page.querySelector('app-expense-history')!.textContent).toContain('$3,860.00');
+    expect(page.textContent).not.toContain('₹');
+  });
 });

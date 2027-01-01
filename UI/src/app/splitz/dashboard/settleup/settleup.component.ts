@@ -4,26 +4,26 @@ import { finalize, Observable, tap } from 'rxjs';
 import { AvatarComponent } from '../../../shared/avatar.component';
 import { DialogComponent } from '../../../shared/dialog.component';
 import { IconComponent } from '../../../shared/icon.component';
-import { MoneyPipe } from '../../../shared/money.pipe';
+import { currencySymbol, MoneyPipe, RUPEES } from '../../../shared/money.pipe';
+import { DashboardStore } from '../../services/dashboard.store';
 import { SplitzService } from '../../services/splitz.service';
 import { Debt, MemberBalance, PersonAmount } from '../../splitz.model';
 import { apiErrorMessage } from '../../utils/api-error.util';
 import { IdempotencyKeys } from '../../utils/idempotency.util';
 
 const paise = (rupees: number) => Math.round(rupees * 100);
-const money = (paise: number) => new MoneyPipe().transform(paise / 100);
 /** Read each time: another tab may have signed in as someone else, and requests use that session */
 const signedInUser = () => localStorage.getItem('userId');
 
 /** The debts with a person in each group, first where `me` owes: what the form takes as `debts`. */
-export const debtsWith = (person: Debt['to'], me: Debt['from'], groups: NonNullable<PersonAmount['groups']>): Debt[] =>
+export const debtsWith = (person: Debt['to'], me: Debt['from'], groups: NonNullable<PersonAmount['groups']>, currency?: string): Debt[] =>
   [...groups].sort((a, b) => a.amount - b.amount).map(({ groupId, groupName, amount }) => ({
-    groupId, groupName, amount: Math.abs(amount), from: amount < 0 ? me : person, to: amount < 0 ? person : me
+    groupId, groupName, currency, amount: Math.abs(amount), from: amount < 0 ? me : person, to: amount < 0 ? person : me
   }));
 
 /**
  * Records a payment, and takes it back with Undo in the toast. Give it one `debt`, or `debts` between the signed-in person
- * and one other in several groups to offer settling all of them at once or one, or only the `group` (an API without `debts`) to start with the two selects.
+ * and one other in several groups of a currency to offer settling all of them at once or one, or only the `group` (an API without `debts`) to start with the two selects.
  * It reads its inputs once, when it opens.
  */
 @Component({
@@ -34,7 +34,7 @@ export const debtsWith = (person: Debt['to'], me: Debt['from'], groups: NonNulla
 export class SettleupComponent implements OnInit, OnDestroy {
   @Input() debt?: Debt;
   @Input() debts: Debt[] = [];
-  @Input() group?: { groupId: number; groupName: string };
+  @Input() group?: { groupId: number; groupName: string; currency?: string };
   /** For "Change people". Without them the form loads them. */
   @Input() members: MemberBalance[] = [];
   /** The balances are different now, reload them. Once the form is gone, `SplitzService.paymentChanged` says so instead. */
@@ -61,6 +61,7 @@ export class SettleupComponent implements OnInit, OnDestroy {
   private readonly idempotencyKeys = new IdempotencyKeys();
   private destroyed = false;
   private readonly injector = inject(Injector);
+  private readonly store = inject(DashboardStore);
 
   constructor(private splitzService: SplitzService) { }
 
@@ -75,6 +76,24 @@ export class SettleupComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void { this.destroyed = true; }
 
   // ===== Texts =====
+
+  /** The same in all `debts` */
+  get currency(): string | undefined {
+    return (this.current ?? this.debts[0] ?? this.group)?.currency;
+  }
+
+  get symbol(): string {
+    return currencySymbol(this.currency);
+  }
+
+  /** "everything", and with groups in several currencies "everything in USD": debts in the others stay */
+  get everything(): string {
+    return 'everything' + (this.store.severalCurrencies() ? ` in ${this.currency ?? RUPEES}` : '');
+  }
+
+  private money(paise: number): string {
+    return new MoneyPipe().transform(paise / 100, this.currency);
+  }
 
   get title(): string {
     return (this.current ? this.isMe(this.current.from) : !this.group && this.net <= 0) ? 'Settle up' : 'Record payment';
@@ -99,7 +118,7 @@ export class SettleupComponent implements OnInit, OnDestroy {
     const typed = this.typed;
     if (typed === null) return 'Enter only digits, with at most two decimals';
     if (typed === 0) return 'Enter an amount';
-    const left = money(Math.abs(this.limit - typed));
+    const left = this.money(Math.abs(this.limit - typed));
     if (typed > this.limit) {
       return `${left} more than ` + (this.capped
         ? (this.isMe(to) ? 'you are owed' : `${to.name} is owed`)
@@ -108,7 +127,7 @@ export class SettleupComponent implements OnInit, OnDestroy {
     if (typed < this.limit) {
       return this.capped ? `${this.isMe(to) ? 'You' : to.name} will still be owed ${left}` : `${this.isMe(from) ? 'You' : from.name} will still owe ${left}`;
     }
-    return 'This settles everything ' + (this.isMe(from) ? `with ${to.name}` : this.isMe(to) ? `with ${from.name}` : 'between them');
+    return `This settles ${this.everything} ` + (this.isMe(from) ? `with ${to.name}` : this.isMe(to) ? `with ${from.name}` : 'between them');
   }
 
   /** Everything can be settled at once: several groups, and together they don't cancel out */
@@ -133,8 +152,8 @@ export class SettleupComponent implements OnInit, OnDestroy {
     const payer = this.isMe(from) ? 'You owe' : `${from.name} owes`;
     return 'The balance has changed. ' + (
       !this.limit ? `${payer} ${this.isMe(to) ? 'you' : to.name} nothing now.`
-        : this.capped ? `${this.isMe(to) ? 'You are' : `${to.name} is`} owed ${money(this.limit)} now.`
-          : `${payer} ${money(this.limit)} now.`);
+        : this.capped ? `${this.isMe(to) ? 'You are' : `${to.name} is`} owed ${this.money(this.limit)} now.`
+          : `${payer} ${this.money(this.limit)} now.`);
   }
 
   isMe(person?: { id: number }): boolean {
@@ -210,8 +229,8 @@ export class SettleupComponent implements OnInit, OnDestroy {
       this.error = 'Nobody owes anything in this group.';
       return;
     }
-    const { groupId, groupName } = this.current ?? this.group!;
-    this.current = { groupId, groupName, from: { id: from.userId, name: from.name }, to: { id: to.userId, name: to.name } };
+    const { groupId, groupName, currency } = this.current ?? this.group!;
+    this.current = { groupId, groupName, currency, from: { id: from.userId, name: from.name }, to: { id: to.userId, name: to.name } };
     this.limitByBalances();
     this.useFull();
   }
@@ -247,13 +266,13 @@ export class SettleupComponent implements OnInit, OnDestroy {
     if (this.saving || !this.all) return;
     const { from, to } = this.payment;
     this.record(this.debts.map(debt => debt.groupId), this.splitzService.onSettlePerson(this.idempotencyKeys.addTo(
-      { paidByUserId: from.id, paidToUserId: to.id, amount: Math.abs(this.net) / 100 })));
+      { paidByUserId: from.id, paidToUserId: to.id, amount: Math.abs(this.net) / 100, currency: this.currency })));
   }
 
   private record(groupIds: number[], request: Observable<any>): void {
     const user = signedInUser();
     const { from, to } = this.payment;
-    const amount = money(this.current ? this.typed! : Math.abs(this.net));
+    const amount = this.money(this.current ? this.typed! : Math.abs(this.net));
     const paid = `${this.isMe(from) ? 'You' : from.name} paid ${this.isMe(to) ? 'you' : to.name} ${amount}`;
     this.saving = true;
     this.error = '';
@@ -296,9 +315,10 @@ export class SettleupComponent implements OnInit, OnDestroy {
   private showNewDebts(groups: NonNullable<PersonAmount['groups']>): void {
     const [{ from, to }] = this.debts;
     const [me, person] = this.isMe(from) ? [from, to] : [to, from];
-    this.debts = debtsWith(person, me, groups);
+    const currency = this.currency;
+    this.debts = debtsWith(person, me, groups, currency);
     if (this.debts.length === 1) this.open(this.debts[0]);
-    const amount = money(Math.abs(this.net));
+    const amount = this.money(Math.abs(this.net));
     this.fail('The balance has changed. ' + (
       this.net < 0 ? `You owe ${person.name} ${amount} now.`
         : this.net > 0 ? `${person.name} owes you ${amount} now.`

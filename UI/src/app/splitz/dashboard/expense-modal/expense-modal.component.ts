@@ -8,7 +8,7 @@ import { DatePickerComponent } from '../../../shared/date-picker.component';
 import { DialogComponent } from '../../../shared/dialog.component';
 import { groupLook } from '../../../shared/group-look';
 import { IconComponent } from '../../../shared/icon.component';
-import { MoneyPipe } from '../../../shared/money.pipe';
+import { currencySymbol, MoneyPipe, RUPEES } from '../../../shared/money.pipe';
 import { lookOf } from '../../../shared/tile.component';
 import { SplitzService } from '../../services/splitz.service';
 import { ExpenseCategory, ExpensePayment, SplitMember } from '../../splitz.model';
@@ -20,7 +20,6 @@ import { isSplitTotalAccepted, MAX_AMOUNT, roundToPaise, splitEqually, toPaise }
 
 /** localStorage: the group of the expense saved last in this browser */
 const LAST_GROUP = 'lastGroupId';
-const OVER_LIMIT = `The most you can enter is ${new MoneyPipe().transform(MAX_AMOUNT)}`;
 
 @Component({
   selector: 'app-expense-modal',
@@ -32,7 +31,9 @@ const OVER_LIMIT = `The most you can enter is ${new MoneyPipe().transform(MAX_AM
 export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
   @Input() groupId!: number;
   /** To choose from when no group is given (opened from Home or +) */
-  @Input() groups: { groupId: number; groupName: string }[] = [];
+  @Input() groups: { groupId: number; groupName: string; currency?: string }[] = [];
+  /** Start with a group in this currency, when none is given */
+  @Input() startCurrency?: string;
   @Input() members: any[] = [];
   @Input() currentUserId!: number;
   @Input() addOrEdit: 'Add' | 'Edit' | null = null;
@@ -108,6 +109,20 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
     this.request?.unsubscribe();
   }
 
+  /** Of the chosen group */
+  get currency(): string | undefined {
+    return this.groups.find(g => g.groupId === this.groupId)?.currency;
+  }
+
+  get symbol(): string {
+    return currencySymbol(this.currency);
+  }
+
+  /** The list says which group has which */
+  get severalCurrencies(): boolean {
+    return new Set(this.groups.map(g => g.currency ?? RUPEES)).size > 1;
+  }
+
   /** The group page may leave out the groups: then there is no name to show. */
   isGroupKnown(): boolean {
     return this.groups.some(g => g.groupId === this.groupId);
@@ -131,11 +146,13 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
     (event.target as HTMLInputElement).select();
   }
 
-  /** The group used last in this browser, unless one was given. */
+  /** The group used last in this browser, unless one was given. Home shows one currency: then only a group in that one. */
   private chooseFirstGroup() {
     if (this.groupId != null) return;
     const last = Number(localStorage.getItem(LAST_GROUP));
-    const group = this.groups.find(g => g.groupId === last) ?? this.groups[0];
+    const fitting = this.groups.filter(g => g.currency === this.startCurrency);
+    const groups = this.startCurrency && fitting.length ? fitting : this.groups;
+    const group = groups.find(g => g.groupId === last) ?? groups[0];
     if (group) this.changeGroup(group.groupId);
   }
 
@@ -397,7 +414,7 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
       : this.loadError ? `Couldn't load ${what}`
       : this.groupId == null ? 'Choose a group'
       : toPaise(amount) <= 0 ? 'Enter an amount'
-      : this.isOverLimit() ? OVER_LIMIT
+      : this.isOverLimit() ? `The most you can enter is ${new MoneyPipe().transform(MAX_AMOUNT, this.currency)}`
       : !this.description.trim() ? 'Say what it was for'
       : this.description.length > 255 ? 'Use a shorter text'
       : this.note.trim().length > 500 ? 'Use a shorter note'
@@ -457,7 +474,8 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
     };
 
     if (this.addOrEdit === 'Add') {
-      this.save.emit(this.idempotencyKeys.addTo(expense));
+      // The API refuses the expense if someone changed the currency meanwhile
+      this.save.emit(this.idempotencyKeys.addTo({ ...expense, ...this.currency && { currency: this.currency } }));
     } else {
       this.edit.emit({ ...expense, expenseId: this.expenseId });
     }

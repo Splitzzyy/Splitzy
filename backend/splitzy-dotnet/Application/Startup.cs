@@ -426,6 +426,8 @@ namespace splitzy_dotnet.Application
 
             // Outdated Android builds get 426 before anything else, so they see the update screen, not a 401
             app.UseAndroidVersionGate();
+            if (Currency.Unknown(app.Configuration) is { Count: > 0 } unknown)
+                app.Logger.LogWarning("{ConfigKey} has unknown currencies, which are ignored: {Unknown}", Currency.ConfigKey, unknown);
 
             app.UseCors("AllowFrontend");
             app.UseAuthentication();

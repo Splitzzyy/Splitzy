@@ -1,10 +1,12 @@
-import { Component, ElementRef, EventEmitter, OnDestroy, Output, ViewChild } from '@angular/core';
+import { Component, ElementRef, EventEmitter, inject, OnDestroy, Output, ViewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { Observable, catchError, map, of, switchMap } from 'rxjs';
 import { AvatarComponent } from '../../../shared/avatar.component';
 import { DialogComponent } from '../../../shared/dialog.component';
 import { IconComponent } from '../../../shared/icon.component';
+import { currencyName } from '../../../shared/money.pipe';
+import { DashboardStore } from '../../services/dashboard.store';
 import { SplitzService } from '../../services/splitz.service';
 import { KnownPerson } from '../../splitz.model';
 import { apiErrorMessage } from '../../utils/api-error.util';
@@ -32,7 +34,12 @@ export class GroupModalComponent implements OnDestroy {
   readonly userName = localStorage.getItem('userName');
   private readonly ownEmail = localStorage.getItem('userEmail') ?? '';
 
+  private readonly store = inject(DashboardStore);
+  readonly currencyName = currencyName;
+
   groupName = '';
+  /** Empty until the person picks another one than the API suggests */
+  private picked = '';
   /** Typed, but not on the list yet */
   email = '';
   emailError = '';
@@ -53,6 +60,20 @@ export class GroupModalComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void { this.destroyed = true; }
+
+  /** To choose from. With only one there is nothing to ask. */
+  get currencies(): string[] {
+    const allowed = this.store.data()?.newGroupCurrencies ?? [];
+    return allowed.length > 1 ? allowed : [];
+  }
+
+  get currency(): string | undefined {
+    return this.picked || this.store.data()?.newGroupCurrency;
+  }
+
+  set currency(currency: string) {
+    this.picked = currency;
+  }
 
   /** Puts the addresses of the field on the list. What can't be added stays in the field, with the reason next to it. */
   add(): void {
@@ -109,7 +130,7 @@ export class GroupModalComponent implements OnDestroy {
     }
     this.email = this.emailError = this.error = '';
     this.saving = true;
-    this.splitzService.onCreateGroup(this.idempotencyKeys.addTo({ groupName, userEmails: this.userEmails })).pipe(
+    this.splitzService.onCreateGroup(this.idempotencyKeys.addTo({ groupName, userEmails: this.userEmails, ...this.currencies.length && { currency: this.currency } })).pipe(
       switchMap(created => created?.groupId ? of(created.groupId) : this.findId(groupName))
     ).subscribe({
       next: groupId => {

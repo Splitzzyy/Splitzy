@@ -23,6 +23,7 @@ namespace splitzy_dotnet.Controllers
     public class GroupController : ControllerBase
     {
         private readonly SplitzyContext _context;
+        private readonly IConfiguration? _configuration;
         private readonly ILogger<GroupController> _logger;
         private readonly IMessageProducer _messageProducer;
         private readonly IPushNotifier _push;
@@ -30,8 +31,10 @@ namespace splitzy_dotnet.Controllers
         private readonly NotifyTimes _times;
 
         public GroupController(SplitzyContext context, ILogger<GroupController> logger, IMessageProducer messageProducer,
-            IPushNotifier? push = null, IHostApplicationLifetime? lifetime = null, NotifyTimes? times = null)
+            IPushNotifier? push = null, IHostApplicationLifetime? lifetime = null, NotifyTimes? times = null,
+            IConfiguration? configuration = null)
         {
+            _configuration = configuration;
             _context = context;
             _logger = logger;
             _messageProducer = messageProducer;
@@ -58,6 +61,7 @@ namespace splitzy_dotnet.Controllers
                 {
                     GroupId = gm.GroupId,
                     GroupName = gm.Group.Name,
+                    Currency = gm.Group.Currency,
                     JoinedAt = gm.JoinedAt
                 });
 
@@ -106,6 +110,7 @@ namespace splitzy_dotnet.Controllers
                     {
                         g.GroupId,
                         g.Name,
+                        g.Currency,
                         Members = g.GroupMembers.OrderBy(gm => gm.UserId).Select(gm => new { gm.UserId, gm.User.Name }).ToList(),
                         Expenses = g.Expenses.OrderBy(e => e.ExpenseId).Select(e => new GroupExpenseDTO
                         {
@@ -136,6 +141,7 @@ namespace splitzy_dotnet.Controllers
                 {
                     GroupId = group.GroupId,
                     GroupName = group.Name,
+                    Currency = group.Currency,
                     TotalMembers = usernames.Count,
                     Usernames = usernames,
                     Expenses = group.Expenses,
@@ -386,6 +392,10 @@ namespace splitzy_dotnet.Controllers
             if (Group.WhyNotNamed(request.GroupName) is { } problem)
                 return BadRequest(problem);
 
+            var currency = request.Currency ?? Currency.Default;
+            if (!Currency.Allowed(_configuration).Contains(currency))
+                return BadRequest("This currency is not available");
+
             var requestedEmails = NormalizeEmails(request.UserEmails);
 
             if (requestedEmails.Count > MaxInviteEmailsPerRequest)
@@ -409,6 +419,7 @@ namespace splitzy_dotnet.Controllers
                 var group = new Group
                 {
                     Name = request.GroupName,
+                    Currency = currency,
                     CreatedByUserId = creatorUserId,
                     CreatedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
                 };
@@ -441,6 +452,7 @@ namespace splitzy_dotnet.Controllers
                 {
                     group.GroupId,
                     group.Name,
+                    group.Currency,
                     Members = members.Select(u => new
                     {
                         u.UserId,
@@ -607,6 +619,10 @@ namespace splitzy_dotnet.Controllers
                     d.Amount
                 }).ToList();
 
+                // Only asked for when there is another currency to choose
+                var canChangeCurrency = group.CanBeRenamedBy(userId) && expenses.Count == 0 && settlements.Count == 0
+                    && Currency.Allowed(_configuration).Any(c => c != group.Currency) && !await _context.EverHadMoneyAsync(groupId);
+
                 // Group balance
                 var groupBalance = balances.Values
                     .Where(v => v > 0)
@@ -629,9 +645,11 @@ namespace splitzy_dotnet.Controllers
                 {
                     group.GroupId,
                     group.Name,
+                    group.Currency,
                     group.CreatedAt,
                     CanDelete = group.CanBeDeletedBy(userId),
                     CanRename = group.CanBeRenamedBy(userId),
+                    CanChangeCurrency = canChangeCurrency,
                     CanRemoveMembers = group.MembersCanBeRemovedBy(userId),
                     GroupBalance = Math.Round(groupBalance, 2),
                     MembersCount = members.Count,

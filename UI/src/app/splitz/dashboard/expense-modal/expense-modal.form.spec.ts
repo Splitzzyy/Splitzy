@@ -442,30 +442,32 @@ describe('ExpenseModalComponent form', () => {
     expect(icon()).not.toBe(before);
   });
 
-  it('fits the largest amount and long names on every width, with who shares it on the right from 1024px', async () => {
-    const long = 'Venkatanarasimharajuvaripeta'.repeat(3);
-    const members = [ANN, BOB, CID].map(memberId => ({ memberId, memberName: long, isRegistered: memberId !== CID }));
-    await open({ groupId: undefined, groups: [{ groupId: 10, groupName: long }] });
-    groupRequest(10).flush({ members });
-    await refresh();
-    await typeAmount('99999999.99');
-    await click('By amount');
-    await click('Several people');
-    for (const width of [320, 360, 1024, 1920]) {
-      const copy = renderAtWidth(page().querySelector('dialog')!, width);
-      const dialog = copy.querySelector('dialog')!;
-      dialog.close();
-      dialog.showModal();
-      const amount = copy.querySelector<HTMLInputElement>('#expense-amount')!;
-      amount.value = '99999999.99';
-      expect(amount.scrollWidth).withContext(`the amount at ${width}px`).toBeLessThanOrEqual(amount.clientWidth + 1);
-      expect([...dialog.querySelectorAll('*')].filter(e => e.scrollWidth > e.clientWidth + 1 && e.clientWidth && !e.matches('input, .sr-only')).map(e => e.outerHTML.slice(0, 90)))
-        .withContext(`cut off at ${width}px`).toEqual([]);
-      const [paid, split] = ['expense-payer', 'expense-split'].map(id => copy.querySelector(`[aria-labelledby=${id}]`)!.getBoundingClientRect());
-      expect(split.left > paid.right).withContext(`${width}px`).toBe(width >= 1024);
-      copy.defaultView!.frameElement!.remove();
-    }
-  });
+  for (const currency of ['INR', 'AED']) {
+    it(`fits the largest amount in ${currency} and long names on every width, with who shares it on the right from 1024px`, async () => {
+      const long = 'Venkatanarasimharajuvaripeta'.repeat(3);
+      const members = [ANN, BOB, CID].map(memberId => ({ memberId, memberName: long, isRegistered: memberId !== CID }));
+      await open({ groupId: undefined, groups: [{ groupId: 10, groupName: long, currency }] });
+      groupRequest(10).flush({ members });
+      await refresh();
+      await typeAmount('99999999.99');
+      await click('By amount');
+      await click('Several people');
+      for (const width of [320, 360, 1024, 1920]) {
+        const copy = renderAtWidth(page().querySelector('dialog')!, width);
+        const dialog = copy.querySelector('dialog')!;
+        dialog.close();
+        dialog.showModal();
+        const amount = copy.querySelector<HTMLInputElement>('#expense-amount')!;
+        amount.value = '99999999.99';
+        expect(amount.scrollWidth).withContext(`the amount at ${width}px`).toBeLessThanOrEqual(amount.clientWidth + 1);
+        expect([...dialog.querySelectorAll('*')].filter(e => e.scrollWidth > e.clientWidth + 1 && e.clientWidth && !e.matches('input, .sr-only')).map(e => e.outerHTML.slice(0, 90)))
+          .withContext(`cut off at ${width}px`).toEqual([]);
+        const [paid, split] = ['expense-payer', 'expense-split'].map(id => copy.querySelector(`[aria-labelledby=${id}]`)!.getBoundingClientRect());
+        expect(split.left > paid.right).withContext(`${width}px`).toBe(width >= 1024);
+        copy.defaultView!.frameElement!.remove();
+      }
+    });
+  }
 
   for (const [amount, payer, share] of [['99999999.99', '', ''], ['1' + '0'.repeat(30), '', ''], ['500', '1' + '0'.repeat(30), '1' + '0'.repeat(30)]]) {
     it(`keeps names readable on a phone with the amount ${amount}${share && ' and a far larger share'}`, async () => {
@@ -517,5 +519,62 @@ describe('ExpenseModalComponent form', () => {
     expect(notes()).toEqual(['Payments match the total', 'Shares match the total']);
     await typeAmount('100000000');
     expect(notes()).toEqual([]);
+  });
+
+  describe('currency', () => {
+    const MIXED = GROUPS.map((group, i) => ({ ...group, currency: ['INR', 'USD', 'AED'][i] }));
+    const names = () => [...page().querySelector<HTMLSelectElement>('#expense-group')!.options].map(option => option.text);
+    afterEach(() => localStorage.removeItem('lastGroupId'));
+
+    it('follows the group, in every amount, and is saved with the expense', async () => {
+      await open({ groups: MIXED });
+      expect(names()).toEqual(['Goa trip · INR', 'Flat 302 · USD', 'Office · AED']);
+      await typeAmount('500');
+      await typeName('Dinner');
+      expect([text('.big-amount'), shares()[0]]).toEqual(['₹', '₹166.66']);
+      await choose('#expense-group', 'Flat 302 · USD');
+      groupRequest(20).flush({ members: people(ANN, BOB) });
+      await refresh();
+      expect([text('.big-amount'), shares()[0], footer()]).toEqual(['$', '$250.00', 'You get back $250.00']);
+      await click('By amount');
+      expect(text('.money-field')).toBe('$');
+      await type(field('Bob share'), '200');
+      expect(notes()).toContain('$50.00 left to assign');
+      await type(field('Bob share'), '250');
+      await click('Add expense');
+      expect([sent[0].groupId, sent[0].currency]).toEqual([20, 'USD']);
+    });
+
+    it('is not in the list when all groups have the same, nor sent when the API does not say', async () => {
+      await open({ groups: GROUPS });
+      expect(names()).toEqual(['Goa trip', 'Flat 302', 'Office']);
+      await typeAmount('90');
+      await typeName('Dinner');
+      await click('Add expense');
+      expect('currency' in sent[0]).toBeFalse();
+    });
+
+    it('changes in the open form when someone changed it meanwhile, and the amount stays', async () => {
+      await open({ groupId: 20, groups: [MIXED[1]] });
+      await typeAmount('90');
+      fixture.componentRef.setInput('groups', [{ ...MIXED[1], currency: 'EUR' }]);
+      await refresh();
+      expect([text('.big-amount'), fixture.componentInstance.amount]).toEqual(['€', 90]);
+    });
+
+    for (const [start, last, expected] of [['USD', 10, 20], ['INR', 10, 10], ['GBP', 30, 30], [undefined, 30, 30]] as const) {
+      it(`starts with group ${expected} when Home shows ${start} and the last one was ${last}`, async () => {
+        localStorage.setItem('lastGroupId', `${last}`);
+        await open({ groupId: undefined, members: [], groups: MIXED, startCurrency: start });
+        expect(fixture.componentInstance.groupId).toBe(expected);
+        groupRequest(expected);
+      });
+    }
+
+    it('is in the message about the limit', async () => {
+      await open({ groupId: 20, groups: [MIXED[1]] });
+      await typeAmount('100000000');
+      expect(footer()).toBe('The most you can enter is $99,999,999.99');
+    });
   });
 });
