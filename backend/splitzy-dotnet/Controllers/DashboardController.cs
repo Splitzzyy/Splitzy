@@ -119,6 +119,8 @@ namespace splitzy_dotnet.Controllers
                     NetBalance = myBalanceIn.GetValueOrDefault(gm.GroupId),
                     MembersCount = gm.MembersCount
                 })
+                .OrderBy(g => g.NetBalance == 0) // what is still to settle comes first
+                .ThenBy(g => g.GroupId)
                 .ToList();
 
             return Ok(new UserDTO

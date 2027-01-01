@@ -114,6 +114,19 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task Home_ListsGroupsWithABalanceFirst_AndSettledOnesLast()
+        {
+            await AddGroupAsync("Settled", "INR", 0);
+            await AddGroupAsync("Owed", "INR", 500);
+            await AddGroupAsync("Also settled", "USD", 0);
+            await AddGroupAsync("Owes", "USD", -0.01m);
+
+            var home = Data(await Dashboards(Ann).GetDashboard());
+
+            Assert.That(home.GroupWiseSummary.Select(g => g.GroupName), Is.EqualTo(new[] { "Owed", "Owes", "Settled", "Also settled" }));
+        }
+
+        [Test]
         public async Task Home_WithoutInrGroups_HasZerosInTheOldFields()
         {
             await AddGroupAsync("New York", "USD", -136);
