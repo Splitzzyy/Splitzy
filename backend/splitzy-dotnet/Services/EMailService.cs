@@ -69,7 +69,7 @@ namespace splitzy_dotnet.Services
         private async Task ConnectAsync(SmtpClient smtp)
         {
             await smtp.ConnectAsync(_config.Email.Host, _config.Email.Port, SecureSocketOptions.StartTls);
-            await smtp.AuthenticateAsync(_config.Email.Address, _config.Email.Token);
+            await smtp.AuthenticateAsync(_config.Email.Login, _config.Email.Token);
         }
 
         private const X509ChainStatusFlags RevocationUnknown =

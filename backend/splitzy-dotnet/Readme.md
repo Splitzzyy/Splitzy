@@ -52,7 +52,7 @@ cd Splitzy/backend/splitzy-dotnet
    - `OtpJwt:Key` (outside Development both keys must be different and at least 32 bytes, or the API does not start)
    - `InviteLinks:Key` (optional): the secret group invite links are made with, e.g. from `openssl rand -base64 48`. Outside Development it must be at least 32 bytes and differ from the two keys above, or the API does not start. Without it the links are made with `Jwt:Key` and the API logs a warning. Changing the key in use replaces a group's link the next time a member opens it.
    - `MessagingService:*` (RabbitMQ host, port, credentials and queue names)
-   - `Email:Address`, `Email:Token` (SMTP sender), `Email:Host`, `Email:Port` (default Gmail, 587), and `Google:ClientId`
+   - `Email:Address`, `Email:Token` (SMTP sender), `Email:Host`, `Email:Port` (default Gmail, 587), `Email:UserName` (optional: the SMTP login if it is not the address, e.g. `resend`), `Email:Name` (sender name, default `Splitzy`), and `Google:ClientId`
    - `OtpJwt:ExpiryMinutes`: how long a password reset link works
    - `LOG_FILE` (optional): also write the log to this file, a new one each day. Development does it by itself, in `logs/`
    - `Push:*` (optional, push notifications to the Android app through Firebase Cloud Messaging): `Push:Enabled` (default `false`), `Push:ProjectId` (Firebase project id) and `Push:CredentialsFile` (path of the Firebase service account key; a secret, mount it). When enabled, startup fails unless the project id is set and the key file exists.
