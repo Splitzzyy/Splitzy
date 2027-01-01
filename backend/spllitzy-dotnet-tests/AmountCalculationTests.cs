@@ -773,6 +773,31 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task Shares_MissingOrFarTooLarge_AreRefused_NotAnError()
+        {
+            var id = await AddAsync(10m, _a, Splits((_b, 10m)));
+            foreach (var (splits, reason) in new[]
+            {
+                (new List<SplitDetailDto> { null! }, "Split details required"),
+                (Splits((_a, decimal.MaxValue), (_b, decimal.MaxValue)), "Split amounts cannot be more than 99,999,999.99")
+            })
+            {
+                var added = await Expenses(_a).AddExpense(new CreateExpenseDto
+                {
+                    GroupId = _group.GroupId, PaidByUserId = _a, Amount = 10m, Name = "X", SplitDetails = splits
+                });
+                var updated = await Expenses(_a).UpdateExpense(new UpdateExpenseDto
+                {
+                    ExpenseId = id, GroupId = _group.GroupId, PaidByUserId = _a, Amount = 10m, Name = "X", SplitDetails = splits
+                });
+
+                Assert.That((added as BadRequestObjectResult)?.Value, Is.EqualTo(reason));
+                Assert.That((updated as BadRequestObjectResult)?.Value, Is.EqualTo(reason));
+            }
+            Assert.That(_context.Expenses.Count(), Is.EqualTo(1));
+        }
+
+        [Test]
         public async Task AddExpense_MaxAmount_Accepted()
         {
             await AddAsync(Max, _a, NaiveEqual(Max, _a, _b, _c));

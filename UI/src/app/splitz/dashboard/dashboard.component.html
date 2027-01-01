@@ -34,11 +34,12 @@
     <ul class="grid gap-2.5 sm:grid-cols-2 lg:gap-4 xl:grid-cols-3">
       @for (person of people(); track person.id) {
       <li class="flex min-w-0 flex-col justify-between gap-4 rounded-card border border-line bg-card p-[18px]">
-        <!-- The amount is on the right, over both lines. It is read before the group -->
-        <div [id]="'person-' + person.id" class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3">
+        <!-- The amount is on the right, over both lines; a large one on a small phone is below them. It is read before the group -->
+        <div [id]="'person-' + person.id" class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3"
+          [class.max-[389px]:grid-cols-[auto_minmax(0,1fr)]]="person.amount >= 1000000">
           <app-avatar [name]="person.name" [userId]="person.id" [size]="44" class="row-span-2" />
           <p class="font-semibold wrap-anywhere" [class.row-span-2]="!person.where">{{ person.name }}</p>
-          <p class="row-span-2 text-right text-sm text-mute">{{ person.owe ? 'You owe' : 'Owes you' }}
+          <p class="row-span-2 text-sm text-mute" [class]="person.amount < 1000000 ? 'text-right' : 'text-right max-[389px]:col-start-2 max-[389px]:row-start-3 max-[389px]:text-left'">{{ person.owe ? 'You owe' : 'Owes you' }}
             <span class="block text-lg leading-snug font-bold tracking-[-.02em] whitespace-nowrap tabular-nums" [class]="person.owe ? 'text-owe' : 'text-get'">{{ person.amount | money }}</span></p>
           @if (person.where) {<p class="col-start-2 row-start-2 text-sm text-mute wrap-anywhere">{{ person.where }}</p>}
         </div>

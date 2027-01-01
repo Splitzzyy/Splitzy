@@ -41,6 +41,7 @@
 .toast > svg { flex: none; }
 
 .toast:has(button) { padding: 2px 6px 2px 18px; }
+.toast:has(button) .toast-text { padding-block: 8px; }
 
 .toast-buttons {
   display: flex;

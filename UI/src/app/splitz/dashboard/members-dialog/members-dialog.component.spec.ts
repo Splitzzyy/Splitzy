@@ -359,6 +359,7 @@ describe('MembersDialogComponent', () => {
         add(email);
         expect(alert()).toBe(error);
         expect(find('#member-email').getAttribute('aria-invalid')).toBe('true');
+        expect(find('#member-email').getAttribute('maxlength')).withContext('the limit of the API').toBe('150');
         type('dev');
         expect(alert()).toBe('');
       });

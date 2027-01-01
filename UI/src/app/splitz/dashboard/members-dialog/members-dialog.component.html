@@ -58,7 +58,7 @@
       <form (submit)="$event.preventDefault(); add()" novalidate class="flex flex-col gap-2">
         <label for="member-email" class="text-lg font-semibold tracking-[-.03em]">Add by email</label>
         <div class="flex items-center gap-2 rounded-[20px] bg-track p-1 has-[[aria-invalid=true]]:outline-2 has-[[aria-invalid=true]]:-outline-offset-2 has-[[aria-invalid=true]]:outline-err">
-          <input #address id="member-email" type="email" autocomplete="off" placeholder="name@example.com" [value]="email"
+          <input #address id="member-email" type="email" maxlength="150" autocomplete="off" placeholder="name@example.com" [value]="email"
             (input)="email = address.value; emailError = ''" [readonly]="adding" aria-describedby="member-email-note" [attr.aria-invalid]="!!emailError"
             class="h-11 min-w-0 flex-1 rounded-2xl bg-transparent px-3 outline-brand select-text! placeholder:text-mute focus-visible:outline-3">
           <button class="btn btn-sm flex-none bg-card text-ink" [disabled]="adding" [attr.aria-busy]="adding">{{ adding ? 'Adding' : 'Add' }}</button>

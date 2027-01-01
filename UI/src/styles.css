@@ -196,8 +196,9 @@
   /* The list of a select, in our look. Browsers without it show their own list. */
   @supports (appearance: base-select) {
     select, ::picker(select) { appearance: base-select; }
-    /* As high as one line, so that a long text ends before the arrow; Chrome can't end it with "…". The next lines are out of sight. */
-    select { position: relative; display: block; height: 44px; padding-block: 0; padding-right: 34px; border: 0; overflow: hidden; line-height: 44px; white-space: normal; word-break: break-all; }
+    /* As high as one line, so that a long text ends before the arrow; Chrome can't end it with "…". The next lines are out of sight:
+       at the start, because Safari would center all lines. */
+    select { position: relative; display: block; align-content: start; height: 44px; padding-block: 0; padding-right: 34px; border: 0; overflow: hidden; line-height: 44px; white-space: normal; word-break: break-all; }
     select::picker-icon { content: ""; position: absolute; inset: 0 16px 4px auto; width: 8px; height: 8px; margin-block: auto; border: solid; border-width: 0 2px 2px 0; rotate: 45deg; }
     ::picker(select) {
       min-width: max(anchor-size(width), 230px);

@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
+import { AmountLimitDirective } from '../../../shared/amount-limit.directive';
 import { AvatarComponent } from '../../../shared/avatar.component';
 import { DatePickerComponent } from '../../../shared/date-picker.component';
 import { DialogComponent } from '../../../shared/dialog.component';
@@ -19,11 +20,12 @@ import { isSplitTotalAccepted, MAX_AMOUNT, roundToPaise, splitEqually, toPaise }
 
 /** localStorage: the group of the expense saved last in this browser */
 const LAST_GROUP = 'lastGroupId';
+const OVER_LIMIT = `The most you can enter is ${new MoneyPipe().transform(MAX_AMOUNT)}`;
 
 @Component({
   selector: 'app-expense-modal',
   standalone: true,
-  imports: [NgTemplateOutlet, FormsModule, AvatarComponent, DatePickerComponent, DialogComponent, IconComponent, MoneyPipe],
+  imports: [NgTemplateOutlet, FormsModule, AmountLimitDirective, AvatarComponent, DatePickerComponent, DialogComponent, IconComponent, MoneyPipe],
   templateUrl: './expense-modal.component.html',
   styleUrls: ['./expense-modal.component.css']
 })
@@ -383,6 +385,10 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
     return here > dayInIndia(now) ? here : dayInIndia(now);
   }
 
+  isOverLimit(): boolean {
+    return (this.amount ?? 0) > MAX_AMOUNT;
+  }
+
   /** What is missing before it can be saved. */
   problem(): string | null {
     const amount = this.amount ?? 0;
@@ -391,7 +397,7 @@ export class ExpenseModalComponent implements OnInit, OnChanges, OnDestroy {
       : this.loadError ? `Couldn't load ${what}`
       : this.groupId == null ? 'Choose a group'
       : toPaise(amount) <= 0 ? 'Enter an amount'
-      : amount > MAX_AMOUNT ? 'Enter a smaller amount'
+      : this.isOverLimit() ? OVER_LIMIT
       : !this.description.trim() ? 'Say what it was for'
       : this.description.length > 255 ? 'Use a shorter text'
       : this.note.trim().length > 500 ? 'Use a shorter note'

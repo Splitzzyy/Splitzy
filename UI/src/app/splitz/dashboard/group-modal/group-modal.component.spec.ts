@@ -123,6 +123,7 @@ describe('GroupModalComponent', () => {
   for (const [typed, message] of [
     ['', 'Enter a full email address'], ['riya', 'Enter a full email address'], ['riya@example', 'Enter a full email address'],
     ['riya@@example.com', 'Enter a full email address'],
+    [`${'r'.repeat(139)}@example.com`, 'An email address can have at most 150 characters'],
     ['dev@example.com', 'Already on the list'], [' DEV@example.COM ', 'Already on the list'],
     ['ananya@example.com', 'Already on the list'] // the person who creates the group
   ]) {

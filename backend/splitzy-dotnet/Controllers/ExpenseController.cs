@@ -64,7 +64,7 @@ namespace splitzy_dotnet.Controllers
             if (!memberIds.Contains(dto.PaidByUserId))
                 return BadRequest("Payer must be a member");
 
-            if (dto.SplitDetails == null || dto.SplitDetails.Count == 0)
+            if (dto.SplitDetails == null || dto.SplitDetails.Count == 0 || dto.SplitDetails.Any(s => s == null))
                 return BadRequest("Split details required");
 
             if (dto.SplitDetails.Any(s => !memberIds.Contains(s.UserId)))
@@ -345,7 +345,7 @@ namespace splitzy_dotnet.Controllers
             if (dto.Payments == null && expense.Payers.Count > 1)
                 return Conflict("This expense has several payers. Send payments to change it.");
 
-            if (dto.SplitDetails == null || dto.SplitDetails.Count == 0)
+            if (dto.SplitDetails == null || dto.SplitDetails.Count == 0 || dto.SplitDetails.Any(s => s == null))
                 return BadRequest("Split details required");
 
             if (!memberIds.Contains(dto.PaidByUserId) || dto.SplitDetails.Any(s => !memberIds.Contains(s.UserId)))
@@ -762,6 +762,9 @@ namespace splitzy_dotnet.Controllers
 
             if (requested.Any(s => s.Amount < 0))
                 return ([], "Split amounts cannot be negative");
+
+            if (requested.Any(s => s.Amount > Helper.MaxAmount)) // before the sum, which could overflow
+                return ([], "Split amounts cannot be more than 99,999,999.99");
 
             if (requested.Select(s => s.UserId).Distinct().Count() != requested.Count)
                 return ([], "Each member can appear only once in the split");

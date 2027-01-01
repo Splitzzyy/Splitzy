@@ -161,6 +161,21 @@ describe('ToastComponent', () => {
       });
     }
 
+    it('keep a long text away from the edges', () => {
+      show('Venkatanarasimharajuvaripeta paid you ₹99,99,999.00'.repeat(2), true);
+      page().querySelector('.toast-container')!.removeAttribute('popover'); // not open in the copy
+      const copy = renderAtWidth(page(), 320);
+      try {
+        const [toast, text] = ['.toast', '.toast-text'].map(selector => copy.querySelector(selector)!.getBoundingClientRect());
+        const range = copy.createRange();
+        range.selectNodeContents(copy.querySelector('.toast-text')!);
+        expect(text.height).withContext('several lines').toBeGreaterThan(60);
+        expect(range.getBoundingClientRect().top - toast.top).toBeGreaterThanOrEqual(8);
+      } finally {
+        copy.defaultView!.frameElement!.remove();
+      }
+    });
+
     it('leave the buttons at the bottom of an open dialog free', fakeAsync(() => {
       const container = page().querySelector('.toast-container') as HTMLElement;
       const dialog = document.createElement('dialog');
