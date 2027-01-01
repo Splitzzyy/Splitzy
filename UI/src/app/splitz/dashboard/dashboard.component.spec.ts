@@ -617,6 +617,7 @@ describe('DashboardComponent', () => {
             expect(visible.filter(e => e.matches('a[href^="/group/"]')).length).withContext('the sidebar has them on a desktop').toBe(width < 1024 ? data.groupWiseSummary.length : 0);
             for (const target of visible) expect(box(target).height).withContext(text(target)).toBeGreaterThanOrEqual(44);
             expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+            for (const name of doc.querySelectorAll('[aria-labelledby=people-title] li p:first-of-type')) expect(box(name).width).withContext('room for the name').toBeGreaterThan(60);
             for (const e of doc.querySelectorAll('app-dashboard *')) {
               if (getComputedStyle(e).display !== 'inline' && e.clientWidth) expect(e.scrollWidth).withContext(text(e)).toBeLessThanOrEqual(e.clientWidth + 1);
             }

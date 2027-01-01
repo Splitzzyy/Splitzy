@@ -4,7 +4,8 @@
       <h3 class="text-mute">{{ title() }}</h3>
       <button type="button" class="btn btn-text btn-sm" (click)="toggleYear()">{{ yearButton }}</button>
     </div>
-    <p class="text-[clamp(34px,3.2vw,42px)] leading-tight font-bold tracking-[-.045em] tabular-nums wrap-anywhere">{{ shown().amount | money }}</p>
+    <p class="leading-tight font-bold tracking-[-.045em] tabular-nums wrap-anywhere"
+      [class]="shown().amount < 10000000 ? 'text-[clamp(34px,3.2vw,42px)]' : 'text-[clamp(28px,8.8vw,30px)]'">{{ shown().amount | money }}</p>
     <p class="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px] text-mute">
       <span class="rounded-full px-3 py-1 font-semibold" [class]="look().colors">{{ note() }}</span>
       @if (shown().share !== undefined) {<span class="tabular-nums">Your share {{ shown().share | money }}</span>}
