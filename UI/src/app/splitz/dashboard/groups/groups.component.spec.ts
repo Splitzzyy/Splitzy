@@ -180,6 +180,25 @@ describe('GroupsComponent', () => {
         expect(dropdown()).toBeNull();
       });
 
+      it('says that the others are loading, and offers to try again when that fails', async () => {
+        await open(empty({ currency: 'GBP', canChangeCurrency: true }));
+        press('Change currency');
+        await until(() => (refresh(), !!dropdown()), 2000);
+        const offered = () => [...dropdown().options].map(option => option.value);
+        const answer = () => http.expectOne(api(environment.endpoints.DASHBOARD));
+        expect(offered()).toEqual(['GBP']);
+        expect(text('app-change-currency')).toContain('Loading the other currencies');
+        answer().flush('', { status: 500, statusText: 'Error' });
+        refresh();
+        expect(text('app-change-currency')).toContain("The other currencies didn't load.");
+        press('Try again');
+        answer().flush({ userName: 'Me', groupWiseSummary: [], newGroupCurrencies: ['INR', 'USD'], newGroupCurrency: 'INR' });
+        refresh();
+        expect(offered()).toEqual(['GBP', 'INR', 'USD']);
+        expect(dropdown().value).toBe('GBP');
+        expect(text('app-change-currency')).not.toContain('other currencies');
+      });
+
       it('offers the one it has, also when new groups cannot have it', async () => {
         await open(empty({ currency: 'GBP', canChangeCurrency: true }));
         allow();

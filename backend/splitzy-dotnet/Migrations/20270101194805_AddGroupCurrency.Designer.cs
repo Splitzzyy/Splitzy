@@ -296,7 +296,10 @@ namespace splitzy_dotnet.Migrations
 
                     b.HasIndex(new[] { "CreatedByUserId" }, "ix_groups_created_by_user_id");
 
-                    b.ToTable("groups", (string)null);
+                    b.ToTable("groups", null, t =>
+                        {
+                            t.HasCheckConstraint("groups_currency_code", "currency ~ '^[A-Z]{3}$'");
+                        });
                 });
 
             modelBuilder.Entity("splitzy_dotnet.Models.GroupBalance", b =>

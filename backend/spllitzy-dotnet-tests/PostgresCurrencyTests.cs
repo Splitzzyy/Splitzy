@@ -51,6 +51,18 @@ namespace spllitzy_dotnet_tests
             }
         }
 
+        [TestCase("")]
+        [TestCase("US")]
+        [TestCase("usd")]
+        public async Task Database_RefusesWhatIsNoCurrencyCode(string currency)
+        {
+            var (group, _, _) = await SeedGroupAsync();
+            await using var db = NewContext();
+
+            Assert.That(async () => await db.Groups.Where(g => g.GroupId == group).ExecuteUpdateAsync(s => s.SetProperty(g => g.Currency, currency)),
+                Throws.TypeOf<PostgresException>().With.Property("ConstraintName").EqualTo("groups_currency_code"));
+        }
+
         [Test]
         public async Task AddingAnExpense_ThatWaitsWhileTheCurrencyChanges_IsRefused()
         {

@@ -21,6 +21,11 @@ import { IdempotencyKeys } from '../../utils/idempotency.util';
           <option [value]="code" [selected]="code === picked">{{ currencyName(code) }}</option>
           }
         </select>
+        @if (!store.data()) {
+        <p role="status" class="flex min-h-11 flex-wrap items-center gap-x-3 text-sm text-mute">
+          @if (store.failed()) { The other currencies didn't load. <button type="button" (click)="store.load()" class="btn btn-text btn-sm">Try again</button> }
+          @else { Loading the other currencies }</p>
+        }
         <p id="change-currency-note" class="text-sm text-mute">It can't be changed after the first expense or payment.</p>
         @if (error) { <p role="alert" class="font-medium text-err wrap-anywhere">{{ error }}</p> }
       </form>
@@ -45,10 +50,13 @@ export class ChangeCurrencyComponent implements OnInit, OnDestroy {
   private destroyed = false;
   private readonly idempotencyKeys = new IdempotencyKeys();
   private readonly splitzService = inject(SplitzService);
-  private readonly store = inject(DashboardStore);
+  readonly store = inject(DashboardStore);
   private readonly changeDetector = inject(ChangeDetectorRef);
 
-  ngOnInit(): void { this.picked = this.currency; }
+  ngOnInit(): void {
+    this.picked = this.currency;
+    if (!this.store.data()) this.store.load(); // also when the one of the frame failed
+  }
 
   ngOnDestroy(): void { this.destroyed = true; }
 
