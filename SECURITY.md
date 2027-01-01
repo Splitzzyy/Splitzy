@@ -8,4 +8,4 @@ Write to [info.splitzy@gmail.com](mailto:info.splitzy@gmail.com) with:
 
 Use only accounts of your own. Please don't open other people's data, change or delete it, or slow down the site.
 
-The version at [splitzy.aarshiv.in](https://splitzy.aarshiv.in) gets fixes. Older versions don't.
+The version at [splitzy.bytego.app](https://splitzy.bytego.app) gets fixes. Older versions don't.

@@ -54,7 +54,7 @@ Not there yet: currency conversion (rupees only), splitting a receipt item by it
 
 ## Getting Started
 
-Use it at [splitzy.aarshiv.in](https://splitzy.aarshiv.in). To run it on your computer, follow [Contributing](CONTRIBUTING.md#run-it-on-your-computer): a database and a queue in Docker, the API and the web app.
+Use it at [splitzy.bytego.app](https://splitzy.bytego.app). To run it on your computer, follow [Contributing](CONTRIBUTING.md#run-it-on-your-computer): a database and a queue in Docker, the API and the web app.
 
 ## Architecture
 
@@ -113,7 +113,7 @@ feature/fix branch ──PR──▶ beta ──PR (promotion)──▶ main ─
 - Rate limits on every API endpoint, strict ones on login and password reset
 - Every change to an expense is recorded: who, when, and the old and new values (of a note only that it changed)
 
-Details: [Accounts and sessions](Arch/accounts-and-sessions.md). What is stored about people: the [privacy page](https://splitzy.aarshiv.in/privacy).
+Details: [Accounts and sessions](Arch/accounts-and-sessions.md). What is stored about people: the [privacy page](https://splitzy.bytego.app/privacy).
 
 ## Deployment
 
