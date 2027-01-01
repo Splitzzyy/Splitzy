@@ -136,7 +136,7 @@ A card of at most `maxWidth` from 1024px, full screen below. It is open as long 
 - **A date:** `<app-date-picker [max]="latestDate" [(value)]="date" />`, with days like "2026-12-12" from 2000 on. Example: `expense-modal`.
 - **Closing:** Escape, Back on Android, a click next to the card, the close button and `close()` send `(closed)` once. After saving, just set your flag to false; that doesn't send `(closed)`.
 - **`busy`:** while true none of these closes it. The button that was disabled gets the focus back when `busy` ends.
-- **`steady`:** while true, content that loads scrolls instead of making the card taller, so the buttons don't move away from under a click. Example: `expense-details`, while it asks about deleting.
+- **`steady`:** while true, content that loads scrolls instead of making the card taller, so the buttons don't move away from under a click. Example: `expense-details`, while it asks about deleting or shows the history.
 - **Focus** starts on the element with `autofocus`, otherwise on the close button, and returns to what opened the dialog.
 - **Errors** belong into the dialog, with `role="alert"`. A toast is shown above it, below the title, but it can't be clicked and isn't read out while the dialog is open.
 - **A question:** `small` makes it a box in the middle at every width, without a close button: put `autofocus` on the safe button. It can be shown over another `app-dialog`; Escape closes only the box. While the box is busy, make the dialog behind it busy too, otherwise Escape closes that one. Example: `members-dialog`.
@@ -171,6 +171,8 @@ providers: [ExpenseDetailsStore],  // of the page: keeps what was opened until s
 It loads, edits and deletes by itself. Reload your own data on `changed$` as usual, there is no output for an edit. `group` is only needed with an older API; with its `members` Edit opens without a request. On the page of the group itself add `[onGroupPage]="true"`, so that the group's name closes the details instead of leading there.
 
 A row with `row.payment` opens a payment instead: `<app-payment-details [row]="row" [group]="row" (close)="..." (undone)="..." />`, with the same `[panel]` and `[onGroupPage]`. It shows what the row has and loads nothing. `target(row)` says what a row opens, "expense=23" or "payment=5".
+
+From 1024px an expense has tabs: Receipt, History, and People when more than 5 share it. Below that the history follows the receipt.
 
 Both look like a receipt to tear off, `app-receipt`: `<app-receipt title="Dinner" day="Thu 31 Dec 2026" [amount]="400" [category]="1">`. The category gives it its icon and colors, "payment" those of a payment. Plain `<dl>`, `<section>` and `<ul>` in it get the look of its lines; they need no classes.
 

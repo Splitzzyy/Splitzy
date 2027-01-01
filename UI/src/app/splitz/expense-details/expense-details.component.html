@@ -1,18 +1,18 @@
 @if (panel) {
 <section aria-labelledby="expense-title" (keydown.escape)="close.emit()"
   class="sticky top-8 -mt-[57px] flex max-h-[calc(100dvh-64px)] min-w-0 flex-col text-[15px] text-ink"> <!-- next to the title of the page -->
-  <header class="flex flex-none items-center justify-between gap-2">
+  <header class="relative z-20 flex flex-none items-center justify-between gap-2">
     <h2 #title id="expense-title" tabindex="-1" class="text-xl font-bold tracking-[-.03em] outline-none">Expense</h2>
     <button type="button" aria-label="Close" (click)="close.emit()" class="btn btn-sm w-11 flex-none bg-track px-0 text-ink">
       <app-icon name="x" [size]="19" [stroke]="2.2" /></button>
   </header>
-  <div class="-mx-6 min-h-0 overflow-y-auto px-6 pt-1 pb-4"><ng-container [ngTemplateOutlet]="body" /></div>
+  <div class="-mx-6 min-h-0 overflow-y-auto px-6 pt-4 pb-4"><ng-container [ngTemplateOutlet]="body" /></div>
   @if (expense()) {
   <footer class="flex-none"><ng-container [ngTemplateOutlet]="actions" /></footer>
   }
 </section>
 } @else {
-<app-dialog title="Expense" [busy]="deleting" [steady]="asking()" (closed)="close.emit()">
+<app-dialog title="Expense" [busy]="deleting" [steady]="asking() || shownTab() === 'History'" (closed)="close.emit()">
   <ng-container [ngTemplateOutlet]="body" />
   @if (expense()) {
   <div footer><ng-container [ngTemplateOutlet]="actions" /></div>
@@ -22,7 +22,17 @@
 
 <ng-template #body>
   @if (expense(); as expense) {
-  <div class="mx-auto flex max-w-[420px] flex-col gap-[18px]">
+  <div #content class="mx-auto flex max-w-[420px] flex-col gap-[18px] lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)] lg:gap-y-1.5">
+    <!-- From 1024px one of these at a time, below that one after the other -->
+    <div role="group" aria-label="Details" class="sticky -top-4 z-10 -mx-6 -mt-4 hidden bg-bg px-6 pt-4 pb-1 lg:block">
+      <div class="grid auto-cols-fr grid-flow-col rounded-full bg-track p-[3px]">
+        @for (tab of tabs(); track tab) {
+        <button type="button" [attr.data-tab]="tab" [attr.aria-pressed]="shownTab() === tab" (click)="show(tab, content)"
+          class="h-11 cursor-pointer rounded-full font-semibold outline-offset-3 outline-brand focus-visible:outline-3 aria-pressed:bg-segment">{{ tab }}</button>
+        }
+      </div>
+    </div>
+    <div class="flex flex-col gap-[18px]" [class]="pane(shownTab() === 'Receipt')">
     @if (expense.deletedBy; as person) {
     <p class="rounded-[20px] bg-err-bg px-[18px] py-3.5 text-[17px] font-semibold text-err wrap-anywhere">Deleted by {{ person.userId === me ? 'you' : nameOf(person) }}{{ deletedDay() && ', ' + deletedDay() }}</p>
     }
@@ -40,10 +50,22 @@
         @if (category()) { <div><dt>Category</dt><dd>{{ category() }}</dd></div> }
         @if (expense.addedBy; as person) { <div><dt>Added by</dt><dd>{{ nameOf(person) }}</dd></div> }
       </dl>
-      @for (list of [{ title: 'Paid by', people: payers() }, { title: splitTitle(), people: expense.splits }]; track $index) {
+      @for (list of [{ title: 'Paid by', people: payers(), short: false }, { title: splitTitle(), people: expense.splits, short: crowded() }]; track $index) {
       <section>
         <h3>{{ list.title }}</h3>
-        <ul>
+        @if (list.short) {
+        <button type="button" (click)="show('People', content)"
+          class="-mx-2 hidden min-h-11 w-[calc(100%+16px)] cursor-pointer items-center rounded-xl px-2 outline-brand hover:bg-track focus-visible:outline-3 lg:flex">
+          @for (person of list.people.slice(0, 4); track person.userId) {
+          <app-avatar [name]="person.userName" [userId]="person.userId" [size]="28" class="-mr-2 text-xs ring-2 ring-card" />
+          }
+          <span aria-hidden="true" class="grid h-7 min-w-7 place-items-center rounded-full bg-track px-1.5 text-xs font-bold ring-2 ring-card">+{{ list.people.length - 4 }}</span>
+          <span class="sr-only">Show all {{ list.people.length }} people</span>
+          <span class="ml-auto pl-3 font-semibold tabular-nums">{{ each() }}</span>
+          <app-icon name="chevron-right" [size]="16" class="ml-1 text-mute" />
+        </button>
+        }
+        <ul [class.lg:hidden]="list.short">
           @for (person of list.people; track person.userId) {
           <li><app-avatar [name]="person.userName" [userId]="person.userId" [size]="28" class="text-xs" /><span class="flex-1">{{ nameOf(person) }}</span><span>{{ person.amount | money }}</span></li>
           }
@@ -60,7 +82,22 @@
       <p class="mt-3 flex justify-between gap-4 rounded-xl px-4 py-3 text-base font-bold tabular-nums" [class]="mine().lent ? 'bg-get-bg text-get' : 'bg-tint text-on-tint'"><span>{{ mine().text }}</span><span>{{ mine().amount | money }}</span></p>
       }
     </app-receipt>
-    <app-expense-history [expense]="expense" [me]="me" />
+    </div>
+    @if (crowded()) {
+    <section class="hidden lg:block" [class]="pane(shownTab() === 'People')">
+      <h3 class="py-2 text-lg font-bold tracking-[-.03em]">{{ splitTitle() }}</h3>
+      <ul class="rounded-card border border-line bg-card px-[18px] py-2">
+        @for (person of expense.splits; track person.userId) {
+        <li class="flex items-center gap-3 py-[5px]">
+          <app-avatar [name]="person.userName" [userId]="person.userId" [size]="28" class="text-xs" />
+          <span class="min-w-0 flex-1 wrap-anywhere">{{ nameOf(person) }}</span>
+          <span class="font-semibold tabular-nums">{{ person.amount | money }}</span>
+        </li>
+        }
+      </ul>
+    </section>
+    }
+    <app-expense-history [expense]="expense" [me]="me" [class]="shownTab() === 'History' ? 'lg:[grid-area:2/1] lg:[&>h3]:hidden' : 'lg:hidden'" />
   </div>
   } @else if (failure() === 'gone') {
   <p role="alert">This expense was deleted, or you're not in its group.</p>

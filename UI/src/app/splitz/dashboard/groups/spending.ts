@@ -12,19 +12,23 @@ export interface Spent {
 }
 
 export interface Spending {
+  /** This year, or the last one with an expense if this one has none yet */
   year: number;
-  /** 0 to 11, like the index in `months` and `highest` */
-  thisMonth: number;
+  /** This month, or the last one before it with spending; 0 to 11, like the index in `months` and `highest` */
+  latest: number;
   months: Spent[];
   wholeYear: Spent;
   /** The month with the largest amount, null if nothing was spent */
   highest: number | null;
 }
 
-/** What the group spent in each month of this year, in Indian time. Payments between members are not spending. */
+/** What the group spent in each month of a year, in Indian time. Payments between members are not spending. */
 export function spendingOf(expenses: GroupExpense[], now = Date.now()): Spending {
   const today = inIndia(now);
-  const year = today.getUTCFullYear();
+  const thisYear = today.getUTCFullYear();
+  const years = expenses.map(expense => +expenseDay(expense).slice(0, 4)).filter(year => year <= thisYear);
+  const year = years.reduce((last, year) => Math.max(last, year), 0) || thisYear;
+  const thisMonth = year === thisYear ? today.getUTCMonth() : 11;
   const byMonth = Array.from({ length: 12 }, (): GroupExpense[] => []);
   for (const expense of expenses) {
     const [expenseYear, month] = expenseDay(expense).split('-').map(Number);
@@ -32,9 +36,10 @@ export function spendingOf(expenses: GroupExpense[], now = Date.now()): Spending
   }
   const sharesKnown = expenses.every(expense => expense.yourShare != null);
   const months = byMonth.map(list => spent(list, sharesKnown));
+  const latest = months.map((month, index) => index <= thisMonth && month.amount > 0).lastIndexOf(true);
   const most = Math.max(...months.map(month => month.amount));
   return {
-    year, thisMonth: today.getUTCMonth(), months, wholeYear: spent(byMonth.flat(), sharesKnown),
+    year, latest: latest < 0 ? thisMonth : latest, months, wholeYear: spent(byMonth.flat(), sharesKnown),
     highest: most ? months.findIndex(month => month.amount === most) : null
   };
 }

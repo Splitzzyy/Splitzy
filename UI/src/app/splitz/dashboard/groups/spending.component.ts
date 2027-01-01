@@ -1,17 +1,18 @@
-import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, linkedSignal } from '@angular/core';
 import { groupLook } from '../../../shared/group-look';
 import { MoneyPipe } from '../../../shared/money.pipe';
 import { lookOf, strongColor, TileComponent } from '../../../shared/tile.component';
-import { dayLabel } from '../../utils/day-label.util';
+import { dayInIndia, dayLabel } from '../../utils/day-label.util';
 import { GroupOverview } from './group-overview';
 import { shortMoney, spendingOf, sumOf } from './spending';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const BAR = 126;
 const LABEL = 20;
+const thisYear = () => +dayInIndia(Date.now()).slice(0, 4);
 const money = (amount: number) => new MoneyPipe().transform(amount);
 
-/** What a group spent: this year by month, and the categories of the chosen month or of the year. */
+/** What a group spent: a year by month, and the categories of the chosen month or of the year. */
 @Component({
   selector: 'app-group-spending',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -25,11 +26,12 @@ export class SpendingComponent {
   readonly look = computed(() => groupLook(this.overview().name));
   readonly color = computed(() => strongColor(this.look()));
   readonly spending = computed(() => spendingOf(this.overview().expenses));
-  /** Undefined until the person chooses: this month. Null: the whole year */
-  private readonly chosen = signal<number | null | undefined>(undefined);
-  readonly month = computed(() => this.chosen() === undefined ? this.spending().thisMonth : this.chosen()!);
+  private readonly year = computed(() => this.spending().year);
+  /** Undefined until the person chooses, and again in another year: the latest month with spending. Null: the whole year */
+  private readonly chosen = linkedSignal<number, number | null | undefined>({ source: this.year, computation: () => undefined });
+  readonly month = computed(() => this.chosen() === undefined ? this.spending().latest : this.chosen()!);
   readonly shown = computed(() => this.month() === null ? this.spending().wholeYear : this.spending().months[this.month()!]);
-  readonly title = computed(() => this.month() === null ? `All of ${this.spending().year}` : MONTHS[this.month()!]);
+  readonly title = computed(() => this.month() === null ? `All of ${this.spending().year}` : this.nameOf(this.month()!));
   readonly note = computed(() => {
     const { months, highest } = this.spending();
     const month = this.month();
@@ -61,6 +63,10 @@ export class SpendingComponent {
   readonly allTime = computed(() => sumOf(this.overview().expenses.map(expense => expense.amount)));
   readonly created = computed(() => dayLabel(this.overview().createdAt));
 
+  private nameOf(month: number): string {
+    return this.year() === thisYear() ? MONTHS[month] : `${MONTHS[month]} ${this.year()}`;
+  }
+
   choose(month: number): void {
     this.chosen.set(month === this.month() ? null : month);
   }
@@ -70,6 +76,6 @@ export class SpendingComponent {
   }
 
   get yearButton(): string {
-    return this.month() === null ? `Show ${MONTHS[this.spending().thisMonth]}` : `Show all of ${this.spending().year}`;
+    return this.month() === null ? `Show ${this.nameOf(this.spending().latest)}` : `Show all of ${this.spending().year}`;
   }
 }

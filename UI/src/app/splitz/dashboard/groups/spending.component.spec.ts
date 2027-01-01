@@ -98,12 +98,31 @@ describe('SpendingComponent', () => {
     expect(pressed()).toEqual(['₹12.4k Oct, ₹12,401.00']);
   });
 
-  it('nothing spent this year, and older API without category and share', () => {
+  it('in a new year shows the last month with spending, with its year', () => {
+    jasmine.clock().mockDate(new Date('2027-01-01T12:00:00+05:30'));
+    render(YEAR);
+    expect([text('h3'), text('div > p')]).toEqual(['December 2026', '₹6,541.50']);
+    expect(pressed()).toEqual(['₹6.5k Dec, ₹6,541.50']);
+    expect(yearButton().textContent).toBe('Show all of 2026');
+    click(yearButton());
+    expect([text('h3'), yearButton().textContent]).toEqual(['All of 2026', 'Show December 2026']);
+    for (const choose of [() => {}, () => click(bars()[9])]) {
+      render(YEAR);
+      choose();
+      render([...YEAR, expense('2027-01-01', 50, 1, 25)]);
+      expect([text('h3'), text('div > p')]).withContext('the first expense of the new year').toEqual(['January', '₹50.00']);
+    }
+  });
+
+  it('nothing spent, and older API without category and share', () => {
     render([expense('2025-06-01', 1000)]);
-    expect(text('div > p + p')).toBe('Nothing spent');
+    expect(page.querySelector('ul')).toBeNull();
+    expect(page.textContent).not.toMatch(/undefined|NaN|Your share/);
+    render([]);
+    expect(text('div > p + p')).toMatch(/^Nothing spent/);
     expect(page.querySelector('ul')).toBeNull();
     expect(written()).toEqual([]);
-    expect(page.textContent).not.toMatch(/undefined|NaN|Your share/);
+    expect(page.textContent).not.toMatch(/undefined|NaN/);
   });
 
   it('shows the total of all years and when the group was created', () => {
