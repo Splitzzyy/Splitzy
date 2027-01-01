@@ -39,6 +39,9 @@ namespace splitzy_dotnet.Extensions
         public string Host { get; set; } = "smtp.gmail.com";
         public int Port { get; set; } = 587;
         public string Name { get; set; } = "Splitzy";
+        /// <summary>SMTP login, for a server where it isn't the sender address (Resend: "resend").</summary>
+        public string? UserName { get; set; }
+        public string Login => string.IsNullOrWhiteSpace(UserName) ? Address : UserName;
     }
 
     public class MessagingSettings
