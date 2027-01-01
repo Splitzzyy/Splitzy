@@ -153,6 +153,14 @@ describe('JoinGroupComponent', () => {
     expect(pendingInviteToken()).toBeNull();
   });
 
+  it('offers the Android app after a temporary preview failure', () => {
+    spyOnProperty(navigator, 'userAgent').and.returnValue('Mozilla/5.0 (Linux; Android 15)');
+    open();
+    http.expectOne(`${API}/preview`).error(new ProgressEvent('error'));
+    expect(text()).toContain('Open in app');
+    expect(text()).toContain('Try again');
+  });
+
   it('links to the app and its download on Android only', () => {
     const download = () => fixture.nativeElement.querySelector('a[href="https://github.com/Splitzzyy/Splitzy/releases/latest"]')?.textContent;
     open(TOKEN, false);
@@ -163,6 +171,8 @@ describe('JoinGroupComponent', () => {
     open(TOKEN, false);
     text();
     expect(fixture.nativeElement.querySelector(`a[href="splitzy-native://join/${TOKEN}"]`)?.textContent).toContain('Open in app');
+    const actions = fixture.nativeElement.querySelectorAll('a.btn');
+    expect(actions[0].textContent).toContain('Open in app');
     expect(download()).toContain('Download the app');
   });
 
