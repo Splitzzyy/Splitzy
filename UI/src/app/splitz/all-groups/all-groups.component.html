@@ -16,7 +16,7 @@
   @if (searching()) {
   <div class="relative text-mute">
     <app-icon name="search" class="pointer-events-none absolute top-[15px] left-4" />
-    <input #search type="search" aria-label="Name of the group" placeholder="Name of the group" autocomplete="off"
+    <input #search type="search" maxlength="100" aria-label="Name of the group" placeholder="Name of the group" autocomplete="off"
       [value]="query()" (input)="query.set(search.value)"
       class="h-[50px] w-full rounded-full bg-track pr-4 pl-[46px] text-ink outline-offset-3 outline-brand placeholder:text-mute focus-visible:outline-3">
   </div>

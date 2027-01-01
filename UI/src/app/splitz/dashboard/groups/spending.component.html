@@ -29,9 +29,11 @@
     <li class="flex items-center gap-3">
       <app-tile [category]="item.category" />
       <div class="min-w-0 flex-1">
-        <div class="flex items-center justify-between gap-2">
-          <span class="min-w-0 flex-1 truncate font-semibold">{{ item.name }}</span><span class="font-semibold tabular-nums">{{ item.amount | money }}</span>
-          <span class="-ml-1 w-10 flex-none text-right text-[13px] text-mute tabular-nums">{{ item.percent }}</span>
+        <!-- A large amount on a small phone goes below the name -->
+        <div class="flex flex-wrap items-center gap-x-2">
+          <span class="max-w-full flex-none truncate font-semibold">{{ item.name }}</span>
+          <span class="ml-auto flex flex-none items-center gap-1"><span class="font-semibold tabular-nums">{{ item.amount | money }}</span>
+            <span class="w-10 flex-none text-right text-[13px] text-mute tabular-nums">{{ item.percent }}</span></span>
         </div>
         <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-track" [class]="item.color"><div class="h-full rounded-full bg-current" [style.width.%]="item.width"></div></div>
       </div>

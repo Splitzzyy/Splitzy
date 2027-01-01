@@ -2,6 +2,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
+import { AmountLimitDirective } from '../../../shared/amount-limit.directive';
 import { AvatarComponent } from '../../../shared/avatar.component';
 import { DatePickerComponent } from '../../../shared/date-picker.component';
 import { DialogComponent } from '../../../shared/dialog.component';
@@ -24,7 +25,7 @@ const OVER_LIMIT = `The most you can enter is ${new MoneyPipe().transform(MAX_AM
 @Component({
   selector: 'app-expense-modal',
   standalone: true,
-  imports: [NgTemplateOutlet, FormsModule, AvatarComponent, DatePickerComponent, DialogComponent, IconComponent, MoneyPipe],
+  imports: [NgTemplateOutlet, FormsModule, AmountLimitDirective, AvatarComponent, DatePickerComponent, DialogComponent, IconComponent, MoneyPipe],
   templateUrl: './expense-modal.component.html',
   styleUrls: ['./expense-modal.component.css']
 })

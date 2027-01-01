@@ -16,7 +16,7 @@ describe('FormFieldComponent', () => {
     fixture.detectChanges();
   });
 
-  for (const [value, problem] of [['', 'Enter your email.'], ['ann', 'Enter a full email address, like name@example.com.']]) {
+  for (const [value, problem] of [['', 'Enter your email.'], ['ann', 'Enter a full email address, like name@example.com.'], ['a'.repeat(139) + '@example.com', 'Use at most 150 characters.']]) {
     it(`says what is wrong with "${value}" once the press that left the field has ended`, () => {
       input().value = value;
       fire('input', input());

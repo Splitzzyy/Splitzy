@@ -746,6 +746,8 @@ describe('GroupsComponent', () => {
         for (const line of copy.querySelectorAll('.\\@container p')) expect(line.scrollWidth).withContext('balance').toBeLessThanOrEqual(line.clientWidth);
         copy.querySelector('[aria-labelledby=spending-title]')!.classList.remove('max-lg:hidden'); // another tab on a phone
         expect(box('[aria-labelledby=spending-title] .font-bold.tabular-nums').height).withContext('what was spent, on one line').toBeLessThan(60);
+        const category = copy.querySelector('app-group-spending li .truncate')!;
+        expect(category.scrollWidth).withContext('the name of a category').toBeLessThanOrEqual(category.clientWidth);
       } finally {
         copy.defaultView!.frameElement!.remove();
       }

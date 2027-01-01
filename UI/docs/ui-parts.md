@@ -33,6 +33,8 @@ Corners: `rounded-card` (26px), `rounded-field` (14px), `rounded-dialog` (32px),
 
 An input that says what is wrong once it is left (`touched`) gets `appLeftAfterPress`: the error then waits until the mouse button is up, so the page doesn't move under the press. `app-form-field` has it.
 
+Every field has the limit of the API: `maxlength`, or a validator with a message where cutting off would go unnoticed (passwords). Browsers ignore `maxlength` on `type="number"`: import `AmountLimitDirective` there.
+
 The font is Inter in the weights 400 to 800 (`font-normal` to `font-extrabold`), with ₹ − → • … and accented Latin letters.
 
 ## Buttons

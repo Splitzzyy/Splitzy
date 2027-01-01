@@ -491,6 +491,20 @@ describe('ExpenseModalComponent form', () => {
     });
   }
 
+  it('takes no more digits than the largest amount has, in every amount', async () => {
+    await open();
+    await typeAmount('99999999.99');
+    await click('Several people');
+    await click('By amount');
+    for (const input of [page().querySelector<HTMLInputElement>('#expense-amount')!, field('You paid'), field('You share')]) {
+      for (const [typed, kept] of [['99999999.99', '99999999.99'], ['99999999.999', '99999999.99'], ['5' + '0'.repeat(30), '50000000000'], ['1234567890.5', '1234567890']]) {
+        await type(input, typed);
+        expect(input.value).toBe(kept);
+      }
+    }
+    expect(fixture.componentInstance.amount).withContext('what would be saved').toBe(1234567890);
+  });
+
   it('shows no shares of an amount over the limit, nor what is left to assign', async () => {
     await open();
     await typeAmount('100000000');

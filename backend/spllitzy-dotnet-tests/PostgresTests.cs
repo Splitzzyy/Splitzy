@@ -1023,6 +1023,33 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
+        public async Task TextWithAZeroCharacter_IsRefused_NotAnError()
+        {
+            await using var factory = Api();
+            using var client = Client(factory);
+            var (group, ann, _) = await SeedGroupAsync();
+            const string text = "a\0b"; // PostgreSQL can't store it
+            var email = text + "@example.com";
+
+            Assert.That((await client.PostAsJsonAsync("/api/Auth/login", new { email, password = "x" })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That((await client.PostAsJsonAsync("/api/Auth/signup", new { name = text, email = $"{Guid.NewGuid():N}@x.in", password = "longenough" })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That((await client.PostAsync("/api/Auth/resend-verification?email=a%00b@example.com", null)).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That((await client.GetAsync("/api/Auth/verify-email?token=a%00b")).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", AccessToken(ann, DateTime.UtcNow));
+            Assert.That((await client.PutAsJsonAsync("/api/User/me", new { name = text })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That((await client.PutAsJsonAsync($"/api/Group/{group}/name", new { groupName = text })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That((await client.PostAsJsonAsync("/api/Group/CreateGroup", new { groupName = "Goa", userEmails = new[] { email } })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            Assert.That((await client.PostAsJsonAsync("/api/Expense/AddExpense", new
+            {
+                groupId = group, amount = 10, name = text, paidByUserId = ann, category = 1, splitDetails = new[] { new { userId = ann, amount = 10 } }
+            })).StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+
+            var renamed = await client.PutAsJsonAsync("/api/User/me", new { name = "Ann \"é\" ₹ 😀" });
+            Assert.That(renamed.StatusCode, Is.EqualTo(HttpStatusCode.OK), "other text is as before");
+        }
+
+        [Test]
         public async Task Api_StartsAndAnswers_ThroughTheRealPipeline()
         {
             await using var factory = Api();

@@ -54,9 +54,9 @@ export class FormFieldComponent {
   private get problem(): string {
     const { server, email, minlength, maxlength } = this.control.errors ?? {};
     if (server) return server;
+    if (maxlength) return `Use at most ${maxlength.requiredLength} characters.`;
     if (email) return 'Enter a full email address, like name@example.com.';
     if (minlength) return `${minlength.requiredLength - minlength.actualLength} more to go. Use at least ${minlength.requiredLength} characters.`;
-    if (maxlength) return `Use at most ${maxlength.requiredLength} characters.`;
     return `Enter your ${this.label.toLowerCase()}.`;
   }
 }

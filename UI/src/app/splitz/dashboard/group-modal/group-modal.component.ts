@@ -11,6 +11,7 @@ import { apiErrorMessage } from '../../utils/api-error.util';
 import { IdempotencyKeys } from '../../utils/idempotency.util';
 
 const MAX_EMAILS = 50; // of the API, for one request
+const MAX_LENGTH = 150; // of an address, also of the API
 const MAX_SUGGESTIONS = 6;
 const MIN_TYPED = 3;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -61,10 +62,11 @@ export class GroupModalComponent implements OnDestroy {
     const nothingNew = typed.length > 0 && typed.every(email => this.isListed(email));
     for (const email of typed) {
       if (this.isListed(email)) continue;
-      (!EMAIL.test(email) ? wrong : this.userEmails.length < MAX_EMAILS ? this.userEmails : tooMany).push(email);
+      (!EMAIL.test(email) || email.length > MAX_LENGTH ? wrong : this.userEmails.length < MAX_EMAILS ? this.userEmails : tooMany).push(email);
     }
     this.email = (nothingNew ? typed : [...wrong, ...tooMany]).join(', ');
     this.emailError = nothingNew ? 'Already on the list'
+      : wrong.some(email => email.length > MAX_LENGTH) ? `An email address can have at most ${MAX_LENGTH} characters`
       : wrong.length || !typed.length ? 'Enter a full email address'
         : tooMany.length ? `You can add at most ${MAX_EMAILS} addresses. Invite the others with the group's link.` : '';
   }
