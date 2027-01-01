@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.splitzy.app",
+      "sha256_cert_fingerprints": [
+        "52:CF:A2:4A:C4:23:83:B5:D4:0A:52:E5:E9:27:AC:61:A0:F9:53:0E:DB:30:6F:E4:E8:01:AF:43:21:AD:77:3D"
+      ]
+    }
+  }
+]
