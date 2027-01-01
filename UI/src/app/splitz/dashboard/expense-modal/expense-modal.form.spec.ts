@@ -115,7 +115,7 @@ describe('ExpenseModalComponent form', () => {
     await typeAmount('0.001');
     expect([footer(), saveButton().disabled]).toEqual(['', true]);
     await typeAmount('100000000');
-    expect(footer()).toBe('Enter a smaller amount');
+    expect(footer()).toBe('The most you can enter is ₹9,99,99,999.99');
     await typeAmount('1680');
     expect([footer(), saveButton().disabled]).toEqual(['', true]);
     await typeName('  ');
@@ -465,5 +465,57 @@ describe('ExpenseModalComponent form', () => {
       expect(split.left > paid.right).withContext(`${width}px`).toBe(width >= 1024);
       copy.defaultView!.frameElement!.remove();
     }
+  });
+
+  for (const [amount, payer, share] of [['99999999.99', '', ''], ['1' + '0'.repeat(30), '', ''], ['500', '1' + '0'.repeat(30), '1' + '0'.repeat(30)]]) {
+    it(`keeps names readable on a phone with the amount ${amount}${share && ' and a far larger share'}`, async () => {
+      await open({ members: [{ memberId: ANN, memberName: 'Ann Rao' }, { memberId: BOB, memberName: 'myratripsy', isRegistered: false }] });
+      await typeAmount(amount);
+      if (share) {
+        await click('Several people');
+        await type(field('You paid'), payer);
+        await click('By amount');
+        await type(field('You share'), share);
+      }
+      for (const width of [320, 390]) {
+        const copy = renderAtWidth(page().querySelector('dialog')!, width);
+        const dialog = copy.querySelector('dialog')!;
+        dialog.close();
+        dialog.showModal();
+        expect([...dialog.querySelectorAll('*')].filter(e => e.scrollWidth > e.clientWidth + 1 && e.clientWidth && !e.matches('input, .sr-only')).map(e => e.outerHTML.slice(0, 90)))
+          .withContext(`cut off at ${width}px`).toEqual([]);
+        const rows = [...copy.querySelectorAll<HTMLElement>('[aria-labelledby=expense-split] label')].map(label => label.offsetHeight);
+        expect(Math.max(...rows)).withContext(`the highest row at ${width}px`).toBeLessThan(100);
+        copy.defaultView!.frameElement!.remove();
+      }
+    });
+  }
+
+  it('takes no more digits than the largest amount has, in every amount', async () => {
+    await open();
+    await typeAmount('99999999.99');
+    await click('Several people');
+    await click('By amount');
+    for (const input of [page().querySelector<HTMLInputElement>('#expense-amount')!, field('You paid'), field('You share')]) {
+      for (const [typed, kept] of [['99999999.99', '99999999.99'], ['99999999.999', '99999999.99'], ['5' + '0'.repeat(30), '50000000000'], ['1234567890.5', '1234567890']]) {
+        await type(input, typed);
+        expect(input.value).toBe(kept);
+      }
+    }
+    expect(fixture.componentInstance.amount).withContext('what would be saved').toBe(1234567890);
+  });
+
+  it('shows no shares of an amount over the limit, nor what is left to assign', async () => {
+    await open();
+    await typeAmount('100000000');
+    expect(page().querySelector('[aria-labelledby=expense-split]')!.textContent).not.toContain('₹');
+    await typeAmount('99999999.99');
+    expect(shares()).toEqual(['₹3,33,33,333.33', '₹3,33,33,333.33', '₹3,33,33,333.33']);
+
+    await click('Several people');
+    await click('By amount');
+    expect(notes()).toEqual(['Payments match the total', 'Shares match the total']);
+    await typeAmount('100000000');
+    expect(notes()).toEqual([]);
   });
 });

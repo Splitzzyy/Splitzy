@@ -153,7 +153,7 @@ namespace splitzy_dotnet.Application
             if (!_env.IsDevelopment())
                 ValidateSigningKeys(_config["Jwt:Key"], _config["OtpJwt:Key"], _config["InviteLinks:Key"]);
 
-            services.AddControllers();
+            services.AddControllers().AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new StorableTextConverter()));
             services.AddMemoryCache();
 
             // ============================

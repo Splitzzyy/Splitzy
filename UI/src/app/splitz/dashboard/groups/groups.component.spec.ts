@@ -725,7 +725,7 @@ describe('GroupsComponent', () => {
       const long = 'Venkatanarasimharajuvaripeta'.repeat(2);
       await open(group({
         name: long, debts: [{ ...debt(7, 8, 999999999.99), toName: long }], userSummaries: [{ userId: 7, name: 'Me', balance: -999999999.99 }],
-        expenses: [expense(1, { name: long, paidBy: long, amount: 999999999.99, yourShare: 999999999.99 })]
+        expenses: Array.from({ length: 12 }, (_, i) => expense(i + 1, { name: long, paidBy: long, amount: 999999999.99, yourShare: 999999999.99 }))
       }));
       const copy = renderAtWidth(page(), width);
       try {
@@ -744,6 +744,10 @@ describe('GroupsComponent', () => {
           else expect(spending.left).withContext('next to it').toBeGreaterThan(balances.right);
         }
         for (const line of copy.querySelectorAll('.\\@container p')) expect(line.scrollWidth).withContext('balance').toBeLessThanOrEqual(line.clientWidth);
+        copy.querySelector('[aria-labelledby=spending-title]')!.classList.remove('max-lg:hidden'); // another tab on a phone
+        expect(box('[aria-labelledby=spending-title] .font-bold.tabular-nums').height).withContext('what was spent, on one line').toBeLessThan(60);
+        const category = copy.querySelector('app-group-spending li .truncate')!;
+        expect(category.scrollWidth).withContext('the name of a category').toBeLessThanOrEqual(category.clientWidth);
       } finally {
         copy.defaultView!.frameElement!.remove();
       }

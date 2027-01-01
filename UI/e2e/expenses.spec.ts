@@ -113,6 +113,18 @@ test('expenses split equally, by amount and with several payers', async ({ perso
   });
 });
 
+test('a long group name shows its first line in the expense form', async ({ person }) => {
+  const { page } = await person('Anna');
+  await createGroup(page, 'Goa trip with everyone from the office', []);
+  const form = await newExpense(page, 'Dinner', '100');
+  const group = form.getByLabel('Group', { exact: true });
+  await expect(form.getByLabel('Category').locator('option:checked')).toHaveText('Food'); // guessed from the name; it moves the group
+  const before = await group.screenshot();
+  await group.evaluate(select => select.querySelector('option')!.append(' and their families'.repeat(4)));
+  // More lines below it don't move it
+  expect(before.equals(await group.screenshot())).toBe(true);
+});
+
 test('losing the connection while saving and trying again saves the expense once', async ({ person }) => {
   const [anna, ben] = await Promise.all([person('Anna'), person('Ben')]);
   const { page } = anna;

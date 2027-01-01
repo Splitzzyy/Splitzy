@@ -73,10 +73,12 @@
           </label>
           }
         </div>
+        @if (!isOverLimit()) {
         @let unpaid = getPaymentsRemaining();
-        <p aria-live="polite" class="font-medium" [class]="unpaid === 0 ? 'text-get' : 'text-owe'">
+        <p aria-live="polite" class="font-medium wrap-anywhere" [class]="unpaid === 0 ? 'text-get' : 'text-owe'">
           {{ unpaid === 0 ? 'Payments match the total' : unpaid > 0 ? (unpaid | money) + ' left to assign' : (-unpaid | money) + ' over the total' }}
         </p>
+        }
         }
       </div>
       }
@@ -116,15 +118,15 @@
           <span class="money-field">₹<input type="number" inputmode="decimal" autocomplete="off" placeholder="0" step="0.01" min="0"
               [attr.aria-label]="nameOf(member) + ' share'" [(ngModel)]="member.customAmount" (ngModelChange)="onCustomAmountChange(member)"
               (focus)="selectText($event)"></span>
-          } @else {
+          } @else if (!isOverLimit()) {
           <span class="flex-none text-mute tabular-nums">{{ amounts.get(member.id) ?? 0 | money }}</span>
           }
         </div>
         }
       </div>
-      @if (isUnequalSplit && (amount ?? 0) > 0) {
+      @if (isUnequalSplit && (amount ?? 0) > 0 && !isOverLimit()) {
       @let left = getRemainingAmount();
-      <p aria-live="polite" class="font-medium" [class]="isSplitValid() ? 'text-get' : 'text-owe'">
+      <p aria-live="polite" class="font-medium wrap-anywhere" [class]="isSplitValid() ? 'text-get' : 'text-owe'">
         {{ isSplitValid() ? 'Shares match the total' : left > 0 ? (left | money) + ' left to assign' : (-left | money) + ' over the total' }}
       </p>
       }

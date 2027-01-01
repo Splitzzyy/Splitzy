@@ -913,7 +913,7 @@ namespace splitzy_dotnet.Controllers
         [AllowAnonymous]
         [EnableRateLimiting("login")]
         [HttpGet("verify-email")]
-        public Task<IActionResult> VerifyEmailFromLink([MaxLength(200)] string token) => VerifyEmail(new VerifyEmailRequest { Token = token });
+        public Task<IActionResult> VerifyEmailFromLink([MaxLength(200), RegularExpression("[^\\0]*")] string token) => VerifyEmail(new VerifyEmailRequest { Token = token });
 
         /// <summary>
         /// Initiates the process to resend an email verification link to the specified email address if the user exists
@@ -932,7 +932,7 @@ namespace splitzy_dotnet.Controllers
         [HttpPost("resend-verification")]
         [MinimumDuration(EmailAnswerMs)]
         public async Task<IActionResult> ResendVerification(
-            [FromQuery, MaxLength(150)] string? email = null, [FromBody] ResendVerificationRequest? request = null)
+            [FromQuery, MaxLength(150), RegularExpression("[^\\0]*")] string? email = null, [FromBody] ResendVerificationRequest? request = null)
         {
             email = Helper.NormalizeEmail(request?.Email ?? email ?? "");
             if (email.Length == 0)
