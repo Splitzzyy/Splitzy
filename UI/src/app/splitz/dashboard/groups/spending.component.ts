@@ -3,14 +3,13 @@ import { groupLook } from '../../../shared/group-look';
 import { IconComponent } from '../../../shared/icon.component';
 import { MoneyPipe } from '../../../shared/money.pipe';
 import { lookOf, strongColor, TileComponent } from '../../../shared/tile.component';
-import { dayInIndia, dayLabel } from '../../utils/day-label.util';
+import { dayLabel } from '../../utils/day-label.util';
 import { GroupOverview } from './group-overview';
 import { shortMoney, spendingOf, sumOf } from './spending';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const BAR = 126;
 const LABEL = 20;
-const thisYear = () => +dayInIndia(Date.now()).slice(0, 4);
 
 /** What a group spent: a year by month, and the categories of the chosen month or of the year. */
 @Component({
@@ -66,12 +65,9 @@ export class SpendingComponent {
   readonly allTime = computed(() => sumOf(this.overview().expenses.map(expense => expense.amount)));
   readonly created = computed(() => dayLabel(this.overview().createdAt));
 
-  get thisYear(): number {
-    return thisYear();
-  }
-
   goTo(year: number): void {
-    this.chosenYear.set(year);
+    const { firstYear, thisYear } = this.spending();
+    if (year >= firstYear && year <= thisYear) this.chosenYear.set(year);
   }
 
   choose(month: number): void {

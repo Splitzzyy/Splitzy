@@ -13,10 +13,11 @@ export interface Spent {
 }
 
 export interface Spending {
-  /** The one asked for. Without: this year, or the last one with an expense if this one has none yet */
+  /** The one asked for, or the first one if that is later by now. Without: this year, or the last one with an expense if this one has none yet */
   year: number;
   /** Of the oldest expense */
   firstYear: number;
+  thisYear: number;
   /** This month, or the last one before it with spending; 0 to 11, like the index in `months` and `highest` */
   latest: number;
   months: Spent[];
@@ -29,9 +30,9 @@ export interface Spending {
 export function spendingOf(expenses: GroupExpense[], now = Date.now(), asked?: number): Spending {
   const today = inIndia(now);
   const thisYear = today.getUTCFullYear();
-  const years = expenses.map(expense => +expenseDay(expense).slice(0, 4)).filter(year => year <= thisYear);
-  const year = asked ?? (years.reduce((last, year) => Math.max(last, year), 0) || thisYear);
+  const years = expenses.map(expense => +expenseDay(expense).slice(0, 4)).filter(year => year && year <= thisYear); // 0 without a day
   const firstYear = years.reduce((first, year) => Math.min(first, year), thisYear);
+  const year = asked ? Math.max(asked, firstYear) : years.reduce((last, year) => Math.max(last, year), 0) || thisYear;
   const thisMonth = year === thisYear ? today.getUTCMonth() : 11;
   const byMonth = Array.from({ length: 12 }, (): GroupExpense[] => []);
   for (const expense of expenses) {
@@ -43,7 +44,7 @@ export function spendingOf(expenses: GroupExpense[], now = Date.now(), asked?: n
   const latest = months.map((month, index) => index <= thisMonth && month.amount > 0).lastIndexOf(true);
   const most = Math.max(...months.map(month => month.amount));
   return {
-    year, firstYear, latest: latest < 0 ? thisMonth : latest, months, wholeYear: spent(byMonth.flat(), sharesKnown),
+    year, firstYear, thisYear, latest: latest < 0 ? thisMonth : latest, months, wholeYear: spent(byMonth.flat(), sharesKnown),
     highest: most ? months.findIndex(month => month.amount === most) : null
   };
 }

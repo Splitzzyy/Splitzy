@@ -13,7 +13,7 @@ describe('spendingOf', () => {
 
   it('no expenses: twelve empty months and no highest one', () => {
     expect(spendingOf([], NOW)).toEqual({
-      year: 2026, firstYear: 2026, latest: 11, highest: null,
+      year: 2026, firstYear: 2026, thisYear: 2026, latest: 11, highest: null,
       months: Array(12).fill({ amount: 0, share: 0, categories: [] }), wholeYear: { amount: 0, share: 0, categories: [] }
     });
   });
@@ -53,6 +53,12 @@ describe('spendingOf', () => {
     expect(asked()).toEqual([2026, 2024, 11, 11, 9]);
     expect(asked(2024)).toEqual([2024, 2024, 7, 2, 12]);
     expect(asked(2025)).withContext('nothing in it').toEqual([2025, 2024, 11, null, 0]);
+    expect(asked(2023)).withContext('its expenses were deleted').toEqual([2024, 2024, 7, 2, 12]);
+  });
+
+  it('an expense without a day is in no year', () => {
+    const { year, firstYear, wholeYear } = spendingOf([{ ...expense('2026-12-05', 9), createdAt: null as unknown as string }, expense('2026-12-05', 7)], NOW);
+    expect([year, firstYear, wholeYear.amount]).toEqual([2026, 2026, 7]);
   });
 
   it('goes by the Indian calendar at the turn of the year', () => {

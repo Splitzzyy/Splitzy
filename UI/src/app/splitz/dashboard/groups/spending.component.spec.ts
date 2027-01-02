@@ -120,21 +120,35 @@ describe('SpendingComponent', () => {
     const list = [...YEAR, expense('2027-01-01', 50, 1, 25)];
     render(list);
     const [previous, next] = years();
-    expect([text('[aria-label=Year]'), text('h3'), previous.disabled, next.disabled]).withContext('opens with this year').toEqual(['2027', 'January', false, true]);
+    const off = (button: HTMLButtonElement) => button.ariaDisabled === 'true';
+    expect([text('[aria-label=Year]'), text('h3'), off(previous), off(next)]).withContext('opens with this year').toEqual(['2027', 'January', false, true]);
     click(previous);
-    expect([text('[aria-label=Year]'), text('h3'), text('div > p'), previous.disabled, next.disabled]).toEqual(['2026', 'December', '₹6,541.50', false, false]);
+    expect([text('[aria-label=Year]'), text('h3'), text('div > p'), off(previous), off(next)]).toEqual(['2026', 'December', '₹6,541.50', false, false]);
     click(yearButton());
     expect([text('h3'), text('div > p')]).toEqual(['All of 2026', '₹24,441.50']);
     click(previous);
-    expect([text('h3'), text('div > p'), previous.disabled]).withContext('the first one').toEqual(['June', '₹1,000.00', true]);
+    expect([text('h3'), text('div > p'), off(previous)]).withContext('the first one').toEqual(['June', '₹1,000.00', true]);
+    expect(previous.disabled).withContext('it would lose the focus').toBeFalse();
+    click(previous);
+    expect(text('[aria-label=Year]')).withContext('no older one').toBe('2025');
     render([...list, expense('2027-01-02', 1, 1, 1)]);
     expect(text('h3')).withContext('stays when the group is loaded again').toBe('June');
     click(next);
     click(next);
-    expect([text('h3'), text('div > p'), next.disabled]).toEqual(['January', '₹51.00', true]);
+    expect([text('h3'), text('div > p'), off(next)]).toEqual(['January', '₹51.00', true]);
+    click(next);
+    expect(text('[aria-label=Year]')).withContext('no later one').toBe('2027');
     click(previous);
     render(list, 'Goa trip', 2);
     expect(text('h3')).withContext('another group').toBe('January');
+  });
+
+  it('leaves a year whose expenses were all deleted', () => {
+    render(YEAR);
+    click(years()[0]);
+    expect([text('[aria-label=Year]'), text('h3')]).toEqual(['2025', 'June']);
+    render(YEAR.slice(0, -1));
+    expect([years().length, text('h3'), text('div > p')]).toEqual([0, 'December', '₹6,541.50']);
   });
 
   it('has no arrows when everything was spent this year', () => {
