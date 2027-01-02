@@ -113,6 +113,42 @@ test('expenses split equally, by amount and with several payers', async ({ perso
   });
 });
 
+test('expenses in several categories add up under the right one', async ({ person }) => {
+  const [anna, ben] = await Promise.all([person('Anna'), person('Ben')]);
+  const { page } = anna;
+  await createGroup(page, 'Flat 302', [ben.email]);
+  const add = async (name: string, amount: string, category: string, pick = false) => {
+    const form = await newExpense(page, name, amount);
+    if (pick) await form.getByLabel('Category').selectOption({ label: category });
+    await expect(form.getByLabel('Category').locator('option:checked')).toHaveText(category);
+    await save(page, form);
+  };
+  const expectSpending = async (...rows: string[]) => {
+    await expect((await section(page, 'Spending')).getByRole('listitem')).toHaveText(rows.map(row => new RegExp(`^\\s*${row.replace(/ /g, '\\s*')}\\s*$`)));
+  };
+
+  await add('panner, bread, sauce, sabji, oil', '600', 'Food');
+  await add('Blinkit', '400', 'Food');
+  await add('Uber to airport', '500', 'Transportation');
+  await add('Movie tickets', '300', 'Entertainment');
+  await add('Pharmacy', '120', 'Healthcare');
+  await add('Xyz', '80', 'Education', true); // picked by hand
+  await expectSpending('Food ₹1,000.00 50%', 'Transportation ₹500.00 25%', 'Entertainment ₹300.00 15%', 'Healthcare ₹120.00 6%', 'Education ₹80.00 4%');
+
+  await (await section(page, 'Expenses')).getByRole('button', { name: /Blinkit/ }).click();
+  const details = page.getByRole('dialog', { name: 'Expense', exact: true });
+  await expect(details).toContainText('Food');
+  await details.getByRole('button', { name: 'Edit expense' }).click();
+  const form = page.getByRole('dialog', { name: 'Edit expense' });
+  await form.getByLabel('Category').selectOption({ label: 'Shopping' });
+  await form.getByLabel('What was it for?').fill('Blinkit groceries'); // the name doesn't change a category that was picked
+  await form.getByRole('button', { name: 'Save changes' }).click();
+  await expect(details).toContainText('Shopping');
+
+  await openGroup(page, 'Flat 302');
+  await expectSpending('Food ₹600.00 30%', 'Transportation ₹500.00 25%', 'Shopping ₹400.00 20%', 'Entertainment ₹300.00 15%', 'Healthcare ₹120.00 6%', 'Education ₹80.00 4%');
+});
+
 test('a long group name shows its first line in the expense form', async ({ person }) => {
   const { page } = await person('Anna');
   await createGroup(page, 'Goa trip with everyone from the office', []);

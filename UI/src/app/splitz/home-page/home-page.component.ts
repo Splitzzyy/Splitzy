@@ -34,7 +34,7 @@ export class HomePageComponent implements OnInit {
     { name: 'Oct', height: 70 }, { name: 'Nov', height: 48 }, { name: 'Dec', height: 92 }
   ];
 
-  // The spec checks them against categorizeExpense. Not called here: its library would be in the first download
+  // The spec checks them against categorizeExpense. Not called here: its words would be in the first download
   readonly typed = [
     { text: 'Pizza night', name: 'Food', category: ExpenseCategory.Food },
     { text: 'Petrol', name: 'Transportation', category: ExpenseCategory.Transportation },

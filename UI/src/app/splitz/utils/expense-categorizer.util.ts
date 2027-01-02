@@ -1,20 +1,25 @@
-import Fuse from 'fuse.js';
 import { ExpenseCategory } from '../splitz.model';
 
+// The Android app guesses with the same words and rules (splitzy-android-app#84). Change both, with an example in both tests.
 const categoryKeywords: Record<number, string[]> = {
   [ExpenseCategory.Food]: [
     // Meals
-    'dinner', 'lunch', 'breakfast', 'brunch', 'supper', 'meal', 'eating', 'food', 'snack', 'tiffin', 'dabba',
+    'dinner', 'lunch', 'breakfast', 'brunch', 'supper', 'meal', 'eating', 'food', 'snack', 'tiffin', 'dabba', 'mess',
     // Restaurants & Apps
-    'restaurant', 'cafe', 'cafeteria', 'dhaba', 'canteen', 'eatery', 'swiggy', 'zomato', 'blinkit', 'zepto',
+    'restaurant', 'cafe', 'cafeteria', 'dhaba', 'canteen', 'eatery', 'swiggy', 'zomato', 'blinkit', 'zepto', 'mcdonalds', 'kfc', 'dominos', 'starbucks',
     // Beverages
-    'coffee', 'tea', 'chai', 'juice', 'smoothie', 'milkshake', 'lassi', 'buttermilk',
+    'coffee', 'tea', 'chai', 'juice', 'smoothie', 'milkshake', 'lassi', 'buttermilk', 'milk', 'water bottle', 'drink', 'beer', 'bar', 'pub',
     // Fast Food
-    'pizza', 'burger', 'sandwich', 'wrap', 'roll', 'noodles', 'pasta', 'momos', 'pav bhaji', 'vada pav',
+    'pizza', 'burger', 'sandwich', 'wrap', 'roll', 'noodles', 'pasta', 'momos', 'pav bhaji', 'vada pav', 'samosa', 'steak',
     // Indian Food
     'biryani', 'curry', 'dal', 'sabzi', 'roti', 'paratha', 'idli', 'dosa', 'poha', 'upma', 'thali', 'paneer',
     // Grocery
-    'groceries', 'grocery', 'supermarket', 'vegetables', 'fruits', 'ration', 'provision', 'kirana',
+    'groceries', 'grocery', 'supermarket', 'vegetable', 'fruit', 'bread', 'egg', 'ration', 'provision', 'kirana', 'instamart', 'bigbasket', 'dmart',
+    'sabji', 'bhaji', 'oil', 'ghee', 'butter', 'cheese', 'curd', 'dahi', 'sauce', 'ketchup', 'jam', 'honey', 'rice', 'atta', 'flour', 'sugar', 'salt',
+    'masala', 'spice', 'onion', 'potato', 'potatoes', 'tomato', 'tomatoes', 'aloo', 'mango', 'banana', 'chicken', 'mutton', 'fish', 'prawn',
+    'maggi', 'biscuit', 'cookie', 'chips', 'namkeen', 'puri', 'chutney', 'pickle', 'oats', 'cornflakes',
+    'besan', 'soya', 'mushroom', 'ginger', 'garlic', 'coriander', 'nashta', 'khana', 'dudh', 'anda', 'chaat', 'jamun', 'shawarma', 'sushi', 'ramen',
+    'haldiram', 'eatsure', 'cola', 'coke', 'pepsi', 'red bull', 'wine', 'whisky', 'vodka', 'rum', 'water can',
     // Bakery & Sweets
     'bakery', 'cake', 'pastry', 'sweets', 'mithai', 'chocolate', 'ice cream', 'dessert',
     // Others
@@ -25,9 +30,9 @@ const categoryKeywords: Record<number, string[]> = {
     // Air
     'flight', 'airline', 'airways', 'airport', 'indigo', 'air india', 'spicejet', 'vistara',
     // Stays
-    'hotel', 'airbnb', 'resort', 'hostel', 'oyo', 'makemytrip', 'goibibo', 'yatra', 'lodge', 'guesthouse',
+    'hotel', 'airbnb', 'resort', 'hostel', 'oyo', 'makemytrip', 'goibibo', 'yatra', 'lodge', 'guesthouse', 'homestay', 'houseboat',
     // Trip
-    'vacation', 'trip', 'holiday', 'tour', 'travel', 'journey', 'itinerary', 'sightseeing', 'excursion', 'pilgrimage',
+    'vacation', 'trip', 'holiday', 'tour', 'travel', 'journey', 'itinerary', 'sightseeing', 'trek', 'scuba', 'paragliding', 'cruise', 'ferry', 'excursion', 'pilgrimage',
     // Documents
     'visa', 'passport', 'travel insurance',
     // Booking
@@ -38,10 +43,10 @@ const categoryKeywords: Record<number, string[]> = {
 
   [ExpenseCategory.Utilities]: [
     // Core
-    'electricity', 'water', 'gas', 'lpg', 'pipeline gas', 'utility', 'bill',
+    'electricity', 'bijli', 'garbage', 'cylinder', 'newspaper', 'fibernet', 'water', 'gas', 'lpg', 'pipeline gas', 'utility', 'bill',
     // Internet & Phone
     'internet', 'wifi', 'broadband', 'jio', 'airtel', 'bsnl', 'vi', 'vodafone', 'idea',
-    'recharge', 'mobile bill', 'phone bill', 'postpaid', 'prepaid', 'data plan', 'talktime',
+    'recharge', 'mobile recharge', 'phone recharge', 'mobile bill', 'phone bill', 'postpaid', 'prepaid', 'data plan', 'talktime',
     // Other Utilities
     'dth', 'tata sky', 'dish tv', 'cable tv', 'landline', 'piped water', 'sewage', 'property tax',
     'society charges', 'maintenance charges', 'generator', 'inverter battery'
@@ -58,12 +63,13 @@ const categoryKeywords: Record<number, string[]> = {
     // Gaming
     'game', 'gaming', 'playstation', 'xbox', 'steam', 'pubg', 'battleground', 'esports',
     // Others
-    'subscription', 'streaming', 'amusement', 'park', 'event', 'show', 'standup', 'comedy', 'circus', 'carnival'
+    'subscription', 'streaming', 'amusement', 'park', 'event', 'show', 'standup', 'comedy', 'circus', 'carnival',
+    'turf', 'cricket', 'badminton', 'chess', 'club', 'escape room', 'bowling', 'arcade', 'museum', 'match'
   ],
 
   [ExpenseCategory.Housing]: [
     // Rent & Ownership
-    'rent', 'mortgage', 'emi', 'lease', 'security deposit', 'advance rent', 'pgrent', 'pg',
+    'rent', 'kiraya', 'deposit', 'mortgage', 'emi', 'lease', 'security deposit', 'advance rent', 'pgrent', 'pg',
     // Property
     'apartment', 'flat', 'house', 'home', 'villa', 'plot', 'studio',
     // Maintenance
@@ -75,7 +81,7 @@ const categoryKeywords: Record<number, string[]> = {
     // Furnishing
     'furniture', 'sofa', 'bed', 'mattress', 'wardrobe', 'curtains', 'interior', 'decor',
     // Help
-    'cook', 'maid', 'housekeeper', 'watchman', 'cleaning', 'pest control'
+    'bulb', 'dustbin', 'mop', 'detergent', 'dishwash', 'key', 'painting', 'bai', 'cook', 'maid', 'housekeeper', 'watchman', 'cleaning', 'pest control'
   ],
 
   [ExpenseCategory.Healthcare]: [
@@ -83,7 +89,7 @@ const categoryKeywords: Record<number, string[]> = {
     'doctor', 'physician', 'specialist', 'clinic', 'hospital', 'dentist', 'ophthalmologist',
     'dermatologist', 'gynecologist', 'pediatrician', 'consultation', 'checkup',
     // Medicine
-    'medicine', 'tablet', 'capsule', 'syrup', 'injection', 'prescription', 'pharmacy',
+    'medicine', 'crocin', 'paracetamol', 'bandage', 'first aid', 'vitamin', 'condom', 'sanitary pad', 'tablet', 'capsule', 'syrup', 'injection', 'prescription', 'pharmacy',
     'medplus', 'apollo pharmacy', 'netmeds', '1mg', 'pharmeasy',
     // Tests & Scans
     'lab test', 'blood test', 'x-ray', 'mri', 'scan', 'ecg', 'ultrasound', 'pathology',
@@ -96,7 +102,7 @@ const categoryKeywords: Record<number, string[]> = {
 
   [ExpenseCategory.Shopping]: [
     // E-commerce
-    'amazon', 'flipkart', 'meesho', 'myntra', 'ajio', 'nykaa', 'snapdeal', 'tata cliq', 'reliance digital',
+    'shopping', 'decathlon', 'ikea', 'croma', 'decoration', 'amazon', 'flipkart', 'meesho', 'myntra', 'ajio', 'nykaa', 'snapdeal', 'tata cliq', 'reliance digital',
     // Clothing
     'clothing', 'clothes', 'shirt', 'tshirt', 'jeans', 'trousers', 'dress', 'saree', 'kurta',
     'ethnic wear', 'formal wear', 'jacket', 'sweater', 'hoodie', 'leggings', 'shorts', 'skirt',
@@ -107,7 +113,7 @@ const categoryKeywords: Record<number, string[]> = {
     // Retail
     'mall', 'store', 'showroom', 'boutique', 'market', 'bazaar', 'purchase', 'order', 'delivery',
     // Electronics
-    'mobile', 'phone', 'laptop', 'tablet', 'earphones', 'headphones', 'charger', 'cable', 'accessories',
+    'mobile', 'phone', 'laptop', 'tablet', 'earphones', 'earbuds', 'headphones', 'power bank', 'charger', 'cable', 'accessories',
     // Home Items
     'utensils', 'cookware', 'bedsheet', 'towel', 'household'
   ],
@@ -116,27 +122,27 @@ const categoryKeywords: Record<number, string[]> = {
     // Ride Apps
     'uber', 'ola', 'rapido', 'namma yatri', 'bluemart', 'indrive',
     // Modes
-    'taxi', 'cab', 'auto', 'rickshaw', 'bus', 'metro', 'train', 'local train', 'subway',
-    'bicycle', 'bike', 'scooter', 'bike taxi', 'two wheeler', 'car',
+    'taxi', 'cab', 'driver', 'bolt', 'challan', 'vande bharat', 'cycle', 'auto', 'rickshaw', 'bus', 'metro', 'train', 'local train', 'subway',
+    'bicycle', 'bike', 'scooter', 'scooty', 'bike taxi', 'two wheeler', 'car',
     // Fuel & Vehicle
     'petrol', 'diesel', 'fuel', 'cng', 'ev charging', 'vehicle service', 'car service',
-    'car wash', 'tyre', 'puncture', 'oil change', 'car repair',
+    'car wash', 'tyre', 'puncture', 'oil change', 'engine oil', 'car repair',
     // Payments
     'parking', 'toll', 'fastag', 'commute', 'pass', 'monthly pass', 'season ticket',
     // Long Distance
-    'irctc', 'redbus', 'bus ticket', 'train ticket', 'flight ticket'
+    'irctc', 'redbus', 'bus ticket', 'train ticket'
   ],
 
   [ExpenseCategory.Education]: [
     // Institutions
-    'school', 'college', 'university', 'institute', 'coaching', 'tuition',
+    'school', 'library', 'college', 'university', 'institute', 'coaching', 'tuition',
     // Fees
-    'fee', 'fees', 'admission', 'exam fee', 'registration', 'annual fee', 'semester fee',
+    'fee', 'fees', 'hostel fee', 'admission', 'exam fee', 'registration', 'annual fee', 'semester fee',
     // Online Learning
     'course', 'udemy', 'coursera', 'unacademy', 'byjus', 'vedantu', 'upgrad', 'skillshare',
     'linkedin learning', 'pluralsight', 'edx', 'khan academy',
     // Materials
-    'book', 'books', 'stationery', 'notebook', 'pen', 'pencil', 'geometry box', 'study material',
+    'book', 'books', 'stationery', 'xerox', 'photocopy', 'printout', 'notebook', 'pen', 'pencil', 'geometry box', 'study material',
     // Certifications
     'certification', 'training', 'workshop', 'bootcamp', 'seminar', 'webinar', 'class',
     // Exam
@@ -145,7 +151,7 @@ const categoryKeywords: Record<number, string[]> = {
 
   [ExpenseCategory.Personal]: [
     // Grooming
-    'haircut', 'hair color', 'barber', 'shave', 'salon', 'parlour', 'waxing', 'threading',
+    'soap', 'shampoo', 'toothpaste', 'toothbrush', 'trimmer', 'laundry', 'dry cleaning', 'nail polish', 'haircut', 'hair cut', 'hair oil', 'hair color', 'barber', 'shave', 'salon', 'parlour', 'waxing', 'threading',
     'manicure', 'pedicure', 'facial', 'cleanup',
     // Skincare & Beauty
     'skincare', 'moisturizer', 'sunscreen', 'serum', 'face wash', 'makeup', 'cosmetics',
@@ -161,7 +167,7 @@ const categoryKeywords: Record<number, string[]> = {
 
   [ExpenseCategory.Other]: [
     // Gifts
-    'gift', 'present', 'gifting', 'birthday gift', 'anniversary gift', 'wedding gift',
+    'gift', 'gift wrap', 'shagun', 'tip', 'cigarette', 'atm', 'present', 'gifting', 'birthday gift', 'anniversary gift', 'wedding gift',
     // Social
     'donation', 'charity', 'ngo', 'temple', 'church', 'mosque', 'offering', 'prasad',
     // Finance
@@ -173,36 +179,58 @@ const categoryKeywords: Record<number, string[]> = {
 ],
 };
 
-// Flatten for Fuse.js
-const fuseData = Object.entries(categoryKeywords).flatMap(([category, keywords]) =>
-  keywords.map(keyword => ({ keyword, category: Number(category) as ExpenseCategory }))
-);
+/** Say little about what was bought: "movie tickets", "car rent", "hospital bill". They count only if nothing else is known. */
+const WEAK = new Set([
+  'bill', 'ticket', 'booking', 'reservation', 'order', 'delivery', 'purchase', 'store', 'market', 'subscription', 'membership', 'pass', 'rent',
+  'repair', 'maintenance', 'cleaning', 'recharge', 'insurance', 'fee', 'fees', 'fine', 'class', 'test', 'training', 'registration', 'event', 'show',
+  'sat', 'emergency', 'general', 'expense', 'random', 'other'
+]);
 
-const fuse = new Fuse(fuseData, {
-  keys: ['keyword'],
-  threshold: 0.3,
-  minMatchCharLength: 3,
-});
+/** Words of their own, though one letter off a keyword (shave, kirana, honey). Shorter words are never taken for a typing mistake. */
+const NO_MISTAKES = new Set(['share', 'kiran', 'money']);
+
+/** Lower case words with one space around each, to compare whole words: "ac" is not in "pharmacy" */
+const words = (text: string) => ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+
+const keywords = Object.entries(categoryKeywords).flatMap(([category, list]) =>
+  list.map(keyword => ({ keyword, words: words(keyword).trimEnd(), category: Number(category) as ExpenseCategory })));
+const strong = keywords.filter(({ keyword }) => !WEAK.has(keyword));
+const weak = keywords.filter(({ keyword }) => WEAK.has(keyword));
+
+/** The same but for one wrong, missing or extra letter */
+function oneOff(a: string, b: string): boolean {
+  const shorter = Math.min(a.length, b.length);
+  let start = 0, end = 0;
+  while (start < shorter && a[start] === b[start]) start++;
+  while (end < shorter - start && a.at(-1 - end) === b.at(-1 - end)) end++;
+  return Math.max(a.length, b.length) - start - end < 2;
+}
+
+/** The keyword that ends last, as the last word says what it is: "airport cab", "gym shoes". Of two that end there, the longer one. */
+function lastKeyword(text: string, list: typeof keywords): ExpenseCategory | undefined {
+  let best = { end: -1, length: 0, category: undefined as ExpenseCategory | undefined };
+  for (const { words, category } of list) {
+    const start = Math.max(text.lastIndexOf(words + ' '), text.lastIndexOf(words + 's '));
+    const end = start + words.length;
+    if (start >= 0 && (end > best.end || end === best.end && words.length > best.length)) best = { end, length: words.length, category };
+  }
+  return best.category;
+}
 
 export function categorizeExpense(description: string): ExpenseCategory {
-  if (!description?.trim()) return ExpenseCategory.Uncategorized;
+  // What comes after "to" or "at" matters less: "Uber to airport", "dinner at the hotel"
+  const parts = words(description ?? '').split(/ (?:at|for|from|in|on|to|with)(?= )/);
 
-  const input = description.toLowerCase().trim();
-
-  // Step 1: Exact contains match
-  for (const [category, keywords] of Object.entries(categoryKeywords)) {
-    for (const keyword of keywords) {
-      if (input.includes(keyword)) {
-        return Number(category) as ExpenseCategory;
-      }
+  for (const list of [strong, weak]) {
+    for (const part of parts) {
+      const category = lastKeyword(part + ' ', list);
+      if (category !== undefined) return category;
     }
   }
 
-  // Step 2: Fuzzy match
-  const results = fuse.search(input);
-  if (results.length > 0) {
-    return results[0].item.category;
+  for (const word of parts.join(' ').split(' ').filter(word => word.length > 4 && !NO_MISTAKES.has(word))) {
+    const match = strong.find(({ keyword }) => oneOff(keyword, word));
+    if (match) return match.category;
   }
-
   return ExpenseCategory.Uncategorized;
 }
