@@ -275,6 +275,51 @@ namespace splitzy_dotnet.Controllers
             return Ok(new { Success = true, Message = self ? "You left the group." : $"{member.User.Name} was removed from the group." });
         }
 
+        // ---------- restoring ----------
+
+        /// <summary>
+        /// Brings back a deleted group with everything in it, for the same people as deleting, until
+        /// <see cref="Group.DeletedRetention"/> is over. <c>restored: false</c> when it is there already.
+        /// </summary>
+        [HttpPost("{groupId:int}/restore")]
+        [Idempotent]
+        public async Task<IActionResult> RestoreGroup(int groupId)
+        {
+            int userId = HttpContext.GetCurrentUserId();
+            var since = Group.RestorableSince();
+            var mine = _context.Groups.IgnoreQueryFilters().Where(g => g.GroupId == groupId
+                && (g.DeletedAt == null || g.DeletedAt > since) && g.GroupMembers.Any(gm => gm.UserId == userId));
+
+            // Before the lock, so outsiders can't hold up a group
+            if (!await mine.AnyAsync())
+                return NotRestorable();
+
+            using var tx = await _context.Database.BeginTransactionAsync();
+            await _context.LockGroupAsync(groupId);
+
+            var group = await mine.FirstOrDefaultAsync();
+            if (group == null)
+                return NotRestorable(); // erased meanwhile
+            if (!group.CanBeDeletedBy(userId))
+                return OnlyTheCreator("restore it");
+
+            var restored = group.DeletedAt != null;
+            if (restored)
+            {
+                group.DeletedAt = null;
+                Log(groupId, userId, "RestoreGroup", group.Name);
+                await _context.SaveChangesAsync();
+                await tx.CommitAsync();
+                _logger.LogInformation("Group {GroupId} restored by {UserId}", groupId, userId);
+            }
+
+            return Ok(new { Success = true, Message = restored ? "Group restored." : "The group is already there.", GroupName = group.Name, Restored = restored });
+        }
+
+        /// <summary>One answer for a group that is gone for good and one of other people.</summary>
+        private ObjectResult NotRestorable() =>
+            Refuse(StatusCodes.Status404NotFound, "GROUP_NOT_FOUND", "This group can't be restored any more.");
+
         // ---------- renaming ----------
 
         /// <summary>For the same people as deleting the group. Spaces around the name are dropped; the name it has already changes nothing.</summary>

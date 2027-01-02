@@ -272,6 +272,11 @@ export class SplitzService {
     return this.changing(this.sendOnce('PUT', `/api/Group/${groupId}/currency`, request));
   }
 
+  /** For 30 days after deleting it. `restored` is false when it was there already. */
+  restoreGroup(groupId: number, request: Idempotent<object>): Observable<{ groupName: string; restored: boolean }> {
+    return this.changing(this.sendOnce('POST', `/api/Group/${groupId}/restore`, request));
+  }
+
   leaveGroup(groupId: number): Observable<any> {
     return this.changing(this.http.post<any>(`${this.GROUP_API}/${groupId}/leave`, {}));
   }

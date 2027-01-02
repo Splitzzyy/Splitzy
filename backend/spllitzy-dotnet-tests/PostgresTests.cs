@@ -185,7 +185,7 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
-        public async Task DeleteGroup_RemovesEverythingInIt_ButNotTheUsers()
+        public async Task DeleteGroup_HidesIt_AndKeepsWhatIsInIt()
         {
             var (group, ann, bob) = await SeedGroupAsync();
             await AddExpenseAsync(group, ann, bob, 100);
@@ -197,10 +197,12 @@ namespace spllitzy_dotnet_tests
 
             await using var check = NewContext();
             Assert.That(await check.Groups.AnyAsync(g => g.GroupId == group), Is.False);
-            Assert.That(await check.Expenses.AnyAsync(e => e.GroupId == group), Is.False);
-            Assert.That(await check.Settlements.AnyAsync(s => s.GroupId == group), Is.False);
-            Assert.That(await check.ActivityLogs.AnyAsync(a => a.GroupId == group), Is.False);
-            Assert.That(await check.Users.CountAsync(u => u.UserId == ann || u.UserId == bob), Is.EqualTo(2));
+            Assert.That(await check.GroupMembers.AnyAsync(gm => gm.GroupId == group), Is.False);
+            Assert.That(await check.GroupInviteLinks.AnyAsync(l => l.GroupId == group), Is.False);
+            // To restore it; the cleanup erases all of it after 30 days
+            Assert.That(await check.Expenses.CountAsync(e => e.GroupId == group), Is.EqualTo(1));
+            Assert.That(await check.Settlements.CountAsync(s => s.GroupId == group), Is.EqualTo(1));
+            Assert.That(await check.GroupMembers.IgnoreQueryFilters().CountAsync(gm => gm.GroupId == group), Is.EqualTo(2));
         }
 
         [Test]
@@ -799,7 +801,7 @@ namespace spllitzy_dotnet_tests
         }
 
         [Test]
-        public async Task DeletingAGroup_DeletesItsLinks_AndDeletingAUserKeepsThem()
+        public async Task DeletingAGroup_HidesItsLinks_AndDeletingAUserKeepsThem()
         {
             var (group, ann, _) = await SeedGroupAsync();
             await InviteAsync(group, ann);

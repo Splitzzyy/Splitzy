@@ -18,6 +18,19 @@ public partial class Group
     /// </summary>
     public int? CreatedByUserId { get; set; }
 
+    /// <summary>
+    /// When it was deleted, null for a group that is there. Until <see cref="DeletedRetention"/> is over it can be restored;
+    /// then the cleanup erases it. The context leaves such groups, their memberships and their invite links out of every
+    /// query, so to everything else they don't exist.
+    /// </summary>
+    public DateTime? DeletedAt { get; set; }
+
+    public static readonly TimeSpan DeletedRetention = TimeSpan.FromDays(30);
+
+    /// <summary>Groups deleted before this are gone for good.</summary>
+    public static DateTime RestorableSince() => DateTime.SpecifyKind(DateTime.UtcNow - DeletedRetention, DateTimeKind.Unspecified);
+
+    /// <summary>And restored, while it is deleted.</summary>
     public bool CanBeDeletedBy(int userId) => CreatedByUserId is null || CreatedByUserId == userId;
 
     /// <summary>Resetting and disabling the invite link: the same people as deleting.</summary>

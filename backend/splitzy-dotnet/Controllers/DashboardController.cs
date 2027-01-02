@@ -166,13 +166,24 @@ namespace splitzy_dotnet.Controllers
 
             try
             {
-                var groupIds = await _context.GroupMembers
-                    .Where(gm => gm.UserId == userId)
-                    .Select(gm => gm.GroupId)
+                var since = Group.RestorableSince();
+                var memberships = await _context.GroupMembers
+                    .IgnoreQueryFilters()
+                    .Where(gm => gm.UserId == userId && (gm.Group.DeletedAt == null || gm.Group.DeletedAt > since))
+                    .Select(gm => new { gm.GroupId, Deleted = gm.Group.DeletedAt != null })
                     .ToListAsync();
 
-                if (groupIds.Count == 0)
+                if (memberships.Count == 0)
                     return Ok(new List<RecentActivityDTO>());
+
+                var groupIds = memberships.Where(m => !m.Deleted).Select(m => m.GroupId).ToList();
+                // Of a deleted group only who deleted it, the last time
+                var deletedIds = memberships.Where(m => m.Deleted).Select(m => m.GroupId).ToList();
+                var deletions = deletedIds.Count == 0 ? [] : await _context.ActivityLogs
+                    .Where(a => deletedIds.Contains(a.GroupId) && a.ActionType == "DeleteGroup")
+                    .GroupBy(a => a.GroupId)
+                    .Select(logsOfGroup => logsOfGroup.Max(a => a.Id))
+                    .ToListAsync();
 
                 var me = userId.ToString(CultureInfo.InvariantCulture);
 
@@ -269,8 +280,10 @@ namespace splitzy_dotnet.Controllers
                 // Expenses and payments have rows of their own. Every AddExpense log is written with its ExpenseId, and the
                 // id is cleared only when the expense is deleted (ON DELETE SET NULL), so a log without one is kept.
                 var logs = await _context.ActivityLogs
+                    .IgnoreQueryFilters()
                     .Where(a => groupIds.Contains(a.GroupId) && a.ActionType != "SettleUp"
-                        && !(a.ActionType == "AddExpense" && a.ExpenseId != null))
+                            && !(a.ActionType == "AddExpense" && a.ExpenseId != null)
+                        || deletions.Contains(a.Id))
                     .Where(a => (!older || (a.CreatedAt ?? DateTime.MinValue) < time
                         || ((a.CreatedAt ?? DateTime.MinValue) == time && a.Id <= lastLog)))
                     .OrderByDescending(a => a.CreatedAt ?? DateTime.MinValue).ThenByDescending(a => a.Id)
@@ -295,6 +308,8 @@ namespace splitzy_dotnet.Controllers
                         a.Amount,
                         GroupName = a.Group.Name,
                         a.Group.Currency,
+                        a.Group.DeletedAt,
+                        a.Group.CreatedByUserId,
                         UserName = a.User.Name,
                         Changes = a.ActionType == "UpdateExpense" ? SplitzyContext.JsonText(a.Details, "changes") : null,
                         Version = a.ActionType == "UpdateExpense" ? SplitzyContext.JsonText(a.Details, "v") : null,
@@ -327,6 +342,9 @@ namespace splitzy_dotnet.Controllers
                             // Ann removed "a payment of ₹1,500.00"
                             "UndoSettleUp" => "removed",
                             "RenameGroup" => "renamed",
+                            // Ann deleted "Goa trip"
+                            "DeleteGroup" => "deleted",
+                            "RestoreGroup" => "restored",
                             // Ann updated "the currency from INR to USD"
                             "ChangeCurrency" => "updated",
                             _ => log.ActionType.ToLower()
@@ -341,7 +359,9 @@ namespace splitzy_dotnet.Controllers
                             Type = "info",
                             Amount = log.Amount ?? 0
                         },
-                        GroupId = log.GroupId,
+                        GroupId = log.DeletedAt == null ? log.GroupId : null,
+                        DeletedGroupId = log.DeletedAt == null ? null : log.GroupId,
+                        RestoreUntil = new Group { CreatedByUserId = log.CreatedByUserId }.CanBeDeletedBy(userId) ? log.DeletedAt + Group.DeletedRetention : null,
                         // Null once the expense is deleted (activity_log.expense_id is ON DELETE SET NULL)
                         ExpenseId = log.ExpenseId,
                         DeletedExpenseId = log.DeletedExpenseId,

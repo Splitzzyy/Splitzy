@@ -46,6 +46,12 @@ describe('activityRows', () => {
     ['a new currency of a group', { action: 'updated', logType: 'ChangeCurrency', expenseName: 'the currency from GBP to EUR', currency: 'EUR' },
       { kind: 'other', text: 'Riya changed the currency from GBP to EUR', groupName: 'Goa trip', icon: 'pencil', currency: 'EUR', expenseId: undefined }],
     ['renaming a group', { action: 'renamed', logType: 'RenameGroup', expenseName: '"Goa" to "Goa trip"' }, { kind: 'other', text: 'Riya renamed "Goa" to "Goa trip"', groupName: 'Goa trip', icon: 'pencil', expenseId: undefined }],
+    ['a deleted group that you can restore', { actor: 'You', action: 'deleted', logType: 'DeleteGroup', expenseName: 'Goa trip', groupId: null, deletedGroupId: 1, restoreUntil: '2027-01-22T08:00:00' },
+      { kind: 'other', text: 'You deleted the group "Goa trip"', note: 'Can be restored until Fri 22 Jan 2027', restorable: { groupId: 1, name: 'Goa trip' }, groupName: '', icon: 'trash-2', expenseId: undefined, deletion: undefined }],
+    ['a deleted group that only others can restore', { action: 'deleted', logType: 'DeleteGroup', expenseName: 'Goa trip', groupId: null, deletedGroupId: 1, restoreUntil: null },
+      { text: 'Riya deleted the group "Goa trip"', note: undefined, restorable: undefined }],
+    ['the deletion of a group that is back', { action: 'deleted', logType: 'DeleteGroup', expenseName: 'Goa trip' }, { text: 'Riya deleted the group "Goa trip"', note: undefined, restorable: undefined }],
+    ['restoring a group', { action: 'restored', logType: 'RestoreGroup', expenseName: 'Goa trip' }, { kind: 'other', text: 'Riya restored the group "Goa trip"', groupName: '', icon: 'refresh-cw' }],
     ['an unknown action', { action: 'mergedgroup', expenseName: 'Goa 2027' }, { kind: 'other', text: 'Riya mergedgroup Goa 2027', groupName: 'Goa trip', expenseId: undefined }],
     ['an unknown action without a text', { action: 'archived', expenseName: '' }, { text: 'Riya archived' }]
   ] as [string, Partial<ActivityItem>, object][]) {

@@ -272,9 +272,9 @@ namespace splitzy_dotnet.Controllers
             return Conflict(new { Success = false, Message = "Your groups are changing right now. Please try again.", Groups = Array.Empty<object>() });
         }
 
-        /// <summary>Every group that a deletion of the user changes.</summary>
+        /// <summary>Every group that a deletion of the user changes, also deleted ones: they can be restored.</summary>
         private Task<List<int>> GroupIdsAsync(int userId) =>
-            _context.Groups
+            _context.Groups.IgnoreQueryFilters()
                 .Where(g => g.CreatedByUserId == userId || g.GroupMembers.Any(gm => gm.UserId == userId)
                     || _context.GroupBalances.Any(b => b.GroupId == g.GroupId && b.UserId == userId))
                 .Select(g => g.GroupId)
@@ -282,16 +282,16 @@ namespace splitzy_dotnet.Controllers
 
         /// <summary>
         /// Leaves the groups like LeaveGroup, except that a creator can: the group passes to its longest-standing registered
-        /// member, or to nobody. Groups with no one else in them are deleted. Call it with all of them locked and settled.
+        /// member, or to nobody. Groups with no one else in them are erased. Call it with all of them locked and settled.
         /// </summary>
         private async Task LeaveAllGroupsAsync(int userId)
         {
-            // Cascades to everything in them, as in DeleteGroup
-            await _context.Groups
+            // Cascades to everything in them
+            await _context.Groups.IgnoreQueryFilters()
                 .Where(g => g.GroupMembers.Any(gm => gm.UserId == userId) && g.GroupMembers.All(gm => gm.UserId == userId))
                 .ExecuteDeleteAsync();
 
-            await _context.Groups.Where(g => g.CreatedByUserId == userId).ExecuteUpdateAsync(set => set.SetProperty(
+            await _context.Groups.IgnoreQueryFilters().Where(g => g.CreatedByUserId == userId).ExecuteUpdateAsync(set => set.SetProperty(
                 g => g.CreatedByUserId,
                 g => g.GroupMembers
                     .Where(gm => gm.UserId != userId && gm.User.IsRegistered)
@@ -299,7 +299,7 @@ namespace splitzy_dotnet.Controllers
                     .Select(gm => (int?)gm.UserId)
                     .FirstOrDefault()));
 
-            _context.ActivityLogs.AddRange((await _context.GroupMembers.Where(gm => gm.UserId == userId).Select(gm => gm.GroupId).ToListAsync())
+            _context.ActivityLogs.AddRange((await _context.GroupMembers.IgnoreQueryFilters().Where(gm => gm.UserId == userId).Select(gm => gm.GroupId).ToListAsync())
                 .Select(groupId => new ActivityLog
                 {
                     GroupId = groupId,
@@ -310,7 +310,7 @@ namespace splitzy_dotnet.Controllers
                 }));
             await _context.SaveChangesAsync();
 
-            await _context.GroupMembers.Where(gm => gm.UserId == userId).ExecuteDeleteAsync();
+            await _context.GroupMembers.IgnoreQueryFilters().Where(gm => gm.UserId == userId).ExecuteDeleteAsync();
             await _context.GroupBalances.Where(b => b.UserId == userId).ExecuteDeleteAsync();
         }
 
@@ -342,7 +342,7 @@ namespace splitzy_dotnet.Controllers
                 WHERE (user_id = ANY({storedFor}) OR created_at > {searchedAt.AddMinutes(-5)}) AND strpos(response_body, {email}) > 0");
 
             // Removals logged by name, before they were logged by id, in the groups this user is known to have been in
-            await _context.ActivityLogs
+            await _context.ActivityLogs.IgnoreQueryFilters()
                 .Where(a => a.ActionType == "RemoveMember" && a.Description == user.Name
                     && (a.Group.ActivityLogs.Any(l => l.UserId == userId)
                         || a.Group.Settlements.Any(s => s.PaidBy == userId || s.PaidTo == userId)

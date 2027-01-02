@@ -873,8 +873,16 @@ namespace splitzy_dotnet.Controllers
                         Message = "Group cannot be deleted until all balances are settled."
                     });
                 }
-                // DELETE (cascade will handle everything else)
-                _context.Groups.Remove(group);
+                // Hidden from here on, see Group.DeletedAt
+                group.DeletedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
+                _context.ActivityLogs.Add(new ActivityLog
+                {
+                    GroupId = groupId,
+                    UserId = userId,
+                    ActionType = "DeleteGroup",
+                    Description = group.Name,
+                    CreatedAt = group.DeletedAt
+                });
                 await _context.SaveChangesAsync();
                 await tx.CommitAsync();
                 _logger.LogInformation("Group {GroupId} deleted by {UserId}", groupId, userId);

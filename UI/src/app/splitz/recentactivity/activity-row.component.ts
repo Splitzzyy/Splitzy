@@ -3,12 +3,13 @@ import { booleanAttribute, ChangeDetectionStrategy, Component, EventEmitter, Inp
 import { MoneyPipe } from '../../shared/money.pipe';
 import { TileComponent } from '../../shared/tile.component';
 import { ActivityRow } from './activity-rows';
+import { RestoreGroupComponent } from './restore-group.component';
 
-/** One of `activityRows(...)` for an <li> of any list: a button if it has an expense or a payment to open, otherwise only text. */
+/** One of `activityRows(...)` for an <li> of any list: a button if it has an expense or a payment to open, otherwise only text, with Restore for a deleted group. */
 @Component({
   selector: 'app-activity-row',
   changeDetection: ChangeDetectionStrategy.OnPush, // a page has many of them
-  imports: [MoneyPipe, NgTemplateOutlet, TileComponent],
+  imports: [MoneyPipe, NgTemplateOutlet, RestoreGroupComponent, TileComponent],
   template: `
     @if (row.expenseId || row.payment) {
     <button #button type="button" [attr.data-expense]="row.expenseId" [attr.data-payment]="row.payment?.settlementId" [attr.aria-current]="current || null" (click)="open.emit(button)"
@@ -16,7 +17,7 @@ import { ActivityRow } from './activity-rows';
       <ng-container [ngTemplateOutlet]="content" />
     </button>
     } @else {
-    <div class="row"><ng-container [ngTemplateOutlet]="content" /></div>
+    <div class="row"><ng-container [ngTemplateOutlet]="content" />@if (row.restorable; as group) { <app-restore-group [groupId]="group.groupId" [name]="group.name" /> }</div>
     }
 
     <ng-template #content>

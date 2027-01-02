@@ -8,10 +8,11 @@ import { DialogComponent } from '../../../shared/dialog.component';
 import { groupLook } from '../../../shared/group-look';
 import { IconComponent } from '../../../shared/icon.component';
 import { TileComponent } from '../../../shared/tile.component';
-import { MoneyPipe } from '../../../shared/money.pipe';
+import { currencyName, MoneyPipe } from '../../../shared/money.pipe';
 import { SplitzService } from '../../services/splitz.service';
 import { InviteLink } from '../../splitz.model';
 import { apiErrorMessage } from '../../utils/api-error.util';
+import { ChangeCurrencyComponent } from '../groups/change-currency.component';
 import { RenameGroupComponent } from './rename-group.component';
 import { expensesCsv, ExportedExpense } from '../../utils/expenses-csv.util';
 
@@ -29,6 +30,8 @@ export interface MembersOverview {
   name: string;
   /** Missing in an older API */
   currency?: string;
+  /** The person may change it, and nothing was ever added */
+  canChangeCurrency?: boolean;
   members: Member[];
   expenses?: ExportedExpense[];
   /** Below 0 the person owes money. */
@@ -55,7 +58,7 @@ interface Question {
 /** Everything about a group's people (#268): invite link, adding, removing, leaving, export, renaming and deleting the group. */
 @Component({
   selector: 'app-members-dialog',
-  imports: [AvatarComponent, DatePipe, DialogComponent, IconComponent, RenameGroupComponent, TileComponent],
+  imports: [AvatarComponent, ChangeCurrencyComponent, DatePipe, DialogComponent, IconComponent, RenameGroupComponent, TileComponent],
   templateUrl: './members-dialog.component.html'
 })
 export class MembersDialogComponent implements OnInit, OnChanges {
@@ -85,6 +88,8 @@ export class MembersDialogComponent implements OnInit, OnChanges {
   added = '';
 
   renaming = false;
+  changingCurrency = false;
+  readonly currencyName = currencyName;
 
   question: Question | null = null;
   sending = false;
@@ -277,7 +282,7 @@ export class MembersDialogComponent implements OnInit, OnChanges {
       return;
     }
     this.ask({
-      title: `Delete ${name}?`, text: "Its expenses are removed for everyone. This can't be undone.", no: 'Keep it', yes: 'Delete group', refused,
+      title: `Delete ${name}?`, text: "It goes away for everyone. You can restore it from Activity for 30 days.", no: 'Keep it', yes: 'Delete group', refused,
       request: () => this.splitzService.onDeleteGroup(groupId), done: () => this.goHome('Group deleted')
     });
   }

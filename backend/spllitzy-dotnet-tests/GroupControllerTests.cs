@@ -118,7 +118,7 @@ namespace spllitzy_dotnet_tests
                 $"Users added to group {group} by {creator.UserId}: {cara}",
                 $"Group {group} deleted by {creator.UserId}"
             }));
-            Assert.That(_context.ActivityLogs, Is.Empty, "not in anyone's activity feed");
+            Assert.That(_context.ActivityLogs.Select(a => a.ActionType), Is.EqualTo(new[] { "DeleteGroup" }), "only the deletion is in the activity feed");
         }
 
         [Test]
