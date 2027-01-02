@@ -117,6 +117,10 @@ export interface ActivityItem {
   expenseId?: number | null;
   /** Of the row of a deletion, when the expense can still be opened: expenseId is null then */
   deletedExpenseId?: number | null;
+  /** Of the row of a deleted group, while it is deleted: groupId is null then */
+  deletedGroupId?: number | null;
+  /** UTC without Z. Of that row, only for those who can restore the group */
+  restoreUntil?: string | null;
   category?: ExpenseCategory | null;
   yourShare?: number | null;
   settlementId?: number | null;

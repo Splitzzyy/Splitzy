@@ -52,6 +52,14 @@ namespace splitzy_dotnet.Services
                 .ExecuteDeleteAsync(cancellationToken);
 
             _logger.LogInformation("Idempotency-key cleanup deleted {Count} rows", deletedKeys);
+
+            // Cascades to everything in them
+            var since = Group.RestorableSince();
+            var erasedGroups = await _db.Groups.IgnoreQueryFilters()
+                .Where(g => g.DeletedAt <= since)
+                .ExecuteDeleteAsync(cancellationToken);
+
+            _logger.LogInformation("Cleanup erased {Count} groups deleted {Days} days ago", erasedGroups, Group.DeletedRetention.Days);
         }
     }
 }

@@ -141,6 +141,40 @@ test('remove, leave and delete are refused with open balances and work after set
   }
 });
 
+test('a deleted group is in everyone’s activity, and its creator brings it back with everything in it', async ({ person }) => {
+  const [anna, ben] = await Promise.all([person('Anna'), person('Ben')]);
+  await createGroup(anna.page, 'Goa trip', [ben.email]);
+  await save(anna.page, await newExpense(anna.page, 'Dinner', '100'));
+  await openGroup(ben.page, 'Goa trip');
+  await (await openPayment(ben.page, 'You pay Anna', 'Settle up')).getByRole('button', { name: 'Record payment' }).click();
+  await expect(ben.page.getByText('You paid Anna ₹50.00')).toBeVisible();
+
+  await openGroup(anna.page, 'Goa trip');
+  await (await openMembers(anna.page, 'Goa trip')).getByRole('button', { name: 'Delete group' }).click();
+  const question = anna.page.getByRole('dialog', { name: 'Delete Goa trip?' });
+  await expect(question).toContainText('You can restore it from Activity for 30 days.');
+  await question.getByRole('button', { name: 'Delete group' }).click();
+  await expect(anna.page.getByText('Group deleted')).toBeVisible();
+
+  await ben.page.goto('/recent-activity');
+  await expect(ben.page.getByText('Anna deleted the group "Goa trip"')).toBeVisible();
+  await expect(ben.page.getByRole('button', { name: 'Restore Goa trip' })).toHaveCount(0);
+  await expect(ben.page.getByText('Dinner')).toHaveCount(0);
+
+  await anna.page.goto('/recent-activity');
+  await expect(anna.page.getByText('You deleted the group "Goa trip"')).toBeVisible();
+  await expect(anna.page.getByText(/Can be restored until/)).toBeVisible();
+  await expectAccessible(anna.page);
+  await anna.page.getByRole('button', { name: 'Restore Goa trip' }).click();
+  await expect(anna.page.getByText('Goa trip is back')).toBeVisible();
+  await expect(anna.page.getByText('You restored the group "Goa trip"')).toBeVisible();
+  await expect(anna.page.getByRole('button', { name: 'Restore Goa trip' })).toHaveCount(0);
+
+  await expectBalances('Goa trip', [[anna, 0], [ben, 0]]);
+  await openGroup(ben.page, 'Goa trip');
+  await expect(ben.page.getByRole('listitem').getByRole('button', { name: /Dinner/ })).toBeVisible();
+});
+
 test('someone from an earlier group is suggested for a new one', async ({ person }) => {
   const [anna, ben] = await Promise.all([person('Anna'), person('Ben')]);
   const { page } = anna;

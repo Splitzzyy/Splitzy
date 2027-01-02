@@ -77,7 +77,7 @@ Every API pod runs these:
 |---|---|
 | `EmailConsumer` | Sends queued emails |
 | `PushConsumer` | Sends queued push notifications, only with `Push:Enabled` |
-| `RefreshTokenBackgroundCleanupService` | Hourly: deletes expired sessions, and idempotency keys older than 24 hours |
+| `RefreshTokenBackgroundCleanupService` | Hourly: deletes expired sessions, idempotency keys older than 24 hours, and groups deleted 30 days ago |
 
 At startup, before it serves requests, the API applies migrations (a failure stops it), gives expenses without payer rows one, and runs the [balance repair](balance-repair.md). The last two aren't fatal: the next start tries again.
 

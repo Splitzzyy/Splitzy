@@ -18,6 +18,7 @@ erDiagram
     varchar name
     varchar currency "INR, USD, ..."
     int created_by_user_id FK "null: unknown"
+    timestamp deleted_at "null: not deleted"
   }
   expenses {
     int expense_id PK
@@ -133,7 +134,7 @@ These belong to one user and go with their account:
 
 | Deleted | Goes with it | Stays |
 |---|---|---|
-| Group | everything in it, including history and deleted expenses | the people |
+| Group | nothing for 30 days: it is hidden (`deleted_at`) and can be [restored](groups-and-invites.md#deleting-and-restoring-a-group). Then everything in it, including history and deleted expenses | the people |
 | Expense | its shares and payers | its rows in `activity_log`: `expense_id` becomes null, `expense_ref` keeps the id |
 | Account | sessions, devices, settings, memberships, balances (all zero) | the `users` row as "Deleted user", so other people's expenses and payments still add up |
 
