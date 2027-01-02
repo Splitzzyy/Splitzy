@@ -13,7 +13,7 @@ describe('spendingOf', () => {
 
   it('no expenses: twelve empty months and no highest one', () => {
     expect(spendingOf([], NOW)).toEqual({
-      year: 2026, latest: 11, highest: null,
+      year: 2026, firstYear: 2026, latest: 11, highest: null,
       months: Array(12).fill({ amount: 0, share: 0, categories: [] }), wholeYear: { amount: 0, share: 0, categories: [] }
     });
   });
@@ -42,6 +42,17 @@ describe('spendingOf', () => {
     expect(start([december], '2026-12-31')).toEqual([2026, 11]);
     expect(start([expense('2026-10-05', 1), expense('2026-03-05', 1)], '2026-12-24')).withContext('not in this month').toEqual([2026, 9]);
     expect(start([], '2027-01-01')).toEqual([2027, 0]);
+  });
+
+  it('gives the year that is asked for, and knows the first one', () => {
+    const list = [expense('2024-03-05', 7), expense('2024-08-05', 5), expense('2026-12-05', 9)];
+    const asked = (year?: number) => {
+      const { year: shown, firstYear, latest, highest, wholeYear } = spendingOf(list, NOW, year);
+      return [shown, firstYear, latest, highest, wholeYear.amount];
+    };
+    expect(asked()).toEqual([2026, 2024, 11, 11, 9]);
+    expect(asked(2024)).toEqual([2024, 2024, 7, 2, 12]);
+    expect(asked(2025)).withContext('nothing in it').toEqual([2025, 2024, 11, null, 0]);
   });
 
   it('goes by the Indian calendar at the turn of the year', () => {

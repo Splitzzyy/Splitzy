@@ -6,15 +6,16 @@ describe('SpendingComponent', () => {
   let fixture: ComponentFixture<SpendingComponent>;
   let page: HTMLElement;
   const text = (selector: string) => page.querySelector(selector)?.textContent!.trim().replace(/\s+/g, ' ');
-  const bars = () => [...page.querySelectorAll<HTMLButtonElement>('[role=group] button')];
+  const bars = () => [...page.querySelectorAll<HTMLButtonElement>('[aria-label^="Spending by month"] button')];
   const pressed = () => bars().filter(bar => bar.ariaPressed === 'true').map(bar => bar.ariaLabel);
   const written = () => bars().map(bar => bar.querySelector('span')!.textContent!.trim()).filter(Boolean);
   const click = (button: HTMLElement) => { button.click(); fixture.detectChanges(); };
   const yearButton = () => page.querySelector<HTMLButtonElement>('h3 + button')!;
   const expense = (date: string, amount: number, category?: number, yourShare?: number) =>
     ({ createdAt: `${date}T08:00:00`, amount, category, yourShare }) as GroupExpense;
-  const render = (expenses: GroupExpense[], name = 'Flat 302') => {
-    fixture.componentRef.setInput('overview', { name, expenses, createdAt: '2025-02-03T09:00:00' } as GroupOverview);
+  const years = () => [...page.querySelectorAll<HTMLButtonElement>('[aria-label=Year] button')];
+  const render = (expenses: GroupExpense[], name = 'Flat 302', groupId = 1) => {
+    fixture.componentRef.setInput('overview', { groupId, name, expenses, createdAt: '2025-02-03T09:00:00' } as GroupOverview);
     fixture.detectChanges();
   };
 
@@ -101,17 +102,44 @@ describe('SpendingComponent', () => {
   it('in a new year shows the last month with spending, with its year', () => {
     jasmine.clock().mockDate(new Date('2027-01-01T12:00:00+05:30'));
     render(YEAR);
-    expect([text('h3'), text('div > p')]).toEqual(['December 2026', '₹6,541.50']);
+    expect([text('[aria-label=Year]'), text('h3'), text('div > p')]).toEqual(['2026', 'December', '₹6,541.50']);
     expect(pressed()).toEqual(['₹6.5k Dec, ₹6,541.50']);
     expect(yearButton().textContent).toBe('Show all of 2026');
     click(yearButton());
-    expect([text('h3'), yearButton().textContent]).toEqual(['All of 2026', 'Show December 2026']);
+    expect([text('h3'), yearButton().textContent]).toEqual(['All of 2026', 'Show December']);
     for (const choose of [() => {}, () => click(bars()[9])]) {
       render(YEAR);
       choose();
       render([...YEAR, expense('2027-01-01', 50, 1, 25)]);
       expect([text('h3'), text('div > p')]).withContext('the first expense of the new year').toEqual(['January', '₹50.00']);
     }
+  });
+
+  it('goes back to older years and forward again', () => {
+    jasmine.clock().mockDate(new Date('2027-01-02T12:00:00+05:30'));
+    const list = [...YEAR, expense('2027-01-01', 50, 1, 25)];
+    render(list);
+    const [previous, next] = years();
+    expect([text('[aria-label=Year]'), text('h3'), previous.disabled, next.disabled]).withContext('opens with this year').toEqual(['2027', 'January', false, true]);
+    click(previous);
+    expect([text('[aria-label=Year]'), text('h3'), text('div > p'), previous.disabled, next.disabled]).toEqual(['2026', 'December', '₹6,541.50', false, false]);
+    click(yearButton());
+    expect([text('h3'), text('div > p')]).toEqual(['All of 2026', '₹24,441.50']);
+    click(previous);
+    expect([text('h3'), text('div > p'), previous.disabled]).withContext('the first one').toEqual(['June', '₹1,000.00', true]);
+    render([...list, expense('2027-01-02', 1, 1, 1)]);
+    expect(text('h3')).withContext('stays when the group is loaded again').toBe('June');
+    click(next);
+    click(next);
+    expect([text('h3'), text('div > p'), next.disabled]).toEqual(['January', '₹51.00', true]);
+    click(previous);
+    render(list, 'Goa trip', 2);
+    expect(text('h3')).withContext('another group').toBe('January');
+  });
+
+  it('has no arrows when everything was spent this year', () => {
+    render([expense('2026-01-10', 100, 1, 50)]);
+    expect(years()).toEqual([]);
   });
 
   it('nothing spent, and older API without category and share', () => {
