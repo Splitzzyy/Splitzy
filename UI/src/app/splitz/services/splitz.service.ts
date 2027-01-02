@@ -274,7 +274,9 @@ export class SplitzService {
 
   /** For 30 days after deleting it. `restored` is false when it was there already. */
   restoreGroup(groupId: number, request: Idempotent<object>): Observable<{ groupName: string; restored: boolean }> {
-    return this.changing(this.sendOnce('POST', `/api/Group/${groupId}/restore`, request));
+    return this.changing(this.sendOnce('POST', `/api/Group/${groupId}/restore`, request)).pipe(
+      // Erased by now, or only someone else may: what is shown is out of date
+      tap({ error: error => { if ([403, 404].includes(error?.status)) this.changedSubject.next(); } }));
   }
 
   leaveGroup(groupId: number): Observable<any> {

@@ -361,7 +361,7 @@ namespace splitzy_dotnet.Controllers
                         },
                         GroupId = log.DeletedAt == null ? log.GroupId : null,
                         DeletedGroupId = log.DeletedAt == null ? null : log.GroupId,
-                        RestoreUntil = new Group { CreatedByUserId = log.CreatedByUserId }.CanBeDeletedBy(userId) ? log.DeletedAt + Group.DeletedRetention : null,
+                        RestoreUntil = Group.CanBeDeletedBy(log.CreatedByUserId, userId) ? log.DeletedAt + Group.DeletedRetention : null,
                         // Null once the expense is deleted (activity_log.expense_id is ON DELETE SET NULL)
                         ExpenseId = log.ExpenseId,
                         DeletedExpenseId = log.DeletedExpenseId,

@@ -182,8 +182,18 @@ describe('RecentactivityComponent', () => {
         expect(again.request.headers.get('Idempotency-Key')).toBe(lost.request.headers.get('Idempotency-Key'));
         const message = "This group can't be restored any more.";
         again.flush({ code: 'GROUP_NOT_FOUND', message }, { status: 404, statusText: 'Not Found' });
-        await refresh();
+        await feed([BILL]);
         expect(show.calls.mostRecent().args).toEqual([message, 'error']);
+        expect(button('Restore Goa trip')).withContext('loaded again, without the group').toBeUndefined();
+      });
+
+      it('loses the button when someone else became the creator', async () => {
+        await feed([DELETED]);
+        await click('Restore Goa trip');
+        http.expectOne(RESTORE).flush({ code: 'NOT_ALLOWED', message: 'No' }, { status: 403, statusText: 'Forbidden' });
+        await feed([{ ...DELETED, restoreUntil: null }]);
+        expect(rows()).toEqual(['You deleted the group "Goa trip"']);
+        expect(text(document.activeElement)).withContext('focus stays at the row').toContain('You deleted the group');
       });
 
       it('has no button for someone who may not restore it', async () => {

@@ -31,7 +31,9 @@ public partial class Group
     public static DateTime RestorableSince() => DateTime.SpecifyKind(DateTime.UtcNow - DeletedRetention, DateTimeKind.Unspecified);
 
     /// <summary>And restored, while it is deleted.</summary>
-    public bool CanBeDeletedBy(int userId) => CreatedByUserId is null || CreatedByUserId == userId;
+    public bool CanBeDeletedBy(int userId) => CanBeDeletedBy(CreatedByUserId, userId);
+
+    public static bool CanBeDeletedBy(int? createdByUserId, int userId) => createdByUserId is null || createdByUserId == userId;
 
     /// <summary>Resetting and disabling the invite link: the same people as deleting.</summary>
     public bool InviteLinkCanBeManagedBy(int userId) => CanBeDeletedBy(userId);

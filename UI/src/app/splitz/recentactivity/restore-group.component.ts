@@ -4,7 +4,7 @@ import { SplitzService } from '../services/splitz.service';
 import { apiErrorMessage } from '../utils/api-error.util';
 import { IdempotencyKeys } from '../utils/idempotency.util';
 
-/** Brings a deleted group back. The list around it loads again after every change, and then has no such button any more. */
+/** Brings a deleted group back. The list around it loads again after that, and when the API refuses, and then has no such button any more. */
 @Component({
   selector: 'app-restore-group',
   host: { class: 'flex-none' },
@@ -26,9 +26,17 @@ export class RestoreGroupComponent {
     this.splitzService.restoreGroup(this.groupId, this.idempotencyKeys.addTo({})).pipe(finalize(() => this.saving.set(false))).subscribe({
       next: ({ groupName, restored }) => {
         this.splitzService.show(restored ? `${groupName} is back` : `${groupName} was already restored`, restored ? 'success' : 'info');
-        this.host.closest('li')?.focus(); // the button goes away
+        this.keepFocus();
       },
-      error: error => this.splitzService.show(apiErrorMessage(error, 'Could not restore the group. Please try again.'), 'error')
+      error: error => {
+        this.splitzService.show(apiErrorMessage(error, 'Could not restore the group. Please try again.'), 'error');
+        if ([403, 404].includes(error?.status)) this.keepFocus();
+      }
     });
+  }
+
+  /** The button goes away */
+  private keepFocus(): void {
+    this.host.closest('li')?.focus();
   }
 }

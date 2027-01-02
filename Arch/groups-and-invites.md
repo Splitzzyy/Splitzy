@@ -30,7 +30,7 @@ The group overview tells the client what applies: `canDelete`, `canRename`, `can
 - **After 30 days** the hourly cleanup erases the group with everything in it, also its line in Activity.
 - **Deleting an account** also takes the person out of hidden groups.
 
-The rule is in one place: query filters in `SplitzyContext` leave out deleted groups, their memberships and their invite links. Every read and write goes through the membership, so new code gets it for free. Only restoring, the activity feed, account deletion and the cleanup use `IgnoreQueryFilters`.
+The rule is in one place: query filters in `SplitzyContext` leave out deleted groups, their memberships and their invite links. Every read and write goes through the membership, so new code gets it for free. Expenses, payments, balances and the activity log have no filter of their own: a query on them has to start from the caller's memberships, or it also finds what is in deleted groups. Only restoring, the activity feed, account deletion and the cleanup use `IgnoreQueryFilters`.
 
 ## Limits
 
