@@ -16,6 +16,7 @@ erDiagram
   groups {
     int group_id PK
     varchar name
+    varchar currency "INR, USD, ..."
     int created_by_user_id FK "null: unknown"
   }
   expenses {
@@ -81,6 +82,7 @@ erDiagram
   groups {
     int group_id PK
     varchar name
+    varchar currency "INR, USD, ..."
     int created_by_user_id FK "null: unknown"
   }
   group_members {

@@ -10,7 +10,6 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const BAR = 126;
 const LABEL = 20;
 const thisYear = () => +dayInIndia(Date.now()).slice(0, 4);
-const money = (amount: number) => new MoneyPipe().transform(amount);
 
 /** What a group spent: a year by month, and the categories of the chosen month or of the year. */
 @Component({
@@ -45,11 +44,11 @@ export class SpendingComponent {
   readonly bars = computed(() => {
     const { months, highest } = this.spending();
     const height = (month: number) => months[month].amount && Math.max(4, months[month].amount / months[highest!].amount * BAR);
-    const value = (month: number) => months[month].amount && (month === this.month() || month === highest) ? shortMoney(months[month].amount) : '';
+    const value = (month: number) => months[month].amount && (month === this.month() || month === highest) ? shortMoney(months[month].amount, this.overview().currency) : '';
     return months.map(({ amount }, month) => ({
       month, name: MONTHS[month].slice(0, 3), height: height(month), value: value(month),
       // Starts with the text the bar shows, so that speech input finds it
-      label: `${value(month)} ${MONTHS[month].slice(0, 3)}, ${money(amount)}`.trim(),
+      label: `${value(month)} ${MONTHS[month].slice(0, 3)}, ${new MoneyPipe().transform(amount, this.overview().currency)}`.trim(),
       chosen: month === this.month(),
       // Amounts of two months next to each other are wider than their bars: the higher one moves up a line
       raised: month === highest && Math.abs(month - (this.month() ?? month)) === 1 && BAR - height(this.month()!) < LABEL

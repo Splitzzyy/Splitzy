@@ -16,7 +16,7 @@ import { Profile } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 
 /** balance is missing when the numbers of the sidebar don't have it */
-interface OpenGroup { groupId: number; name: string; balance?: number }
+interface OpenGroup { groupId: number; name: string; balance?: number; currency?: string }
 
 const text = (...validators: any[]) => new FormControl('', { nonNullable: true, validators });
 
@@ -142,7 +142,7 @@ export class ProfileComponent implements OnInit {
   get unsettled(): OpenGroup[] {
     if (this.store.failed()) return [];
     return (this.store.data()?.groupWiseSummary ?? []).filter(group => group.netBalance)
-      .map(({ groupId, groupName, netBalance }) => ({ groupId, name: groupName, balance: netBalance }));
+      .map(({ groupId, groupName, netBalance, currency }) => ({ groupId, name: groupName, balance: netBalance, currency }));
   }
 
   get openGroups(): OpenGroup[] {

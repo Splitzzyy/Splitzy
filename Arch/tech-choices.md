@@ -24,7 +24,7 @@ What a developer should know before writing code here: which technology, which c
 - **No version in the address.** Changes only add, and a feature that an older API would ignore is announced by `GET /api/Expense/capabilities`. An Android app that is too old gets `426`. See [Release](system-overview.md#release).
 - **Signed in by default:** `Authorization: Bearer <access token>`. The user always comes from the token, never from the body.
 - **Safe to retry:** send an `Idempotency-Key` with a write. See [Rules for every write](system-overview.md#rules-for-every-write).
-- **Money** is a decimal number with two places, in rupees. `decimal` in C#, `numeric` in the database, never a floating point type. See [Expenses and balances](expenses-and-balances.md).
+- **Money** is a decimal number with two places, in the currency of its group. `decimal` in C#, `numeric` in the database, never a floating point type. See [Expenses and balances](expenses-and-balances.md).
 - **Swagger** lists every endpoint, except in production.
 
 | Status | Means |
@@ -122,4 +122,4 @@ The in-memory database has no locks, constraints or raw SQL, so test anything ab
 
 ## Not there, on purpose or not yet
 
-Redis, GraphQL, WebSockets, microservices, server-side rendering, a second region, autoscaling, several currencies. Before adding one, write down here which problem it solves that the current setup can't.
+Redis, GraphQL, WebSockets, microservices, server-side rendering, a second region, autoscaling, currency conversion. Before adding one, write down here which problem it solves that the current setup can't.

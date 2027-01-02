@@ -4,16 +4,17 @@
 }
 @case ('signedOut') {
 <app-signed-out-page heading="You're invited to a group" text="Log in or create an account to see it. We'll bring you back here.">
+  <ng-container [ngTemplateOutlet]="app" />
   <div class="flex flex-col gap-3">
-    <a routerLink="/login" class="btn btn-main">Log in</a>
+    <a routerLink="/login" class="btn" [class]="isAndroid ? 'btn-outline' : 'btn-main'">Log in</a>
     <a routerLink="/register" class="btn btn-outline">Create an account</a>
   </div>
-  <ng-container [ngTemplateOutlet]="app" />
 </app-signed-out-page>
 }
 @case ('preview') {
 <app-signed-out-page [heading]="heading"
   [text]="preview!.alreadyMember ? 'Nothing more to do here.' : 'Join to see what everyone paid and add your own expenses.'">
+  <ng-container [ngTemplateOutlet]="app" />
   <div class="flex flex-col gap-3">
     <div class="flex items-center gap-3 border-y border-line py-3.5">
       <app-tile [look]="look(preview!.groupName)" [size]="44" />
@@ -22,6 +23,7 @@
         <p class="text-mute wrap-anywhere">
           @if (preview!.creatorFirstName) { Created by {{ preview!.creatorFirstName }} · }
           {{ preview!.memberCount }} {{ preview!.memberCount === 1 ? 'member' : 'members' }}
+          @if (preview!.currency && preview!.currency !== 'INR') { · {{ preview!.currency }} }
         </p>
       </div>
     </div>
@@ -32,11 +34,11 @@
       {{ joining ? 'Joining' : 'Join group' }}</button>
     }
   </div>
-  <ng-container [ngTemplateOutlet]="app" />
 </app-signed-out-page>
 }
 @case ('error') {
 <app-signed-out-page [heading]="errorHeading" [text]="errorMessage" [alert]="true">
+  @if (canRetry) { <ng-container [ngTemplateOutlet]="app" /> }
   <div class="flex flex-col gap-3">
     @if (canRetry) { <button type="button" (click)="loadPreview()" class="btn btn-main">Try again</button> }
     <a routerLink="/dashboard" class="btn" [class]="canRetry ? 'btn-outline' : 'btn-main'">Go to home</a>
@@ -47,8 +49,8 @@
 
 <ng-template #app>
   @if (isAndroid) {
-  <div class="flex flex-wrap justify-center gap-x-6">
-    <a [href]="appLink" class="btn btn-text">Open in app</a>
+  <div class="flex flex-col gap-2">
+    <a [href]="appLink" class="btn btn-main">Open in app</a>
     <a [href]="androidAppUrl" class="btn btn-text">Download the app</a>
   </div>
   }

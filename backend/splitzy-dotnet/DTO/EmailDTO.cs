@@ -7,7 +7,8 @@ namespace splitzy_dotnet.DTO
             string UserName,
             decimal Amount,
             string GroupName,
-            string OwedTo
+            string OwedTo,
+            string? Currency = null
         );
 
     public record GroupAddedRequest(string To, string UserName, string GroupName, string AddedBy);

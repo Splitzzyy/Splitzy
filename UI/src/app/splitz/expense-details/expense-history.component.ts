@@ -65,7 +65,7 @@ let count = 0;
 })
 export class ExpenseHistoryComponent implements OnChanges {
   /** A new object each time the page has loaded it again: the history may have more then */
-  @Input({ required: true }) expense!: { expenseId: number };
+  @Input({ required: true }) expense!: { expenseId: number; currency?: string };
   /** The signed-in person */
   @Input({ required: true }) me!: number;
 
@@ -115,7 +115,7 @@ export class ExpenseHistoryComponent implements OnChanges {
     this.request = this.splitzService.getExpenseHistory(this.expense.expenseId, before).subscribe({
       next: ({ events, more }) => {
         const shown = before == null ? [] : this.rows() ?? [];
-        this.rows.set([...shown, ...events.map(event => historyRow(event, this.me))]);
+        this.rows.set([...shown, ...events.map(event => historyRow(event, this.me, this.expense.currency))]);
         this.more.set(more);
         this.last = events.at(-1)?.id ?? before;
         this.loading.set(false);

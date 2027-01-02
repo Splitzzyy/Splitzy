@@ -36,7 +36,7 @@
     @if (expense.deletedBy; as person) {
     <p class="rounded-[20px] bg-err-bg px-[18px] py-3.5 text-[17px] font-semibold text-err wrap-anywhere">Deleted by {{ person.userId === me ? 'you' : nameOf(person) }}{{ deletedDay() && ', ' + deletedDay() }}</p>
     }
-    <app-receipt [title]="expense.name" [day]="day()" [amount]="expense.amount" [category]="expense.category">
+    <app-receipt [title]="expense.name" [day]="day()" [amount]="expense.amount" [currency]="expense.currency" [category]="expense.category">
       <dl>
         @if (groupName) {
         <div><dt>Group</dt><dd>
@@ -67,7 +67,7 @@
         }
         <ul [class.lg:hidden]="list.short">
           @for (person of list.people; track person.userId) {
-          <li><app-avatar [name]="person.userName" [userId]="person.userId" [size]="28" class="text-xs" /><span class="flex-1">{{ nameOf(person) }}</span><span>{{ person.amount | money }}</span></li>
+          <li><app-avatar [name]="person.userName" [userId]="person.userId" [size]="28" class="text-xs" /><span class="flex-1">{{ nameOf(person) }}</span><span>{{ person.amount | money:expense.currency }}</span></li>
           }
         </ul>
       </section>
@@ -79,7 +79,7 @@
       </section>
       }
       @if (!expense.deletedBy) {
-      <p class="mt-3 flex justify-between gap-4 rounded-xl px-4 py-3 text-base font-bold tabular-nums" [class]="mine().lent ? 'bg-get-bg text-get' : 'bg-tint text-on-tint'"><span>{{ mine().text }}</span><span>{{ mine().amount | money }}</span></p>
+      <p class="mt-3 flex justify-between gap-4 rounded-xl px-4 py-3 text-base font-bold tabular-nums" [class]="mine().lent ? 'bg-get-bg text-get' : 'bg-tint text-on-tint'"><span>{{ mine().text }}</span><span>{{ mine().amount | money:expense.currency }}</span></p>
       }
     </app-receipt>
     </div>
@@ -91,7 +91,7 @@
         <li class="flex items-center gap-3 py-[5px]">
           <app-avatar [name]="person.userName" [userId]="person.userId" [size]="28" class="text-xs" />
           <span class="min-w-0 flex-1 wrap-anywhere">{{ nameOf(person) }}</span>
-          <span class="font-semibold tabular-nums">{{ person.amount | money }}</span>
+          <span class="font-semibold tabular-nums">{{ person.amount | money:expense.currency }}</span>
         </li>
         }
       </ul>
@@ -141,7 +141,7 @@
 
 @defer (when editing()) {
 @if (editing() && members(); as members) {
-<app-expense-modal [groupId]="groupId!" [groups]="groupName ? [{ groupId: groupId!, groupName }] : []" [members]="$any(members)" [currentUserId]="me" [expenseId]="expenseId" addOrEdit="Edit"
+<app-expense-modal [groupId]="groupId!" [groups]="groupName ? [{ groupId: groupId!, groupName, currency: expense()?.currency }] : []" [members]="$any(members)" [currentUserId]="me" [expenseId]="expenseId" addOrEdit="Edit"
   [saving]="saving()" [error]="saveError()" (close)="editing.set(false)" (edit)="save($event)" />
 }
 } @error {

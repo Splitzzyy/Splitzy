@@ -8,7 +8,7 @@ import { AvatarComponent } from '../../shared/avatar.component';
 import { groupBalance, groupLook } from '../../shared/group-look';
 import { IconComponent } from '../../shared/icon.component';
 import { IconName } from '../../shared/icons';
-import { MoneyPipe } from '../../shared/money.pipe';
+import { currencySymbol, MoneyPipe } from '../../shared/money.pipe';
 import { StartWithGroupComponent } from '../../shared/start-with-group.component';
 import { TileComponent } from '../../shared/tile.component';
 import { ExpenseDetailsComponent } from '../expense-details/expense-details.component';
@@ -18,7 +18,7 @@ import { ActivityRowComponent } from '../recentactivity/activity-row.component';
 import { ActivityRow, activityRows, target } from '../recentactivity/activity-rows';
 import { DashboardStore } from '../services/dashboard.store';
 import { SplitzService } from '../services/splitz.service';
-import { Debt, PersonAmount } from '../splitz.model';
+import { CurrencyBalances, Debt, PersonAmount } from '../splitz.model';
 import { apiErrorMessage } from '../utils/api-error.util';
 import { debtsWith, SettleupComponent } from './settleup/settleup.component';
 
@@ -47,26 +47,40 @@ export class DashboardComponent implements OnInit {
 
   /** Null until they are loaded */
   readonly groups = computed(() => this.store.data() && (this.store.data()!.groupWiseSummary ?? []).map(group =>
-    ({ ...group, look: groupLook(group.groupName), ...groupBalance(group.netBalance) })));
+    ({ ...group, look: groupLook(group.groupName), ...groupBalance(group.netBalance, group.currency) })));
   /** Whom the person owes first, then by amount */
   readonly people = computed(() => {
     const byAmount = (list: PersonAmount[] | undefined, owe: boolean) =>
-      [...list ?? []].sort((a, b) => b.amount - a.amount).map(person => ({ ...person, owe, where: where(person.groups) }));
-    return [...byAmount(this.store.data()?.oweTo, true), ...byAmount(this.store.data()?.owedFrom, false)];
+      [...list ?? []].sort((a, b) => b.amount - a.amount).map(person => ({ ...person, owe, where: where(person.groups), others: this.others(person.id) }));
+    return [...byAmount(this.store.shown()?.oweTo, true), ...byAmount(this.store.shown()?.owedFrom, false)];
   });
   /** Not when debts in different groups cancel out: those are still to be paid. */
   readonly settled = computed(() => !this.people().length && !this.groups()?.some(group => group.netBalance));
   readonly cards = computed((): { label: string; icon: IconName; amount: number; note: string; look: string }[] => {
-    const { totalBalance = 0, youOwe = 0, youAreOwed = 0, oweTo, owedFrom } = this.store.data() ?? {};
+    const { totalBalance = 0, youOwe = 0, youAreOwed = 0, oweTo, owedFrom, currency } = this.store.shown() ?? {};
     return [
       {
         label: totalBalance > 0 ? "Overall, you're owed" : totalBalance < 0 ? 'Overall, you owe' : this.settled() ? "You're all settled" : "Overall, you're even",
-        icon: 'wallet', amount: Math.abs(totalBalance), note: 'Across all your groups', look: 'bg-hero text-on-hero'
+        icon: 'wallet', amount: Math.abs(totalBalance), note: this.store.balances().length > 1 ? `Across your ${currency} groups` : 'Across all your groups', look: 'bg-hero text-on-hero'
       },
       { label: 'You owe', icon: 'arrow-up', amount: youOwe, note: people(oweTo?.length ?? 0, 'to'), look: youOwe ? 'bg-owe-bg text-owe' : NOTHING },
       { label: "You're owed", icon: 'arrow-down', amount: youAreOwed, note: people(owedFrom?.length ?? 0, 'by'), look: youAreOwed ? 'bg-get-bg text-get' : NOTHING }
     ];
   });
+
+  /** What is open with a person in the currencies not shown. The amount says the currency if it has no symbol of its own: AED 385.00 */
+  private others(id: number) {
+    const inCurrency = ({ currency, oweTo, owedFrom }: CurrencyBalances) => [
+      ...(oweTo ?? []).map(person => ({ ...person, owe: true })), ...(owedFrom ?? []).map(person => ({ ...person, owe: false }))
+    ].filter(person => person.id === id).map(({ amount, owe }) => ({ currency, amount, owe, name: currencySymbol(currency).length > 1 ? '' : ` in ${currency}` }));
+    return this.store.balances().filter(({ currency }) => currency !== this.store.shown().currency).flatMap(inCurrency);
+  }
+
+  /** Shows another currency, and stays at the person */
+  showOther(currency: string, id: number): void {
+    this.store.pick(currency);
+    afterNextRender(() => document.querySelector<HTMLElement>(`#person-${id} ~ div button`)?.focus(), { injector: this.injector });
+  }
 
   /** What the open settle-up form was opened with */
   readonly settling = signal<Debt[] | null>(null);
@@ -129,7 +143,7 @@ export class DashboardComponent implements OnInit {
   settle({ id, name, groups, owe }: PersonAmount & { owe: boolean }): void {
     const { userId, userName, groupWiseSummary } = this.store.data()!;
     if (groups?.length) {
-      this.settling.set(debtsWith({ id, name }, { id: userId, name: userName }, groups));
+      this.settling.set(debtsWith({ id, name }, { id: userId, name: userName }, groups, this.store.shown().currency));
       return;
     }
     // An older API doesn't say in which group. The debt can only be in one where the signed-in person owes, or is owed, something.
@@ -146,7 +160,7 @@ export class DashboardComponent implements OnInit {
     };
     const fallback = "The reminder wasn't sent. Please try again.";
     set('sending');
-    this.splitzService.sendReminder({ owedUserId: id, owedToUserId: this.store.data()!.userId, amount }).subscribe({
+    this.splitzService.sendReminder({ owedUserId: id, owedToUserId: this.store.data()!.userId, amount, currency: this.store.shown().currency }).subscribe({
       next: answer => {
         if (!answer?.success) return refused(answer?.message || fallback);
         set('sent');

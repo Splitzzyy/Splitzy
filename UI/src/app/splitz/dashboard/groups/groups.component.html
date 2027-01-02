@@ -25,7 +25,7 @@
       }
     </div>
     @if (overview()) {
-    @let amount = (balance() < 0 ? -balance() : balance()) | money;
+    @let amount = (balance() < 0 ? -balance() : balance()) | money:overview()!.currency;
     <div class="@container relative mt-3 h-[76px] lg:mt-4 lg:h-[84px]">
       <p class="text-sm">{{ balanceLabel() }}</p>
       <p class="text-[length:min(44px,var(--fits))] leading-[1.15] font-bold tracking-[-.045em] tabular-nums lg:text-[length:min(52px,var(--fits))]" [style.--fits]="165 / amount.length + 'cqw'">{{ amount }}</p>
@@ -114,6 +114,13 @@
     <div class="rounded-card border border-line bg-card px-[22px] py-6">
       <h2 class="text-2xl font-bold tracking-[-.03em]">Ready for the first expense</h2>
       <p class="mt-2.5 text-mute wrap-anywhere">{{ invited() ? invited() + ' You can add expenses before they join.' : 'Add what someone paid, and Splitzy works out who owes whom.' }}</p>
+      @if (group.canChangeCurrency || (group.currency ?? 'INR') !== 'INR') {
+      <div class="mt-5 flex items-center justify-between gap-3 border-t border-line pt-3">
+        <p><span class="block text-sm text-mute">Currency</span><span class="font-semibold">{{ currencyName(group.currency!) }}</span></p>
+        @if (group.canChangeCurrency) {<button type="button" aria-label="Change currency" class="btn btn-text btn-sm flex-none" (click)="changingCurrency.set(true)">Change</button>}
+      </div>
+      <p class="mt-1 text-sm text-mute">Fixed after the first expense or payment.</p>
+      }
     </div>
     <button type="button" class="btn btn-main" (click)="addExpense()"><app-icon name="plus" [size]="18" [stroke]="2.4" />Add an expense</button>
     <button type="button" class="btn btn-outline" (click)="showMembers.set(true)"><app-icon name="user-plus" [size]="18" />Invite more people</button>
@@ -131,14 +138,19 @@
   }
   @if (adding()) {
   @defer (on immediate) {
-  <app-expense-modal [groupId]="groupId" [groups]="[{ groupId, groupName: group.name }]" [members]="group.members" [currentUserId]="me" addOrEdit="Add" [saving]="saving()" [error]="saveError()"
+  <app-expense-modal [groupId]="groupId" [groups]="[{ groupId, groupName: group.name, currency: group.currency }]" [members]="group.members" [currentUserId]="me" addOrEdit="Add" [saving]="saving()" [error]="saveError()"
     (close)="adding.set(false)" (save)="save($event)" />
   } @error { <ng-container [ngTemplateOutlet]="notLoaded" /> }
   }
   @if (settling(); as debt) {
   @defer (on immediate) {
-  <app-settleup [debt]="debt === 'any' ? undefined : debt" [group]="{ groupId, groupName: group.name }" [members]="group.userSummaries"
+  <app-settleup [debt]="debt === 'any' ? undefined : debt" [group]="{ groupId, groupName: group.name, currency: group.currency }" [members]="group.userSummaries"
     (changed)="reload.next()" (close)="settling.set(null)" />
+  } @error { <ng-container [ngTemplateOutlet]="notLoaded" /> }
+  }
+  @if (changingCurrency()) {
+  @defer (on immediate) {
+  <app-change-currency [groupId]="groupId" [currency]="group.currency!" (close)="changingCurrency.set(false)" (changed)="reload.next()" />
   } @error { <ng-container [ngTemplateOutlet]="notLoaded" /> }
   }
   @if (showMembers()) {

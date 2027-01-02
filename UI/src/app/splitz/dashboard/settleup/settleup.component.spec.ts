@@ -7,6 +7,7 @@ import { Router, provideRouter } from '@angular/router';
 import { environment } from '../../../../environments/environment';
 import { until } from '../../../testing/http-testing';
 import { expectSavedOnce } from '../../../testing/save-once';
+import { DashboardStore } from '../../services/dashboard.store';
 import { SplitzService } from '../../services/splitz.service';
 import { Debt, MemberBalance } from '../../splitz.model';
 import { ToastComponent } from '../../toast/toast.component';
@@ -27,13 +28,13 @@ class PageComponent {
   open = false;
   debt?: Debt;
   debts: Debt[] = [];
-  group?: { groupId: number; groupName: string };
+  group?: { groupId: number; groupName: string; currency?: string };
   members: MemberBalance[] = [];
   reloads = 0;
 }
 
 const me = { id: 7, name: 'Ananya Nair' }, riya = { id: 8, name: 'Riya' }, dev = { id: 9, name: 'Dev' }, meera = { id: 10, name: 'Meera' };
-const debt = (from: Debt['from'], to: Debt['to'], amount: number, groupId = 1, groupName = 'Goa trip'): Debt => ({ groupId, groupName, from, to, amount });
+const debt = (from: Debt['from'], to: Debt['to'], amount: number, groupId = 1, groupName = 'Goa trip', currency = 'INR'): Debt => ({ groupId, groupName, currency, from, to, amount });
 const balance = (person: Debt['from'], amount: number): MemberBalance => ({ userId: person.id, name: person.name, balance: amount });
 
 describe('SettleupComponent', () => {
@@ -391,7 +392,7 @@ describe('SettleupComponent', () => {
       expect(text('footer')).toContain("Pay Riya your usual way first. Splitzy records the payment, it doesn't move money.");
       const request = sentAll();
       refresh();
-      expect(request.request.body).toEqual({ paidByUserId: 7, paidToUserId: 8, amount: 300 });
+      expect(request.request.body).toEqual({ paidByUserId: 7, paidToUserId: 8, amount: 300, currency: 'INR' });
       expect(button('Recording payment').disabled).toBeTrue();
       expect([...fixture.nativeElement.querySelectorAll('li button')].every(b => b.disabled)).withContext('no single group meanwhile').toBeTrue();
       fixture.debugElement.query(By.directive(SettleupComponent)).componentInstance.saveAll();
@@ -406,7 +407,7 @@ describe('SettleupComponent', () => {
       expect(text('dialog h2')).toBe('Record payment');
       expect(text('section')).toBe('RASettle everything with Riya₹0.20Riya paid you, for 2 groups together');
       expect(text('footer')).toContain('Record this once you have received all of it. For a part, choose a group.');
-      expect(sentAll().request.body).toEqual({ paidByUserId: 8, paidToUserId: 7, amount: 0.2 });
+      expect(sentAll().request.body).toEqual({ paidByUserId: 8, paidToUserId: 7, amount: 0.2, currency: 'INR' });
     });
 
     it('is not offered when the debts cancel out', () => {
@@ -440,7 +441,7 @@ describe('SettleupComponent', () => {
       expect(text('section')).toContain('₹450.50');
       expect(page.reloads).toBe(1);
       await until(() => document.activeElement === element('section'));
-      expect(sentAll().request.body).toEqual({ paidByUserId: 7, paidToUserId: 8, amount: 450.5 });
+      expect(sentAll().request.body).toEqual({ paidByUserId: 7, paidToUserId: 8, amount: 450.5, currency: 'INR' });
     });
 
     it('turns around when they owe you now', () => {
@@ -448,7 +449,7 @@ describe('SettleupComponent', () => {
       changedTo([1, 'Flat', -100], [2, 'Goa', 200]);
       expect(alert()).toBe('The balance has changed. Riya owes you ₹100.00 now.');
       expect(text('section')).toContain('Riya paid you, for 2 groups together');
-      expect(sentAll().request.body).toEqual({ paidByUserId: 8, paidToUserId: 7, amount: 100 });
+      expect(sentAll().request.body).toEqual({ paidByUserId: 8, paidToUserId: 7, amount: 100, currency: 'INR' });
     });
 
     it('becomes the form of the only group that is left', () => {
@@ -608,5 +609,45 @@ describe('SettleupComponent', () => {
         .withContext(`${width}px`).toEqual([]);
       page.defaultView!.frameElement!.remove();
     }
+  });
+
+  describe('in dollars', () => {
+    const dollars = [debt(me, riya, 136, 4, 'New York', 'USD'), debt(riya, me, 50, 5, 'Boston', 'USD')];
+    const groupsIn = (...currencies: string[]) => {
+      TestBed.inject(DashboardStore).load();
+      http.expectOne(environment.apiBaseUrl + environment.endpoints.DASHBOARD).flush({ userName: 'Ananya Nair', groupWiseSummary: currencies.map((currency, groupId) => ({ groupId, currency, netBalance: 1 })) });
+    };
+
+    it('settles everything in this currency, and says that it is only that', () => {
+      groupsIn('INR', 'USD');
+      show({ debts: dollars });
+      expect(text('section')).toContain('Settle everything in USD with Riya$86.00');
+      expect(text('ul')).toContain('You owe Riya $136.00');
+      click('Settle everything');
+      const request = http.expectOne(`${environment.apiBaseUrl}/api/Settleup/settle-person`);
+      expect(request.request.body).toEqual({ paidByUserId: 7, paidToUserId: 8, amount: 86, currency: 'USD' });
+      request.flush({ code: 'BALANCE_CHANGED', currency: 'USD', groups: [{ groupId: 4, groupName: 'New York', amount: -20 }] }, { status: 409, statusText: 'Conflict' });
+      refresh();
+      expect(text('[role=alert]')).toBe('The balance has changed. You owe Riya $20.00 now.');
+      expect(text('#settle-note')).toBe('This settles everything in USD with Riya');
+      type('5');
+      expect(text('#settle-note')).toBe('You will still owe $15.00');
+      expect(text('.big-amount')).toBe('$');
+      expect(text()).toContain('Use the full $20.00');
+    });
+
+    it('does not name the currency to someone who has only one', () => {
+      groupsIn('USD', 'USD');
+      show({ debts: dollars });
+      expect(text('section')).toContain('Settle everything with Riya$86.00');
+    });
+
+    it('keeps the currency when the people are changed', () => {
+      show({ group: { groupId: 1, groupName: 'New York', currency: 'USD' }, members: [balance(me, -20), balance(riya, 15), balance(dev, 5)] });
+      choose('#settle-to', dev);
+      expect(text('#settle-note')).toContain('This settles everything');
+      type('6');
+      expect(text('#settle-note')).toContain('$1.00 more');
+    });
   });
 });

@@ -24,6 +24,11 @@ describe('AppComponent', () => {
     expect(app).toBeTruthy();
   });
 
+  it('has the notice about the new address on every page', () => {
+    const fixture = TestBed.createComponent(AppComponent);
+    expect(fixture.nativeElement.querySelector('app-new-address-notice')).not.toBeNull();
+  });
+
   it('starts when the browser blocks IndexedDB', () => {
     spyOn(indexedDB, 'deleteDatabase').and.throwError(new DOMException('denied', 'SecurityError'));
     expect(() => TestBed.createComponent(AppComponent)).not.toThrow();

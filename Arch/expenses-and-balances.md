@@ -17,6 +17,16 @@ Each member of a group has one stored number, `group_balances.net_balance`. Posi
 
 Every row adds up to zero, so the group always does too. That is the invariant to protect: if a group drifts by a paisa, nobody can settle it and it can't be deleted (this happened, see [Balance repair](balance-repair.md)).
 
+## Currency (#328)
+
+Each group has one currency, `groups.currency`, and every amount in it is in that currency. There are no exchange rates.
+
+- **Currencies are never added together.** Inside a group nothing can go wrong. Everything that sums over groups does it per currency: the totals on Home, settling with a person, and reminders. Riya can owe you ₹500 while you owe her $20, and neither changes the other.
+- **It can change until the first expense or payment**, by whoever can rename the group. Deleted expenses count too: restoring ₹500 must not bring back $500. The change takes the group lock, like every write of money.
+- **An expense can say which currency it means** (`currency` in `AddExpense`). If the group has another one by now, the answer is `409` with `CURRENCY_CHANGED`. The web app always sends it.
+- **Older clients** know only rupees. The old fields of the dashboard therefore count only groups in rupees; `currencies` has all. A request to settle or remind without a currency means rupees. In a group with another currency an old Android app would still show ₹, so raise `AppVersion:AndroidMinimumVersionCode` before other currencies are allowed.
+- **Which currencies a new group can have** is the setting `Currencies`. Groups that have one keep it when it is taken off the list. Only currencies with two decimals are known (`Extensions/Currency.cs`), because all rounding is to two.
+
 ## Writing an expense
 
 ```mermaid
@@ -49,7 +59,7 @@ For an equal split, the web app decides who gets the extra paise. It rotates wit
 `ExpenseSimplifier` turns the balances into transfers: the largest debtor pays the largest creditor, and so on until everyone is at zero. This gives few transfers, not always the fewest possible.
 
 - Nothing is stored. The dashboard and the group page both compute it, with members sorted by id, so equal amounts are paired the same way in both.
-- The dashboard nets a person's transfers across groups and lists the part of each group. A payment always belongs to one group; settling with a person records one in each (below).
+- The dashboard nets a person's transfers across the groups of each currency and lists the part of each group. A payment always belongs to one group; settling with a person records one in each (below).
 
 ## Settling up
 
@@ -61,7 +71,7 @@ Any member can record a payment, also between two others, so `settlements.record
 
 ### With a person, in all groups (#305)
 
-You owe Riya 500 in *Flat*, and she owes you 200 in *Goa*. Home says that you owe her 300. `POST /api/Settleup/settle-person` records that one payment of 300 as what it settles: you to Riya 500 in *Flat*, Riya to you 200 in *Goa*. So each group still adds up to zero, and Activity shows a row per group.
+You owe Riya 500 in *Flat*, and she owes you 200 in *Goa*. Home says that you owe her 300. `POST /api/Settleup/settle-person` records that one payment of 300 as what it settles: you to Riya 500 in *Flat*, Riya to you 200 in *Goa*. So each group still adds up to zero, and Activity shows a row per group. It is always about the groups of one currency.
 
 - **All groups or none.** They are locked together, in the order of their ids, so two requests can't wait for each other.
 - **Only the full net.** For a part it wouldn't be clear which group it reduces. A part can still be paid in one group.
@@ -103,6 +113,6 @@ Limits: any member may restore, without a time limit. An expense deleted before 
 
 ## Limits
 
-- An expense or a balance: at most ₹99,999,999.99
+- An expense or a balance: at most 99,999,999.99 in any currency
 - Name 255 characters, note 500
-- Rupees only. The currency isn't stored.
+- No conversion, and no several currencies in one group.

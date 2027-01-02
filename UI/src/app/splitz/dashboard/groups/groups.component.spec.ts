@@ -137,6 +137,87 @@ describe('GroupsComponent', () => {
       await opened(MembersDialogComponent);
     });
 
+    describe('currency', () => {
+      const empty = (more: Partial<GroupOverview>) => ({ ...fresh([['Me'], ['Bob']]), ...more });
+      const CURRENCY = api('/api/Group/1/currency');
+      const dropdown = () => page().querySelector<HTMLSelectElement>('#change-currency')!;
+      const change = async (to: string) => {
+        press('Change currency');
+        await until(() => (refresh(), !!dropdown()), 2000);
+        dropdown().value = to;
+        dropdown().dispatchEvent(new Event('change'));
+        press('Save');
+      };
+      const allow = () => {
+        TestBed.inject(DashboardStore).load();
+        http.expectOne(api(environment.endpoints.DASHBOARD)).flush({ userName: 'Me', groupWiseSummary: [], newGroupCurrencies: ['INR', 'USD'], newGroupCurrency: 'INR' });
+      };
+
+      it('is not mentioned while there are only rupees', async () => {
+        await open(empty({ currency: 'INR', canChangeCurrency: false }));
+        expect(text()).not.toContain('Currency');
+      });
+
+      it('is shown to everyone, but only some can change it', async () => {
+        await open(empty({ currency: 'GBP', canChangeCurrency: false }));
+        expect(text()).toContain('CurrencyGBP · British Pound');
+        expect(text()).toContain('£0.00');
+        expect(buttons('Change currency')).toEqual([]);
+      });
+
+      it('can be changed, and the page is loaded again', async () => {
+        await open(empty({ currency: 'GBP', canChangeCurrency: true }));
+        allow();
+        await change('USD');
+        const request = http.expectOne(CURRENCY);
+        expect([request.request.method, request.request.body]).toEqual(['PUT', { currency: 'USD' }]);
+        expect(request.request.headers.get('Idempotency-Key')).toBeTruthy();
+        request.flush({});
+        http.expectOne(api(environment.endpoints.DASHBOARD));
+        expect(show).toHaveBeenCalledOnceWith('Currency changed', 'success');
+        await reloaded(empty({ currency: 'USD', canChangeCurrency: true }));
+        expect(text()).toContain('CurrencyUSD · US Dollar');
+        expect(dropdown()).toBeNull();
+      });
+
+      it('says that the others are loading, and offers to try again when that fails', async () => {
+        await open(empty({ currency: 'GBP', canChangeCurrency: true }));
+        press('Change currency');
+        await until(() => (refresh(), !!dropdown()), 2000);
+        const offered = () => [...dropdown().options].map(option => option.value);
+        const answer = () => http.expectOne(api(environment.endpoints.DASHBOARD));
+        expect(offered()).toEqual(['GBP']);
+        expect(text('app-change-currency')).toContain('Loading the other currencies');
+        answer().flush('', { status: 500, statusText: 'Error' });
+        refresh();
+        expect(text('app-change-currency')).toContain("The other currencies didn't load.");
+        press('Try again');
+        answer().flush({ userName: 'Me', groupWiseSummary: [], newGroupCurrencies: ['INR', 'USD'], newGroupCurrency: 'INR' });
+        refresh();
+        expect(offered()).toEqual(['GBP', 'INR', 'USD']);
+        expect(dropdown().value).toBe('GBP');
+        expect(text('app-change-currency')).not.toContain('other currencies');
+      });
+
+      it('offers the one it has, also when new groups cannot have it', async () => {
+        await open(empty({ currency: 'GBP', canChangeCurrency: true }));
+        allow();
+        await change('GBP');
+        expect(dropdown()).withContext('nothing to save').toBeNull();
+      });
+
+      it('says why it cannot be changed any more, and loads what was added meanwhile', async () => {
+        await open(empty({ currency: 'GBP', canChangeCurrency: true }));
+        allow();
+        await change('USD');
+        const message = 'The currency is fixed after the first expense or payment.';
+        http.expectOne(CURRENCY).flush({ code: 'CURRENCY_LOCKED', message }, { status: 409, statusText: 'Conflict' });
+        expect(text('app-change-currency [role=alert]')).toBe(message);
+        await reloaded(group({ currency: 'GBP' }));
+        expect(text('app-change-currency [role=alert]')).withContext('the reason stays').toBe(message);
+      });
+    });
+
     for (const [members, expected] of [
       [[['Me'], ['Bob']], 'Add what someone paid, and Splitzy works out who owes whom.'],
       [[['Me', true], ['Bob', false]], 'Bob has been invited by email. You can add expenses before they join.'],
@@ -753,4 +834,26 @@ describe('GroupsComponent', () => {
       }
     });
   }
+
+  it('shows every amount in the currency of the group, and passes it to the forms', async () => {
+    await open(group({ currency: 'USD', settlements: [{ settlementId: 5, paidByUserId: 7, paidByName: 'Me', paidToUserId: 8, paidToName: 'Bob', amount: 3, createdAt: '2026-01-02T09:00:00' }] }));
+    expect(text()).toContain('You owe$100.00');
+    expect(text()).not.toContain('₹');
+    press('Settle up');
+    expect((await opened(SettleupComponent)).debt!.currency).toBe('USD');
+    dialog(SettleupComponent).close.emit();
+    press('Add expense');
+    expect((await opened(ExpenseModalComponent)).currency).toBe('USD');
+  });
+
+  it('shows the new currency in the open form when the API refuses the old one', async () => {
+    await open(group({ currency: 'USD' }));
+    press('Add expense');
+    const form = await opened(ExpenseModalComponent);
+    form.save.emit({ name: 'Tea' });
+    const message = 'The currency of this group has changed. Check the amount and try again.';
+    http.expectOne(api(environment.endpoints.EXPENSE)).flush({ code: 'CURRENCY_CHANGED', message }, { status: 409, statusText: 'Conflict' });
+    await reloaded(group({ currency: 'EUR' }));
+    expect([form.currency, form.error]).toEqual(['EUR', message]);
+  });
 });

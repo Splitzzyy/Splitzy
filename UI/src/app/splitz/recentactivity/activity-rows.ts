@@ -18,7 +18,7 @@ export interface Payment {
 export interface ActivityRow {
   key: string;
   day: string;
-  /** For the filters: people joining or leaving, and a renamed group, are only under All */
+  /** For the filters: people joining or leaving, and a renamed group or its new currency, are only under All */
   kind: 'expense' | 'payment' | 'other';
   text: string;
   /** What an edit changed */
@@ -32,6 +32,8 @@ export interface ActivityRow {
   icon?: IconName;
   label?: string;
   amount?: number;
+  /** Of the group */
+  currency?: string;
   /** What the expense means for the person: 1 lent, green with a plus; -1 their share, red with a minus, also of what they paid themselves */
   sign?: 1 | -1;
   /** The row opens it */
@@ -60,6 +62,7 @@ export function activityRows(items: ActivityItem[], now = Date.now()): ActivityR
     day: dayLabel(item.createdAt, now) || 'No date',
     groupId: item.groupId ?? undefined,
     groupName: item.groupName,
+    currency: item.currency,
     category: item.category ?? undefined,
     expenseId: item.expenseId ?? item.deletedExpenseId ?? undefined,
     deleted: !item.expenseId && !!item.deletedExpenseId,
@@ -74,7 +77,7 @@ function content(item: ActivityItem): Partial<ActivityRow> & Pick<ActivityRow, '
       // "info" is the log of an expense that is gone, or older than the ones an older API sends
       return impact.type === 'info' ? { kind: 'expense', text: `${actor} added "${what}"` }
         : { kind: 'expense', text: what, paid: `${actor} paid`, ...share(item), ...original(item) };
-    case 'updated': return { kind: 'expense', text: `${actor} edited "${what}"`, note: note(item) };
+    case 'updated': return item.logType === 'ChangeCurrency' ? { kind: 'other', text: `${actor} changed ${what}`, icon: 'pencil' } : { kind: 'expense', text: `${actor} edited "${what}"`, note: note(item) };
     case 'deleted': return { kind: 'expense', text: `${actor} deleted "${what}"`, icon: 'trash-2', deletion: true };
     case 'restored': return { kind: 'expense', text: `${actor} restored "${what}"` };
     case 'settleup': {
@@ -107,10 +110,10 @@ function original({ original }: ActivityItem): Partial<ActivityRow> {
 
 const list = new Intl.ListFormat('en-GB');
 
-function note({ changes }: ActivityItem): string | undefined {
+function note({ changes, currency }: ActivityItem): string | undefined {
   if (!changes) return undefined;
   const { name, amount, category, payers, shares, added, addedCount, removed, removedCount, expenseDate, note } = changes;
-  const money = (value: number) => new MoneyPipe().transform(value);
+  const money = (value: number) => new MoneyPipe().transform(value, currency);
   const people = (names: string[], count: number) => {
     const others = count - names.length;
     return list.format([...names.map(who => who === 'You' ? 'you' : who), ...others > 0 ? [`${others} other${others === 1 ? '' : 's'}`] : []]);

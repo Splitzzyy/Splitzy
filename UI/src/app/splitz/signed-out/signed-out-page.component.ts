@@ -37,7 +37,7 @@ let shown = -1;
       </main>
       <aside (mouseenter)="paused = true" (mouseleave)="paused = false" class="m-4 hidden w-[calc(50%-32px)] flex-none flex-col items-center justify-center gap-10 overflow-hidden rounded-[28px] bg-tint px-8 py-10 text-on-tint lg:flex">
         @for (item of [example()]; track item.title) {
-        <app-receipt aria-hidden="true" [title]="item.title" [day]="day" [amount]="item.amount" [category]="item.category" class="w-full max-w-[330px] -rotate-4 text-ink">
+        <app-receipt aria-hidden="true" [title]="item.title" [day]="day" [amount]="item.amount" currency="INR" [category]="item.category" class="w-full max-w-[330px] -rotate-4 text-ink">
           <dl>
             <div><dt>Group</dt><dd class="text-brand">{{ item.group }}</dd></div>
             <div><dt>Category</dt><dd>{{ item.name }}</dd></div>
@@ -48,12 +48,12 @@ let shown = -1;
             <h3>{{ list.title }}</h3>
             <ul>
               @for (name of list.names; track name) {
-              <li><app-avatar [name]="name" [userId]="name === 'You' ? 1 : name.length" [size]="28" class="text-xs" /><span class="flex-1">{{ name }}</span><span>{{ list.amount | money }}</span></li>
+              <li><app-avatar [name]="name" [userId]="name === 'You' ? 1 : name.length" [size]="28" class="text-xs" /><span class="flex-1">{{ name }}</span><span>{{ list.amount | money:'INR' }}</span></li>
               }
             </ul>
           </section>
           }
-          <p class="mt-3 flex justify-between gap-4 rounded-xl px-4 py-3 text-base font-bold" [class]="item.lent ? 'bg-get-bg text-get' : 'bg-tint text-on-tint'"><span>{{ item.lent ? 'You lent' : 'Your share' }}</span><span>{{ item.amount / 2 | money }}</span></p>
+          <p class="mt-3 flex justify-between gap-4 rounded-xl px-4 py-3 text-base font-bold" [class]="item.lent ? 'bg-get-bg text-get' : 'bg-tint text-on-tint'"><span>{{ item.lent ? 'You lent' : 'Your share' }}</span><span>{{ item.amount / 2 | money:'INR' }}</span></p>
         </app-receipt>
         }
         <p class="text-center text-[clamp(28px,2.6vw,38px)] leading-[1.15] font-bold tracking-[-.045em]">Your people. Your plans.<br><span class="text-brand">All balanced.</span></p>

@@ -8,6 +8,18 @@
           class="h-[58px] w-full rounded-field bg-track px-4 text-xl placeholder:text-mute">
       </div>
 
+      @if (currencies.length) {
+      <div class="flex flex-col gap-2">
+        <label for="group-currency" class="text-lg font-semibold">Currency</label>
+        <select #currencyField id="group-currency" (change)="currency = currencyField.value" aria-describedby="group-currency-note" class="h-[50px] leading-[50px] w-full rounded-field bg-track pl-4">
+          @for (code of currencies; track code) {
+          <option [value]="code" [selected]="code === currency">{{ currencyName(code) }}</option>
+          }
+        </select>
+        <p id="group-currency-note" class="text-sm text-mute">For everything in this group. You can change it until the first expense or payment.</p>
+      </div>
+      }
+
       <div class="flex flex-col gap-2">
         <label for="group-email" class="text-lg font-semibold">Add people by email</label>
         <div class="flex gap-2.5">

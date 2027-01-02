@@ -34,10 +34,11 @@ const LOOKS: Record<string, Look> = {
 };
 
 const clock = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true });
-const money = (amount: number | null) => new MoneyPipe().transform(amount);
+type Money = (amount: number | null) => string;
 
 /** An event of GET /api/Expense/{id}/history as text. */
-export function historyRow(event: ExpenseEvent, me: number): HistoryRow {
+export function historyRow(event: ExpenseEvent, me: number, currency: string | undefined): HistoryRow {
+  const money: Money = amount => new MoneyPipe().transform(amount, currency);
   const time = serverTime(event.createdAt);
   return {
     id: event.id,
@@ -45,7 +46,7 @@ export function historyRow(event: ExpenseEvent, me: number): HistoryRow {
     look: LOOKS[event.type] ?? { icon: 'info', colors: 'bg-tint text-on-tint' },
     time: time > 0 ? new Date(time).toISOString() : undefined,
     day: time > 0 ? `${dayLabel(event.createdAt)}, ${clock.format(time)}` : '',
-    lines: event.type === 'updated' && event.changes ? changes(event.changes, me) : state(event, me)
+    lines: event.type === 'updated' && event.changes ? changes(event.changes, me, money) : state(event, me, money)
   };
 }
 
@@ -54,7 +55,7 @@ const fullDay = (day: string | null) => day ? plainDayLabel(day, 0) : 'unknown';
 
 const nameOf = (person: { userId: number; userName: string | null }, me: number) => person.userId === me ? 'you' : person.userName || 'someone';
 
-function state({ type, name, amount, details }: ExpenseEvent, me: number): HistoryLine[] {
+function state({ type, name, amount, details }: ExpenseEvent, me: number, money: Money): HistoryLine[] {
   const lines: HistoryLine[] = [{ label: name, to: money(amount) }];
   if (details) {
     const { payers, shares } = details;
@@ -72,7 +73,7 @@ function state({ type, name, amount, details }: ExpenseEvent, me: number): Histo
   return lines;
 }
 
-function changes({ name, amount, category, paidBy, payers, shares, expenseDate, note }: NonNullable<ExpenseEvent['changes']>, me: number): HistoryLine[] {
+function changes({ name, amount, category, paidBy, payers, shares, expenseDate, note }: NonNullable<ExpenseEvent['changes']>, me: number, money: Money): HistoryLine[] {
   const lines: HistoryLine[] = [];
   const add = <T>(label: string, change: { from: T; to: T } | null | undefined, text: (value: T) => string) => {
     if (change) lines.push({ label, from: text(change.from), to: text(change.to) });

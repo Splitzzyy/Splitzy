@@ -1,7 +1,11 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { Subscription } from 'rxjs';
-import { Dashboard } from '../splitz.model';
+import { RUPEES } from '../../shared/money.pipe';
+import { CurrencyBalances, Dashboard } from '../splitz.model';
 import { SplitzService } from './splitz.service';
+
+/** localStorage: the currency Home showed last */
+const HOME_CURRENCY = 'homeCurrency';
 
 /**
  * Balances and groups of the signed-in person, shared by the frame, Home and Groups. Loads itself again after every
@@ -19,6 +23,23 @@ export class DashboardStore {
   /** The last request failed. */
   readonly failed = this.error.asReadonly();
 
+  /** Those with something to settle; when everything is settled only the first. An older API knows only rupees. */
+  readonly balances = computed((): CurrencyBalances[] => {
+    const data = this.data();
+    if (!data) return [];
+    const all = data.currencies?.length ? data.currencies : [{ ...data, currency: RUPEES }];
+    const open = all.filter(({ currency }) => data.groupWiseSummary?.some(group => group.netBalance && (group.currency ?? RUPEES) === currency));
+    return open.length ? open : all.slice(0, 1);
+  });
+  private readonly picked = signal(localStorage.getItem(HOME_CURRENCY));
+  /** What Home shows: the currency picked last, otherwise one the person owes in */
+  readonly shown = computed(() => {
+    const balances = this.balances();
+    return balances.find(({ currency }) => currency === this.picked()) ?? balances.find(({ youOwe }) => youOwe) ?? balances[0];
+  });
+  /** The groups of the person have different currencies: then texts say which one they mean */
+  readonly severalCurrencies = computed(() => new Set(this.data()?.groupWiseSummary?.map(group => group.currency ?? RUPEES)).size > 1);
+
   constructor() {
     this.splitzService.session$.subscribe(() => this.clear());
     this.splitzService.changed$.subscribe(() => {
@@ -28,6 +49,11 @@ export class DashboardStore {
     this.splitzService.paymentChanged.subscribe(() => {
       if (this.request) this.load();
     });
+  }
+
+  pick(currency: string): void {
+    this.picked.set(currency);
+    localStorage.setItem(HOME_CURRENCY, currency);
   }
 
   /** For a page that opens: joins the request that is running, otherwise sends one. */

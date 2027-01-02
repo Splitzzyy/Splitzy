@@ -3,8 +3,8 @@
   @if (all) {
   <section #card tabindex="-1" aria-labelledby="settle-all" class="mb-6 flex flex-col items-center gap-1 text-center outline-none">
     <ng-container [ngTemplateOutlet]="people" />
-    <h3 id="settle-all" class="mt-2 font-semibold wrap-anywhere">Settle everything with {{ isMe(payment.from) ? payment.to.name : payment.from.name }}</h3>
-    <p class="my-1 text-[clamp(32px,11vw,47px)] leading-tight font-bold tracking-[-.045em] tabular-nums">{{ (net < 0 ? -net : net) / 100 | money }}</p>
+    <h3 id="settle-all" class="mt-2 font-semibold wrap-anywhere">Settle {{ everything }} with {{ isMe(payment.from) ? payment.to.name : payment.from.name }}</h3>
+    <p class="my-1 text-[clamp(32px,11vw,47px)] leading-tight font-bold tracking-[-.045em] tabular-nums">{{ (net < 0 ? -net : net) / 100 | money:currency }}</p>
     <p class="text-mute wrap-anywhere">{{ line }}</p>
   </section>
   }
@@ -20,7 +20,7 @@
             {{ isMe(debt.from) ? 'You owe ' + debt.to.name : debt.from.name + ' owes ' + (isMe(debt.to) ? 'you' : debt.to.name) }}</span>
         </span>
         <span class="flex flex-none items-center gap-1 font-medium tabular-nums" [class]="isMe(debt.from) ? 'text-owe' : 'text-get'">
-          {{ debt.amount | money }}<app-icon name="chevron-right" class="text-mute" /></span>
+          {{ debt.amount | money:currency }}<app-icon name="chevron-right" class="text-mute" /></span>
       </button>
     </li>
     }
@@ -59,8 +59,8 @@
 
         <label for="settle-amount" class="sr-only">Amount</label>
         <div class="@container w-full">
-        <div class="big-amount" [style.--length]="amount.length">
-          <span aria-hidden="true">₹</span>
+        <div class="big-amount" [style.--length]="amount.length" [style.--symbol]="symbol.length">
+          <span aria-hidden="true" [class.mr-2]="symbol.length > 1">{{ symbol }}</span>
           <input #field id="settle-amount" type="text" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="0.00"
             [value]="amount" (input)="amount = field.value" [attr.aria-invalid]="!valid" aria-describedby="settle-note"
 >
@@ -68,7 +68,7 @@
         </div>
         <p id="settle-note" aria-live="polite" class="rounded-full px-4 py-1.5 text-sm font-semibold wrap-anywhere" [class]="valid ? 'bg-get-bg text-get' : 'bg-owe-bg text-owe'">{{ note }}</p>
         @if (typed !== limit) {
-        <button type="button" class="btn btn-text btn-sm" (click)="useFull(); focusCard()">Use the full {{ limit / 100 | money }}</button>
+        <button type="button" class="btn btn-text btn-sm" (click)="useFull(); focusCard()">Use the full {{ limit / 100 | money:currency }}</button>
         }
       </div>
     </fieldset>

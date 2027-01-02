@@ -22,8 +22,8 @@ export function groupLook(name: string): Look {
 const money = new MoneyPipe();
 
 /** A person's balance in a group, in words and with its color. */
-export function groupBalance(net: number): { balance: string; color: string } {
-  return net > 0 ? { balance: `You get ${money.transform(net)}`, color: 'text-get' }
-    : net < 0 ? { balance: `You owe ${money.transform(-net)}`, color: 'text-owe' }
+export function groupBalance(net: number, currency: string | undefined): { balance: string; color: string } {
+  return net > 0 ? { balance: `You get ${money.transform(net, currency)}`, color: 'text-get' }
+    : net < 0 ? { balance: `You owe ${money.transform(-net, currency)}`, color: 'text-owe' }
       : { balance: 'Settled', color: 'text-mute' };
 }

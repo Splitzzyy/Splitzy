@@ -267,6 +267,11 @@ export class SplitzService {
     return this.changing(this.sendOnce('PUT', `/api/Group/${groupId}/name`, request));
   }
 
+  /** 409 with CURRENCY_LOCKED once the group has had an expense or a payment */
+  changeCurrency(groupId: number, request: Idempotent<{ currency: string }>): Observable<any> {
+    return this.changing(this.sendOnce('PUT', `/api/Group/${groupId}/currency`, request));
+  }
+
   leaveGroup(groupId: number): Observable<any> {
     return this.changing(this.http.post<any>(`${this.GROUP_API}/${groupId}/leave`, {}));
   }

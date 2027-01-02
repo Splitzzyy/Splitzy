@@ -81,7 +81,8 @@ function startApi(port: number, brokerPort: number, url: string): ChildProcess {
       App__FrontendBaseUrl: url,
       MessagingService__HostName: '127.0.0.1',
       MessagingService__Port: String(brokerPort),
-      Push__Enabled: 'false'
+      Push__Enabled: 'false',
+      Currencies: 'USD,EUR' // besides INR
     }
   });
   api.stdout.pipe(log, { end: false });

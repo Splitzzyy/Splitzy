@@ -6,6 +6,7 @@ import { Router, provideRouter } from '@angular/router';
 import { environment } from '../../../../environments/environment';
 import { until } from '../../../testing/http-testing';
 import { expectSavedOnce } from '../../../testing/save-once';
+import { DashboardStore } from '../../services/dashboard.store';
 import { SplitzService } from '../../services/splitz.service';
 import { GroupModalComponent } from './group-modal.component';
 
@@ -337,6 +338,43 @@ describe('GroupModalComponent', () => {
       expect(suggested()).toEqual([]);
       add('riya@example.com');
       expect(emails()).toEqual(['riya@example.com']);
+    });
+  });
+
+  describe('currency', () => {
+    const allow = (newGroupCurrencies: string[], newGroupCurrency = 'INR') => {
+      TestBed.inject(DashboardStore).load();
+      http.expectOne(dashboardUrl).flush({ userName: 'Ananya Nair', groupWiseSummary: [], newGroupCurrencies, newGroupCurrency });
+      refresh();
+    };
+    const field = () => all('#group-currency')[0] as HTMLSelectElement | undefined;
+    const create = () => {
+      type(nameField(), 'New York');
+      all('#group-form')[0].dispatchEvent(new Event('submit', { cancelable: true }));
+      return http.expectOne(url).request.body;
+    };
+
+    it('is not asked for, nor sent, while there is only one', () => {
+      expect(field()).withContext('not known yet').toBeUndefined();
+      allow(['INR']);
+      expect(field()).toBeUndefined();
+      expect('currency' in create()).toBeFalse();
+    });
+
+    it('starts with the suggested one', () => {
+      allow(['INR', 'USD', 'AED'], 'AED');
+      expect([...field()!.options].map(option => option.text)).toEqual(['INR · Indian Rupee', 'USD · US Dollar', 'AED · United Arab Emirates Dirham']);
+      expect(field()!.value).toBe('AED');
+      expect(create().currency).toBe('AED');
+    });
+
+    it('is the one the person picks', () => {
+      allow(['INR', 'USD', 'AED']);
+      field()!.value = 'USD';
+      field()!.dispatchEvent(new Event('change'));
+      refresh();
+      expect(field()!.value).toBe('USD');
+      expect(create().currency).toBe('USD');
     });
   });
 });

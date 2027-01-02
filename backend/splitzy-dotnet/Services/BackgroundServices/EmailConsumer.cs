@@ -359,8 +359,10 @@ namespace splitzy_dotnet.Services.BackgroundServices
                         root.TryGetProperty("Amount", out var amountElem) &&
                         amountElem.ValueKind == JsonValueKind.Number && amountElem.TryGetDecimal(out var amount))
                     {
-                        htmlContent = new ReminderTemplate().Build(user, amount, owedTo);
-                        subject = $"Reminder: You owe ₹{amount:N2} to {owedTo}";
+                        // An API without currencies, or a message queued by it, has none
+                        var currency = TryGetProp(root, "Currency", out var code) ? code : null;
+                        htmlContent = new ReminderTemplate().Build(user, amount, owedTo, currency);
+                        subject = $"Reminder: You owe {Currency.Symbol(currency)}{amount:N2} to {owedTo}";
                     }
                     break;
 

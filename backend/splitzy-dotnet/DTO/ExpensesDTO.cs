@@ -23,6 +23,10 @@ namespace splitzy_dotnet.DTO
         public DateOnly? ExpenseDate { get; set; }
         /// <summary>Everyone in the group can read it. Not for logs or notifications.</summary>
         public string? Note { get; set; }
+        /// <summary>
+        /// The currency the amount was entered in: refused with 409 when the group's was changed meanwhile. Null: not checked.
+        /// </summary>
+        public string? Currency { get; set; }
     }
     public class SplitDetailDto
     {
@@ -62,6 +66,7 @@ namespace splitzy_dotnet.DTO
         public List<ExpenseSplitDto> Payments { get; set; }
         public int GroupId { get; set; }
         public string GroupName { get; set; }
+        public string Currency { get; set; }
         /// <summary>UTC, sent without a Z.</summary>
         public DateTime? CreatedAt { get; set; }
         /// <summary>The day it was paid for: the day it was entered, in India, unless somebody chose another.</summary>

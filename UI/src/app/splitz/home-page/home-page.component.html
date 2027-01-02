@@ -31,7 +31,7 @@
           <div class="flex min-w-0 flex-1 flex-col items-end gap-16 max-lg:hidden">
             @for (expense of expenses.slice(0, 2); track expense.name) {<ng-container [ngTemplateOutlet]="paid" [ngTemplateOutletContext]="{ expense, turn: $first ? '-rotate-4' : 'rotate-3 mr-6' }" />}
           </div>
-          <app-receipt title="Hotel stay" day="Goa trip" [amount]="12400" [category]="travel" class="w-full max-w-[350px] flex-none">
+          <app-receipt title="Hotel stay" day="Goa trip" [amount]="12400" currency="INR" [category]="travel" class="w-full max-w-[350px] flex-none">
             <dl><div><dt>Paid by</dt><dd>You</dd></div></dl>
             <section>
               <h3>Split equally, 4 people</h3>
@@ -171,6 +171,7 @@
     <a href="https://github.com/Splitzzyy/Splitzy/issues" class="btn btn-text btn-sm">Report a problem</a>
     <a routerLink="/terms" class="btn btn-text btn-sm">Terms</a>
     <a routerLink="/privacy" class="btn btn-text btn-sm">Privacy</a>
+    <p class="w-full rounded-field bg-soft px-5 py-3.5 text-center">Splitzy is a <b>ByteGo</b> product</p>
   </footer>
 </div>
 
