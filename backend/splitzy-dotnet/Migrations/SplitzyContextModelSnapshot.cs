@@ -282,6 +282,10 @@ namespace splitzy_dotnet.Migrations
                         .HasDefaultValue("INR")
                         .HasColumnName("currency");
 
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("deleted_at");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)

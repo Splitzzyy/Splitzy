@@ -105,7 +105,7 @@ Adding an email that has no account (`CreateGroup` or `AddUsersToGroup`) creates
 - **Email verification**: password signups must verify their email before they can log in (`POST /api/Auth/verify-email` with `{ "token": "..." }`, `POST /api/Auth/resend-verification` with `{ "email": "..." }`). Both still accept the value in the query string (`GET` for `verify-email`) for older app versions; don't use that in new code, it ends up in proxy logs.
 - **Authorization**: group-scoped endpoints (expenses, settle-up, group overview/summary, add members, rename or delete group) return `403` unless the caller is a member of the group. Payer and split users must be group members (`400` otherwise). Only the group's creator can rename (`PUT /api/Group/{id}/name`) or delete it (`403` with a message otherwise); groups older than `groups.created_by_user_id` have no known creator, so any member can. `canRename` and `canDelete` in `GetGroupOverview` tell which applies to the caller.
 - **Concurrency**: writes that change a group's balances or members lock that group's row for the duration of the transaction, so parallel requests apply one after another.
-- **Idempotency**: write endpoints (add/update/delete/restore expense, settle-up and taking it back, create, rename or delete group, add or remove members, join or leave a group, reminders) accept an optional `Idempotency-Key` header (max 100 chars, scoped per user, kept 24 hours).
+- **Idempotency**: write endpoints (add/update/delete/restore expense, settle-up and taking it back, create, rename, delete or restore group, add or remove members, join or leave a group, reminders) accept an optional `Idempotency-Key` header (max 100 chars, scoped per user, kept 24 hours).
   - The first request with a key runs; repeats with the same key and payload get the stored response with `Idempotent-Replayed: true` instead of running again.
   - A repeat that arrives while the first is still running waits for it (up to 10 s, then `409`).
   - Reusing a key for a different request returns `422`.
@@ -159,7 +159,7 @@ Refusals are `{ "success": false, "message": "..." }`, also for an invalid body.
 - **POST** `/api/User/change-password` – `{ "currentPassword": "...", "newPassword": "..." }` → a new session, like login. Every other session ends and all push devices are removed, so the app must register its device again. Wrong password: `400`.
 - **POST** `/api/User/delete-account` – `{ "password": "..." }`, or `{ "confirmEmail": "..." }` for an account without a password. `409` with `groups: [{ groupId, name }]` while a balance is open.
   - The `users` row stays, as "Deleted user" with the email `deleted-<id>@deleted.invalid` and no password, so expenses, settlements and other people's balances don't change. Such an email can't be signed up with or invited. The old email can sign up again as a new account.
-  - The user leaves every group. Groups they created pass to the longest-standing registered member; without one the group has no creator, so any member can delete it or manage its invite link and nobody can remove members. Groups with nobody else in them are deleted.
+  - The user leaves every group. Groups they created pass to the longest-standing registered member; without one the group has no creator, so any member can delete it or manage its invite link and nobody can remove members. Groups with nobody else in them are erased at once. All of this includes deleted groups that can still be restored.
   - Expenses the user was part of can't be changed or deleted any more.
 
 ### Group Management
@@ -187,7 +187,8 @@ Refusals are `{ "success": false, "message": "..." }`, also for an invalid body.
 
 - **POST** `/api/Group/AddUsersToGroup/{groupId}` – `{ "userEmails": ["..."] }`. Unknown emails are invited as placeholders and listed in `invitedEmails`.
 - **GET** `/api/Group/GetGroupOverview/{groupId}` – expenses, balances, settlements and members. `debts` lists the transfers that settle the group (`fromUserId` pays `toUserId`), the same as on the dashboard and independent of paging; an expense's `yourShare` is the caller's split, 0 when they aren't part of it.
-- **DELETE** `/api/Group/DeleteGroup/{groupId}` – only when all balances are settled.
+- **DELETE** `/api/Group/DeleteGroup/{groupId}` – only when all balances are settled. Hides the group for everyone; it is erased after 30 days.
+- **POST** `/api/Group/{groupId}/restore` – brings a deleted group back within 30 days, for those who may delete it (`403` for other members) → `{ groupName, restored }`; `restored: false` when it wasn't deleted. `404 GROUP_NOT_FOUND` once it is too late, and for everyone else.
 
 Older reads, not used by the web app:
 
@@ -247,7 +248,7 @@ An expense that includes someone who left can't be changed or deleted until they
 - **GET** `/api/Dashboard/dashboard` – the caller's balances: in total, per person across groups (`oweTo`, `owedFrom`, each with the part of every group) and per group.
 - **POST** `/api/Dashboard/reminder` – `{ "owedUserId": 2, "owedToUserId": 1, "amount": 600 }`. The caller must be `owedToUserId`. The API works out the amount itself; the one sent only has to be above 0. `400` when nothing is owed, or within 24 hours of the last reminder to this person.
 
-- **GET** `/api/Dashboard/recent?limit=10` – newest first, `limit` 1 to 50 (default 10). Payments (`action: "settleup"`) carry `settlementId` and `paidToName`; rows with an expense carry `expenseId`, `category` and `yourShare`. When there are older entries, the last row carries `next`: send it back unchanged as `before` (`?limit=10&before=<next>`) to get them. It is opaque text whose format can change; any other `before` is a `400`. Entries without a time come last.
+- **GET** `/api/Dashboard/recent?limit=10` – newest first, `limit` 1 to 50 (default 10). Payments (`action: "settleup"`) carry `settlementId` and `paidToName`; rows with an expense carry `expenseId`, `category` and `yourShare`. When there are older entries, the last row carries `next`: send it back unchanged as `before` (`?limit=10&before=<next>`) to get them. It is opaque text whose format can change; any other `before` is a `400`. Entries without a time come last. Of a deleted group there is one row, `logType: "DeleteGroup"`: `groupId` is null, `deletedGroupId` has the id, and `restoreUntil` (UTC) is there for those who may restore it.
 
 ### Notifications
 

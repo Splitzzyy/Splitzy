@@ -143,6 +143,66 @@ describe('RecentactivityComponent', () => {
       expect(rows()).toEqual(['Ben edited "Dinner" ₹900.00 to ₹1,000.00. Removed <b>Chen</b> Flat 302', 'Dinner Riya paid, Flat 302 Your share −₹300.00']);
     });
 
+    describe('a deleted group', () => {
+      const RESTORE = url('/api/Group/4/restore');
+      const DELETED = row({ actor: 'You', action: 'deleted', logType: 'DeleteGroup', logId: 9, expenseName: 'Goa trip', groupName: 'Goa trip', groupId: null, deletedGroupId: 4,
+        restoreUntil: '2027-01-22T08:00:00', impact: { type: 'info', amount: 0 } });
+      let show: jasmine.Spy;
+      beforeEach(async () => {
+        await open();
+        show = spyOn(TestBed.inject(SplitzService), 'show');
+      });
+
+      it('is restored once, and the list is loaded again', async () => {
+        await feed([DELETED, BILL]);
+        expect(rows()[0]).toBe('You deleted the group "Goa trip" Can be restored until Fri 22 Jan 2027 Restore');
+        button('Restore Goa trip').click();
+        button('Restore Goa trip').click();
+        await refresh();
+        const request = http.expectOne(RESTORE);
+        expect([request.request.method, !!request.request.headers.get('Idempotency-Key')]).toEqual(['POST', true]);
+        expect(button('Restore Goa trip').disabled).toBeTrue();
+        request.flush({ success: true, groupName: 'Goa trip', restored: true });
+        await feed([row({ actor: 'You', action: 'restored', logType: 'RestoreGroup', logId: 10, expenseName: 'Goa trip' }), { ...DELETED, groupId: 4, deletedGroupId: null, restoreUntil: null }, BILL]);
+        expect(rows().slice(0, 2)).toEqual(['You restored the group "Goa trip"', 'You deleted the group "Goa trip"']);
+        expect(show).toHaveBeenCalledOnceWith('Goa trip is back', 'success');
+        expect(text(document.activeElement)).withContext('focus stays at the row').toContain('You deleted the group');
+      });
+
+      it('says why it is not restored, and can be tried again with the same key', async () => {
+        await feed([DELETED]);
+        const press = async () => {
+          await click('Restore Goa trip');
+          return http.expectOne(RESTORE);
+        };
+        const lost = await press();
+        lost.error(new ProgressEvent('error'));
+        await refresh();
+        const again = await press();
+        expect(again.request.headers.get('Idempotency-Key')).toBe(lost.request.headers.get('Idempotency-Key'));
+        const message = "This group can't be restored any more.";
+        again.flush({ code: 'GROUP_NOT_FOUND', message }, { status: 404, statusText: 'Not Found' });
+        await feed([BILL]);
+        expect(show.calls.mostRecent().args).toEqual([message, 'error']);
+        expect(button('Restore Goa trip')).withContext('loaded again, without the group').toBeUndefined();
+      });
+
+      it('loses the button when someone else became the creator', async () => {
+        await feed([DELETED]);
+        await click('Restore Goa trip');
+        http.expectOne(RESTORE).flush({ code: 'NOT_ALLOWED', message: 'No' }, { status: 403, statusText: 'Forbidden' });
+        await feed([{ ...DELETED, restoreUntil: null }]);
+        expect(rows()).toEqual(['You deleted the group "Goa trip"']);
+        expect(text(document.activeElement)).withContext('focus stays at the row').toContain('You deleted the group');
+      });
+
+      it('has no button for someone who may not restore it', async () => {
+        await feed([{ ...DELETED, actor: 'Riya', restoreUntil: null }]);
+        expect(rows()).toEqual(['Riya deleted the group "Goa trip"']);
+        expect(button('Restore Goa trip')).toBeUndefined();
+      });
+    });
+
     it('filters expenses and payments', async () => {
       await open();
       await feed([row({ actor: 'Bob', action: 'joined', expenseName: 'via link', groupName: 'Goa trip' }), ...FEED]);

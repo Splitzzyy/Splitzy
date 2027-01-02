@@ -116,6 +116,44 @@ describe('MembersDialogComponent', () => {
     expect(text()).toMatch(/\b1 member(?!s)/);
   });
 
+  // ---------- currency ----------
+
+  describe('currency', () => {
+    it('is named, also once it is fixed, and cannot be changed then', () => {
+      open(overview({ ...CREATOR, currency: 'USD', canChangeCurrency: false }));
+      expect(text()).toContain('CurrencyUSD · US Dollar');
+      expect(labels()).not.toContain('Change currency');
+    });
+
+    it('is named for a group in rupees too', () => {
+      open(overview({ ...MEMBER, currency: 'INR' }));
+      expect(text()).toContain('CurrencyINR · Indian Rupee');
+    });
+
+    it('is left out when an older API sends none', () => {
+      open(overview(CREATOR));
+      expect(text()).not.toContain('Currency');
+    });
+
+    it('can be changed while the API allows it, and the group is loaded again', () => {
+      open(overview({ ...CREATOR, currency: 'USD', canChangeCurrency: true }));
+      click('Change currency');
+      http.expectOne(`${environment.apiBaseUrl}${environment.endpoints.DASHBOARD}`)
+        .flush({ userName: 'Ananya', groupWiseSummary: [], newGroupCurrencies: ['INR', 'USD'], newGroupCurrency: 'INR' });
+      const dropdown = find<HTMLSelectElement>('#change-currency');
+      dropdown.value = 'INR';
+      dropdown.dispatchEvent(new Event('change'));
+      click('Save');
+      const request = http.expectOne(`${API}/currency`);
+      expect(request.request.body).toEqual({ currency: 'INR' });
+      request.flush({ success: true });
+      http.expectOne(`${environment.apiBaseUrl}${environment.endpoints.DASHBOARD}`); // Home's totals load again
+      refresh();
+      expect(events).toEqual(['changed']);
+      expect(find('#change-currency')).toBeNull();
+    });
+  });
+
   // ---------- renaming ----------
 
   describe('renaming', () => {
@@ -426,8 +464,8 @@ describe('MembersDialogComponent', () => {
     ['delete, one owes', CREATOR, { 7: 30, 8: -30 }, 'Delete group', "Goa trip can't be deleted yet", 'Kabir still owes money. Settle their balance first.', ['OK', 'See balances']],
     ['delete, you owe', OLD_GROUP, { 7: -30, 8: 30 }, 'Delete group', "Goa trip can't be deleted yet", 'You still owe money. Settle your balance first.', ['OK', 'See balances']],
     ['delete, you and another owe', OLD_GROUP, { 7: -30, 8: 60, 9: -30 }, 'Delete group', "Goa trip can't be deleted yet", 'You and Meera still owe money. Settle your balances first.', ['OK', 'See balances']],
-    ['delete, settled', CREATOR, {}, 'Delete group', 'Delete Goa trip?', "Its expenses are removed for everyone. This can't be undone.", ['Keep it', 'Delete group']],
-    ['delete, settled, in an old group', OLD_GROUP, {}, 'Delete group', 'Delete Goa trip?', "Its expenses are removed for everyone. This can't be undone.", ['Keep it', 'Delete group']]
+    ['delete, settled', CREATOR, {}, 'Delete group', 'Delete Goa trip?', "It goes away for everyone. You can restore it from Activity for 30 days.", ['Keep it', 'Delete group']],
+    ['delete, settled, in an old group', OLD_GROUP, {}, 'Delete group', 'Delete Goa trip?', "It goes away for everyone. You can restore it from Activity for 30 days.", ['Keep it', 'Delete group']]
   ];
   for (const [name, rights, balances, press, title, body, answers] of TABLE) {
     it(`asks: ${name}`, () => {

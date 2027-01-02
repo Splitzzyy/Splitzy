@@ -5,8 +5,6 @@ import { ExpenseCategory, MemberBalance } from '../../splitz.model';
 export interface GroupOverview extends MembersOverview {
   createdAt: string; // UTC without Z, like all times here
   membersCount: number;
-  /** The person may change it, and nothing was ever added */
-  canChangeCurrency?: boolean;
   expenses: GroupExpense[]; // the newest day first
   settlements: GroupPayment[];
   userSummaries: MemberBalance[];

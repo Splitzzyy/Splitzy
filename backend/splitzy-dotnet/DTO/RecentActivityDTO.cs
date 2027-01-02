@@ -33,6 +33,10 @@
         /// (#282). ExpenseId stays null for it: installed apps would try to open it.
         /// </summary>
         public int? DeletedExpenseId { get; set; }
+        /// <summary>The group of a "DeleteGroup" row while it is deleted. GroupId is null then: installed apps would try to open it.</summary>
+        public int? DeletedGroupId { get; set; }
+        /// <summary>Of such a row: until when the caller can restore the group, null for those who may not.</summary>
+        public DateTime? RestoreUntil { get; set; }
         /// <summary>
         /// For an "added" row whose expense was edited: what it was like then (#281). The other fields are as it is now, which
         /// installed apps rely on.

@@ -17,6 +17,15 @@ Each `RecentActivityDTO` now carries nullable `groupId` and `expenseId`, so clie
 
 Restoring an expense sets the id on those rows again, see [Expenses and balances](expenses-and-balances.md#history-delete-and-restore-281-282).
 
+## Deleted groups
+
+Of a deleted group the feed has one row for every member: the last `DeleteGroup`, for the 30 days in which the group can be restored.
+
+- `groupId` is null, because installed apps open the group of a row. `deletedGroupId` has the id.
+- `restoreUntil` (UTC) is only there for those who may restore it, see [Groups and invites](groups-and-invites.md#deleting-and-restoring-a-group).
+
+After restoring, all rows of the group are back, with a `RestoreGroup` row on top.
+
 ## Edited expenses (#281)
 
 - The "added" row shows the expense as it is **now**, because installed apps rely on that. Once it was edited, `original` has what it was like when it was added.

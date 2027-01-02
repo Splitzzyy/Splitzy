@@ -18,10 +18,10 @@ export interface Payment {
 export interface ActivityRow {
   key: string;
   day: string;
-  /** For the filters: people joining or leaving, and a renamed group or its new currency, are only under All */
+  /** For the filters: people joining or leaving, and what happened to a group itself, are only under All */
   kind: 'expense' | 'payment' | 'other';
   text: string;
-  /** What an edit changed */
+  /** What an edit changed, or until when a group can be restored */
   note?: string;
   /** "Riya paid", shown before the group where there is room: the API names the payer, not who added it */
   paid?: string;
@@ -42,6 +42,8 @@ export interface ActivityRow {
   payment?: Payment;
   /** It opens an expense that is deleted */
   deleted?: boolean;
+  /** A deleted group that the person can bring back */
+  restorable?: { groupId: number; name: string };
   /** Of a deletion, also when the expense was restored since */
   deletion?: boolean;
 }
@@ -71,7 +73,12 @@ export function activityRows(items: ActivityItem[], now = Date.now()): ActivityR
 }
 
 function content(item: ActivityItem): Partial<ActivityRow> & Pick<ActivityRow, 'kind' | 'text'> {
-  const { actor, action, expenseName: what, groupName, impact } = item;
+  const { actor, action, expenseName: what, groupName, impact, deletedGroupId, restoreUntil } = item;
+  if (item.logType === 'DeleteGroup') return {
+    kind: 'other', text: `${actor} deleted the group "${what}"`, groupName: '', icon: 'trash-2',
+    ...deletedGroupId && restoreUntil && { note: `Can be restored until ${fullDay(restoreUntil)}`, restorable: { groupId: deletedGroupId, name: what } }
+  };
+  if (item.logType === 'RestoreGroup') return { kind: 'other', text: `${actor} restored the group "${what}"`, groupName: '', icon: 'refresh-cw' };
   switch (action) {
     case 'added':
       // "info" is the log of an expense that is gone, or older than the ones an older API sends

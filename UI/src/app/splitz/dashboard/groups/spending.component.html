@@ -1,4 +1,15 @@
 <div class="flex flex-col gap-3.5 rounded-card border border-line bg-card px-[18px] pt-3 pb-5">
+  @let year = spending().year;
+  @let firstYear = spending().firstYear;
+  @let thisYear = spending().thisYear;
+  @if (firstYear < thisYear) {
+  <!-- aria-disabled: disabled would lose the focus at the last year -->
+  <div role="group" aria-label="Year" class="-mx-2 flex items-center justify-between">
+    <button type="button" aria-label="Previous year" (click)="goTo(year - 1)" [attr.aria-disabled]="year <= firstYear || null" class="btn btn-text btn-sm w-11 aria-disabled:cursor-not-allowed aria-disabled:text-mute aria-disabled:opacity-40"><app-icon name="chevron-left" [size]="20" /></button>
+    <span aria-live="polite" class="font-bold tabular-nums">{{ year }}</span>
+    <button type="button" aria-label="Next year" (click)="goTo(year + 1)" [attr.aria-disabled]="year >= thisYear || null" class="btn btn-text btn-sm w-11 aria-disabled:cursor-not-allowed aria-disabled:text-mute aria-disabled:opacity-40"><app-icon name="chevron-right" [size]="20" /></button>
+  </div>
+  }
   <div class="@container">
     <div class="flex items-center justify-between gap-2">
       <h3 class="text-mute">{{ title() }}</h3>

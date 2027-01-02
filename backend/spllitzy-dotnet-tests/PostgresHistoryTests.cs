@@ -459,7 +459,7 @@ namespace spllitzy_dotnet_tests
 
             Assert.That((await CallAsync(client, asha, HttpMethod.Delete, $"Expense/DeleteExpense/{id}")).Status, Is.EqualTo(HttpStatusCode.OK));
             Assert.That((await CallAsync(client, asha, HttpMethod.Delete, $"Group/DeleteGroup/{group}")).Status, Is.EqualTo(HttpStatusCode.OK));
-            Assert.That(await DetailsAsync(group), Is.Empty);
+            Assert.That((await CallAsync(client, asha, HttpMethod.Get, $"Expense/{id}/history")).Status, Is.EqualTo(HttpStatusCode.NotFound));
         }
     }
 }

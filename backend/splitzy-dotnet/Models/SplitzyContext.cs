@@ -214,6 +214,8 @@ public partial class SplitzyContext : DbContext
             entity.Property(e => e.UseCount).HasColumnName("use_count");
             entity.Property(e => e.DisabledAt).HasColumnName("disabled_at");
 
+            entity.HasQueryFilter(e => e.Group.DeletedAt == null);
+
             entity.HasOne(e => e.Group).WithOne()
                 .HasForeignKey<GroupInviteLink>(e => e.GroupId)
                 .OnDelete(DeleteBehavior.Cascade)
@@ -388,6 +390,12 @@ public partial class SplitzyContext : DbContext
 
             entity.HasIndex(e => e.CreatedByUserId, "ix_groups_created_by_user_id");
 
+            // Deleted groups: nobody is a member of one, and everything in a group is only reached through the membership
+            entity.HasQueryFilter(e => e.DeletedAt == null);
+            entity.Property(e => e.DeletedAt)
+                .HasColumnType("timestamp without time zone")
+                .HasColumnName("deleted_at");
+
             entity.Property(e => e.Currency)
                 .HasMaxLength(3)
                 .HasDefaultValue("INR")
@@ -467,6 +475,8 @@ public partial class SplitzyContext : DbContext
                 .HasColumnName("joined_at");
             entity.Property(e => e.UserId).HasColumnName("user_id");
             entity.Property(e => e.NotificationsMuted).HasColumnName("notifications_muted");
+
+            entity.HasQueryFilter(e => e.Group.DeletedAt == null);
 
             // A user is a member of a group at most once
             entity.HasIndex(e => new { e.GroupId, e.UserId })
